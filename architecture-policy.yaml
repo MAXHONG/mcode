@@ -958,6 +958,17 @@ modules:
       - packages/ui/src/env-load-monitor/index.ts
     layers: {app: .}
     owner: ui
+  # Mcode 自有模型规则数据：docs/builtin-provider-maintenance/mcode-model-rules.md
+  - id: mcode-model-rules
+    roots:
+      - packages/provider/src/mcode-model-rules
+    managed: true
+    requires: []
+    publicEntrypoints:
+      - packages/provider/src/mcode-model-rules/index.ts
+      - packages/provider/src/mcode-model-rules/contract.ts
+    layers: {domain: .}
+    owner: provider
   - id: tool-discovery
     roots:
       - apps/mcode-cli/packages/core/src/tool/search

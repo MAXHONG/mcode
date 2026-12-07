@@ -36,11 +36,9 @@ import {
   Trash2,
   MoreHorizontal,
 } from "lucide-react";
-import {
-  FALLBACK_DISCOVERED_MODEL_CONFIG,
-  type DiscoveredProviderModel,
-} from "@mcode/services";
+import type { DiscoveredProviderModel } from "@mcode/services";
 import type { ModelConfigObject } from "@mcode/provider";
+import { logger } from "@/logger.js";
 import {
   Dialog,
   DialogContent,
@@ -668,50 +666,57 @@ function formatContextBadge(contextWindow: number | null | undefined): string | 
   return `${Math.round(contextWindow / 1000)}K`;
 }
 
+/**
+ * 把发现结果变成待添加的模型。个人配置只放“与推荐规则不同的事实”：
+ * 网关明确返回的上下文、输出上限、图片支持，以及图片实测的结论。
+ *
+ * 修复原因：这里曾把推荐配置整份复制进个人配置并按手动配置保存。手动配置要求所有可编辑字段齐全，
+ * 而复制出的对象缺能力开关和参数映射、又带着只读的 supportsText / supportsAudio，保存即报
+ * Schema 错误。改为始终按智能配置保存稀疏覆盖，其余字段由 Host 的规则层解析。
+ */
 function buildDiscoveredFormModel(
   item: DiscoveredProviderModel,
-  probed?: { supportsImage: boolean | null; supportsReasoning: boolean | null },
+  probedSupportsImage?: boolean,
 ): ProviderSettingsFormModel {
-  const hasKnownConfig = item.matchedBuiltinRule || item.inferredCapabilities === true;
-  const initialConfig: ModelConfigObject = hasKnownConfig
-    ? structuredClone({ ...item.resolution.inheritedConfig, enabled: true })
-    : structuredClone(FALLBACK_DISCOVERED_MODEL_CONFIG);
-  const baseConfig: ModelConfigObject = {
-    ...initialConfig,
-    ...(probed && probed.supportsImage !== null
-      ? {
-          properties: {
-            ...(initialConfig.properties ?? {}),
-            inputFormat: {
-              supportsText: true,
-              supportsImage: probed.supportsImage,
-              supportsVideo: initialConfig.properties?.inputFormat?.supportsVideo ?? false,
-              supportsAudio: initialConfig.properties?.inputFormat?.supportsAudio ?? false,
-              supportsPdf: initialConfig.properties?.inputFormat?.supportsPdf ?? false,
-            },
+  const gatewayProperties = item.gatewayOverride.properties ?? {};
+  const properties =
+    probedSupportsImage === undefined
+      ? gatewayProperties
+      : {
+          ...gatewayProperties,
+          inputFormat: {
+            ...(gatewayProperties.inputFormat ?? {}),
+            supportsImage: probedSupportsImage,
           },
-        }
-      : {}),
-    ...(probed &&
-    probed.supportsReasoning === true &&
-    !initialConfig.optionSpecs?.reasoningLevel?.values?.length
-      ? {
-          optionSpecs: {
-            ...(initialConfig.optionSpecs ?? {}),
-            reasoningLevel: { values: ["low", "medium", "high"] },
-          },
-        }
-      : {}),
+        };
+  const personalConfig: ModelConfigObject = {
+    ...item.gatewayOverride,
+    ...(Object.keys(properties).length > 0 ? { properties } : {}),
   };
-  const useRecommended = item.matchedBuiltinRule && !probed;
   return {
     ...createEmptyModel(),
     modelId: item.modelId,
-    useRecommendedConfig: useRecommended,
+    useRecommendedConfig: true,
     inheritedConfig: item.resolution.inheritedConfig,
-    personalConfig: useRecommended ? {} : structuredClone(baseConfig),
-    config: baseConfig,
+    hasPersonalConfig: Object.keys(personalConfig).length > 0,
+    personalConfig,
+    // 仅用于列表展示；保存只发送 personalConfig，生效配置以 Host 解析为准。
+    config: item.resolution.inheritedConfig,
     issues: [],
+  };
+}
+
+/** 列表徽标展示的值：网关给了就用网关的，否则用推荐规则解析出的值。 */
+function discoveredDisplayFacts(item: DiscoveredProviderModel): {
+  contextWindow: number | null | undefined;
+  supportsImage: boolean;
+} {
+  const inherited = item.resolution.inheritedConfig.properties;
+  const gateway = item.gatewayOverride.properties;
+  return {
+    contextWindow: gateway?.contextWindow ?? inherited?.contextWindow,
+    supportsImage:
+      (gateway?.inputFormat?.supportsImage ?? inherited?.inputFormat?.supportsImage) === true,
   };
 }
 
@@ -821,12 +826,14 @@ function DiscoverModelsDialog({
     setSaving(true);
     setError(null);
     try {
-      const probeMap = new Map<
-        string,
-        { supportsImage: boolean | null; supportsReasoning: boolean | null }
-      >();
+      const probedImageSupport = new Map<string, boolean>();
+      // 只实测规则库不认识、网关也没说明图片支持的型号；已有依据的不发请求。
       const targetsToProbe = autoProbe
-        ? chosen.filter((item) => !item.matchedBuiltinRule)
+        ? chosen.filter(
+            (item) =>
+              !item.matchedBuiltinRule &&
+              item.gatewayOverride.properties?.inputFormat?.supportsImage === undefined,
+          )
         : [];
       if (targetsToProbe.length > 0 && baseUrl?.trim()) {
         setProbing(true);
@@ -840,20 +847,27 @@ function DiscoverModelsDialog({
                 ...(apiKey?.trim() ? { apiKey: apiKey.trim() } : {}),
                 ...(apiType ? { apiType } : {}),
               });
-              if (res.supportsImage !== null || res.supportsReasoning !== null) {
-                probeMap.set(item.modelId, {
-                  supportsImage: res.supportsImage,
-                  supportsReasoning: res.supportsReasoning,
-                });
+              // null 表示这次实测无法判断，保持规则层的默认值，不写入个人配置。
+              if (res.supportsImage !== null) {
+                probedImageSupport.set(item.modelId, res.supportsImage);
               }
-            } catch {
-              // 探测失败静默回退启发式/默认配置，不阻塞添加
+            } catch (probeError) {
+              // 实测失败不阻塞添加：型号按推荐规则的默认值保存，用户可稍后手动调整。
+              logger.warn("[ModelProviderSection] 图片输入实测失败", {
+                providerId,
+                modelId: item.modelId,
+                error: probeError,
+              });
             }
           }),
         );
         setProbing(false);
       }
-      await onAddModels(chosen.map((item) => buildDiscoveredFormModel(item, probeMap.get(item.modelId))));
+      await onAddModels(
+        chosen.map((item) =>
+          buildDiscoveredFormModel(item, probedImageSupport.get(item.modelId)),
+        ),
+      );
       onOpenChange(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -873,8 +887,8 @@ function DiscoverModelsDialog({
           </DialogTitle>
           <DialogDescription>
             {isZh
-              ? "从当前 API 地址拉取可用模型，并自动匹配内置上下文长度、视觉、推理等参数。"
-              : "Fetch available models from this endpoint and auto-match built-in context, vision, and reasoning parameters."}
+              ? "从当前 API 地址拉取可用模型。规则库认识的型号会套用推荐参数，其余使用默认参数，可在添加后调整。"
+              : "Fetch available models from this endpoint. Recognized models use recommended parameters; others start from defaults you can adjust after adding."}
           </DialogDescription>
         </DialogHeader>
 
@@ -945,12 +959,14 @@ function DiscoverModelsDialog({
               {filtered.map((item) => {
                 const alreadyAdded = existingModelIds.has(item.modelId);
                 const checked = alreadyAdded || selectedIds.has(item.modelId);
-                const props = item.resolution.inheritedConfig.properties;
-                const ctxBadge = formatContextBadge(props?.contextWindow);
-                const hasVision = Boolean(props?.inputFormat?.supportsImage);
-                const hasReasoning =
-                  (item.resolution.inheritedConfig.optionSpecs?.reasoningLevel?.values?.length ?? 0) >
-                  0;
+                const facts = discoveredDisplayFacts(item);
+                // 规则库不认识的型号，上下文只在网关明确返回时展示，不把通用默认值当成型号事实。
+                const ctxBadge = formatContextBadge(
+                  item.matchedBuiltinRule
+                    ? facts.contextWindow
+                    : item.gatewayOverride.properties?.contextWindow,
+                );
+                const hasVision = facts.supportsImage;
                 return (
                   <button
                     key={item.modelId}
@@ -983,11 +999,11 @@ function DiscoverModelsDialog({
                         <span className="rounded bg-primary/10 px-1.5 py-0.5 text-primary">
                           {isZh ? "已匹配参数" : "Matched"}
                         </span>
-                      ) : item.inferredCapabilities ? (
-                        <span className="rounded bg-primary/10 px-1.5 py-0.5 text-primary">
-                          {isZh ? "智能推断" : "Inferred"}
+                      ) : (
+                        <span className="rounded bg-muted px-1.5 py-0.5 text-foreground-subtle">
+                          {isZh ? "默认参数" : "Defaults"}
                         </span>
-                      ) : null}
+                      )}
                       {ctxBadge ? (
                         <span className="rounded bg-muted px-1.5 py-0.5 text-foreground-subtle">
                           {ctxBadge}
@@ -996,11 +1012,6 @@ function DiscoverModelsDialog({
                       {hasVision ? (
                         <span className="rounded bg-muted px-1.5 py-0.5 text-foreground-subtle">
                           {isZh ? "视觉" : "Vision"}
-                        </span>
-                      ) : null}
-                      {hasReasoning ? (
-                        <span className="rounded bg-muted px-1.5 py-0.5 text-foreground-subtle">
-                          {isZh ? "推理" : "Reasoning"}
                         </span>
                       ) : null}
                     </div>
@@ -1021,8 +1032,8 @@ function DiscoverModelsDialog({
               className="size-3.5 rounded border-input-border accent-primary"
             />
             {isZh
-              ? "添加时自动实测未知模型的视觉与推理能力"
-              : "Auto-probe vision & reasoning for new models"}
+              ? "添加时实测未知模型是否接受图片输入"
+              : "Test image input for unrecognized models when adding"}
           </label>
           <div className="flex items-center gap-2">
             <Button
@@ -1041,8 +1052,8 @@ function DiscoverModelsDialog({
               {saving ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : null}
               {probing
                 ? isZh
-                  ? "正在探测模型能力..."
-                  : "Probing capabilities..."
+                  ? "正在实测图片输入..."
+                  : "Testing image input..."
                 : isZh
                   ? `添加所选模型 (${selectedIds.size})`
                   : `Add Selected (${selectedIds.size})`}

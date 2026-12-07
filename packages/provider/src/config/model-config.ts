@@ -19,6 +19,7 @@ import {
 } from "@mcode/shared/model-config";
 import { validateConfigSchema } from "./schema-validation.js";
 import { clearManualModelConfig } from "./manual-model-config.js";
+import { isCatchAllModelMatch } from "../mcode-model-rules/index.js";
 import {
   providerModelConfigRuleSchema,
   manualProviderModelConfigRuleSchema,
@@ -388,38 +389,31 @@ export class ModelConfigRules {
     let result = ModelConfig.empty();
     const baseUrl = input.baseUrl == null ? undefined : normalizeBaseURLForRuleMatch(input.baseUrl);
     for (const rule of this.#rules) {
-      if (isExactModelRule(rule)) {
-        if (rule.providerId !== input.providerId || rule.modelId !== input.modelId) continue;
-        // 手动规则要求所有可编辑叶子齐全，因此可直接覆盖；系统叶子继续来自当前身份的规则。
-        // 清空整份基线会既丢失系统映射，也迫使 UI 把旧模型的隐藏配置复制进个人规则。
-        result = (
-          rule.type === "manual-provider-model"
-            ? ModelConfig.fromData(clearManualModelConfig(result.toJSON()))
-            : result
-        ).overlay(rule.config);
-        continue;
-      }
-      if (rule.type === "template-model") {
-        if (rule.templateId === input.templateId && rule.modelId === input.modelId)
-          result = result.overlay(rule.config);
-        continue;
-      }
-      // 只放宽推荐规则匹配，不改真实请求里的模型 ID。
-      if (!matchesRule(rule.modelMatch, input.modelId, true)) continue;
-      if (
-        (rule.type === "model-api" || rule.type === "provider-site") &&
-        rule.apiTypeMatch !== undefined
-      ) {
-        if (input.apiType == null || !matchesRule(rule.apiTypeMatch, input.apiType)) continue;
-      }
-      if (
-        rule.type === "provider-site" &&
-        (baseUrl === undefined || !matchesRule(rule.baseUrlMatch, baseUrl))
-      )
-        continue;
-      result = result.overlay(rule.config);
+      if (!ruleApplies(rule, input, baseUrl)) continue;
+      // 手动规则要求所有可编辑叶子齐全，因此可直接覆盖；系统叶子继续来自当前身份的规则。
+      // 清空整份基线会既丢失系统映射，也迫使 UI 把旧模型的隐藏配置复制进个人规则。
+      result = (
+        rule.type === "manual-provider-model"
+          ? ModelConfig.fromData(clearManualModelConfig(result.toJSON()))
+          : result
+      ).overlay(rule.config);
     }
     return result;
+  }
+
+  /**
+   * 是否有针对该型号的规则命中，而不只是匹配所有型号的基线。
+   * 基线对任何 ID 都给出完整配置，所以“解析完整”不能说明规则认识这个型号。
+   */
+  matchesSpecificRule(input: ModelConfigRuleResolutionInput): boolean {
+    const baseUrl = input.baseUrl == null ? undefined : normalizeBaseURLForRuleMatch(input.baseUrl);
+    return this.#rules.some(
+      (rule) =>
+        ruleApplies(rule, input, baseUrl) &&
+        (isExactModelRule(rule) ||
+          rule.type === "template-model" ||
+          !isCatchAllModelMatch(rule.modelMatch)),
+    );
   }
 
   setExact(
@@ -539,6 +533,33 @@ export class ModelConfigRules {
 
 function isExactModelRule(rule: ModelConfigRule): rule is ExactModelConfigRule {
   return rule.type === "provider-model" || rule.type === "manual-provider-model";
+}
+
+/** resolve 与 matchesSpecificRule 共用同一份命中判断，避免两处条件漂移。 */
+function ruleApplies(
+  rule: ModelConfigRule,
+  input: ModelConfigRuleResolutionInput,
+  baseUrl: string | undefined,
+): boolean {
+  if (isExactModelRule(rule)) {
+    return rule.providerId === input.providerId && rule.modelId === input.modelId;
+  }
+  if (rule.type === "template-model") {
+    return rule.templateId === input.templateId && rule.modelId === input.modelId;
+  }
+  // 只放宽推荐规则匹配，不改真实请求里的模型 ID。
+  if (!matchesRule(rule.modelMatch, input.modelId, true)) return false;
+  if (
+    (rule.type === "model-api" || rule.type === "provider-site") &&
+    rule.apiTypeMatch !== undefined &&
+    (input.apiType == null || !matchesRule(rule.apiTypeMatch, input.apiType))
+  ) {
+    return false;
+  }
+  return (
+    rule.type !== "provider-site" ||
+    (baseUrl !== undefined && matchesRule(rule.baseUrlMatch, baseUrl))
+  );
 }
 
 function matchesRule(pattern: string, value: string, ignoreCase = false): boolean {

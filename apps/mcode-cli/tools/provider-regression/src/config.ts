@@ -7,6 +7,7 @@ import {
   ProviderConfigMap,
   ProviderConfigResolver,
   ProviderRegistry,
+  composeMcodeModelRules,
   parsePersonalProviderConfigMap,
   parsePersonalModelConfigRules,
 } from "@mcode/provider";
@@ -111,7 +112,8 @@ export async function loadConfiguration(providersFile: string, listFile: string)
   const resolution = new ProviderConfigResolver().resolve({
     zcodeBuiltinProviders: ProviderConfigMap.empty(),
     zcodeBuiltinProviderTemplates: builtin.config.providerTemplates,
-    zcodeBuiltinModelRules: builtin.config.modelConfigRules,
+    // 与产品的内置层快照使用同一合成函数，回归测到的规则才是产品实际生效的规则。
+    zcodeBuiltinModelRules: composeMcodeModelRules(builtin.config.modelConfigRules),
     personalProviders: parsePersonalProviderConfigMap({ providerRules: rules }),
     personalModels:
       config.modelConfigRules === undefined

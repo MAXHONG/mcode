@@ -2,7 +2,12 @@ import { watch, type FSWatcher } from "node:fs";
 import { createHash } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
-import type { ProviderConfigLayerSnapshot, ProviderSource } from "@mcode/provider";
+import {
+  composeMcodeModelRules,
+  getMcodeModelRules,
+  type ProviderConfigLayerSnapshot,
+  type ProviderSource,
+} from "@mcode/provider";
 import { atomicWritePrivateTextFile, withFileLock } from "@mcode/shared/node";
 import {
   decodeMcodeBuiltinRelease,
@@ -238,10 +243,12 @@ function snapshotFromRelease(
   sourceKey: string,
 ): ProviderConfigLayerSnapshot {
   return Object.freeze({
-    revision: `mcode-builtin:${release.revision}:${sourceKey}`,
+    // Mcode 自有规则不在 Release 文件里；它的版本进入 revision，规则变化时派生快照才会失效。
+    revision: `mcode-builtin:${release.revision}:${sourceKey}:mcode-rules-${getMcodeModelRules().revision}`,
     providers: release.config.providers,
     providerTemplates: release.config.providerTemplates,
-    models: release.config.modelConfigRules,
+    // 随包与已下载两种来源都经过这里，上游整份替换内置配置不会移除 Mcode 规则。
+    models: composeMcodeModelRules(release.config.modelConfigRules),
   });
 }
 

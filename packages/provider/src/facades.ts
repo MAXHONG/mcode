@@ -123,6 +123,11 @@ export interface ModelConfigResolution {
   readonly inheritedConfig: ModelConfigObject;
   readonly effectiveConfig: ModelConfigObject;
   readonly issues: readonly ConfigValidationIssue[];
+  /**
+   * 推荐规则里是否有针对该型号的规则，而不只是匹配所有型号的基线。
+   * 基线对任何 ID 都给出完整配置，“解析完整”不能当作“认识这个型号”。
+   */
+  readonly hasSpecificRule: boolean;
 }
 
 export type ResolveModelConfigInput =
@@ -239,35 +244,33 @@ export class ProviderSettingsFacade {
   resolveModelConfig(input: ResolveModelConfigInput): ModelConfigResolution {
     const snapshot = requireSnapshot(this.#source);
     const provider = requireEffectiveProvider(snapshot, input.providerId);
+    const ruleInput = {
+      providerId: input.providerId,
+      templateId: provider.templateId,
+      modelId: input.modelId,
+      apiType: provider.config.api?.type,
+      baseUrl: provider.config.api?.baseUrl,
+    };
+    // 只看推荐规则：个人规则是用户自己的覆盖，不代表规则库认识这个型号。
+    const hasSpecificRule = snapshot.config.zcodeBuiltinModelRules.matchesSpecificRule(ruleInput);
     if (!("personalConfig" in input)) {
       const modelRules = ModelConfigRules.composeEffective(
         snapshot.config.zcodeBuiltinModelRules,
         snapshot.config.personalModels,
       );
-      const config = modelRules.resolve({
-        providerId: input.providerId,
-        templateId: provider.templateId,
-        modelId: input.modelId,
-        apiType: provider.config.api?.type,
-        baseUrl: provider.config.api?.baseUrl,
-      });
+      const config = modelRules.resolve(ruleInput);
       return Object.freeze({
         inheritedConfig: config.toJSON(),
         effectiveConfig: config.toJSON(),
         issues: Object.freeze([
           ...config.validateComplete(["providers", input.providerId, "models", input.modelId]),
         ]),
+        hasSpecificRule,
       });
     }
 
     const personalConfig = parseModelConfig(input.personalConfig);
-    const inheritedConfig = snapshot.config.zcodeBuiltinModelRules.resolve({
-      providerId: input.providerId,
-      templateId: provider.templateId,
-      modelId: input.modelId,
-      apiType: provider.config.api?.type,
-      baseUrl: provider.config.api?.baseUrl,
-    });
+    const inheritedConfig = snapshot.config.zcodeBuiltinModelRules.resolve(ruleInput);
     let personalRules = snapshot.config.personalModels;
     if (input.originalModelId !== input.modelId) {
       personalRules = personalRules.renameExactModel(
@@ -281,19 +284,14 @@ export class ProviderSettingsFacade {
     const config = ModelConfigRules.composeEffective(
       snapshot.config.zcodeBuiltinModelRules,
       personalRules,
-    ).resolve({
-      providerId: input.providerId,
-      templateId: provider.templateId,
-      modelId: input.modelId,
-      apiType: provider.config.api?.type,
-      baseUrl: provider.config.api?.baseUrl,
-    });
+    ).resolve(ruleInput);
     return Object.freeze({
       inheritedConfig: inheritedConfig.toJSON(),
       effectiveConfig: config.toJSON(),
       issues: Object.freeze([
         ...config.validateComplete(["providers", input.providerId, "models", input.modelId]),
       ]),
+      hasSpecificRule,
     });
   }
 

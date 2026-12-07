@@ -5,6 +5,7 @@ export * from "./config-overlay.js";
 export * from "./config-service.js";
 export * from "./config/index.js";
 export * from "./facades.js";
+export * from "./mcode-model-rules/index.js";
 export * from "./effective-model-selection.js";
 export * from "./model-selection-config.js";
 export * from "./owned-order.js";
