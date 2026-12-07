@@ -168,4 +168,62 @@ describe("discoverProviderModels", () => {
       supportsReasoning: null,
     });
   });
+
+  it("支持 Google Gemini 协议的 /v1beta/models 发现与 generateContent 视觉探测", async () => {
+    expect(
+      buildDiscoverModelsUrls("https://generativelanguage.googleapis.com", "google-generative-ai"),
+    ).toEqual([
+      "https://generativelanguage.googleapis.com/v1beta/models",
+      "https://generativelanguage.googleapis.com/models",
+    ]);
+
+    const discovered = await fetchAndMatchProviderModels({
+      providerId: "google-1",
+      baseUrl: "https://generativelanguage.googleapis.com",
+      apiKey: "AIza-test",
+      apiType: "google-generative-ai",
+      resolveModelConfig: async (modelId) => ({
+        providerId: "google-1",
+        modelId,
+        inheritedConfig: {},
+        issues: [],
+      }),
+      fetchImpl: (async (url: string | URL, init?: RequestInit) => {
+        expect(String(url)).toBe("https://generativelanguage.googleapis.com/v1beta/models");
+        expect((init?.headers as Record<string, string>)["x-goog-api-key"]).toBe("AIza-test");
+        return new Response(
+          JSON.stringify({
+            models: [{ name: "models/gemini-2.5-pro", inputTokenLimit: 1_048_576 }],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }) as unknown as typeof fetch,
+    });
+    expect(discovered.models[0]).toMatchObject({
+      modelId: "gemini-2.5-pro",
+      inferredCapabilities: true,
+    });
+
+    const probed = await probeProviderModelCapabilitiesImpl({
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+      modelId: "gemini-2.5-pro",
+      apiKey: "AIza-test",
+      apiType: "google-generative-ai",
+      fetchImpl: (async (url: string | URL, init?: RequestInit) => {
+        expect(String(url)).toBe(
+          "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent",
+        );
+        expect((init?.headers as Record<string, string>)["x-goog-api-key"]).toBe("AIza-test");
+        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "ok" }] } }] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }) as unknown as typeof fetch,
+    });
+    expect(probed).toMatchObject({
+      modelId: "gemini-2.5-pro",
+      reachable: true,
+      supportsImage: true,
+    });
+  });
 });

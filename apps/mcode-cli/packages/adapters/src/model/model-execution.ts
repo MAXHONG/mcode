@@ -5,6 +5,7 @@ import { withoutRequestVerificationHeaders } from "@mcode/shared";
 // ============================================================
 
 import { createAnthropic } from "@ai-sdk/anthropic";
+import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { LanguageModel } from "ai";
@@ -36,7 +37,7 @@ import {
   withoutContextOwnedModelHeaders,
 } from "./model-request-headers.js";
 
-export type AiSdkProviderKind = "openai" | "anthropic" | "openai-compatible";
+export type AiSdkProviderKind = "openai" | "anthropic" | "openai-compatible" | "google";
 
 const OPENAI_ENCRYPTED_REASONING_INCLUDE = "reasoning.encrypted_content";
 
@@ -367,6 +368,17 @@ export class AiSdkModelExecution {
         });
         return provider as LanguageModelFactory;
       }
+
+      case "google": {
+        const normalizedBaseURL = normalizeGoogleBaseURL(providerConfig.baseURL);
+        const provider = createGoogleGenerativeAI({
+          apiKey,
+          baseURL: normalizedBaseURL,
+          fetch: optionFetch,
+          headers,
+        });
+        return provider as LanguageModelFactory;
+      }
     }
   }
 
@@ -400,6 +412,13 @@ interface AiSdkModelSnapshot {
   readonly modelId: ModelId;
 }
 
+function normalizeGoogleBaseURL(rawBaseURL: string): string {
+  const trimmed = rawBaseURL.trim().replace(/\/+$/u, "");
+  if (!trimmed) return "https://generativelanguage.googleapis.com/v1beta";
+  const stripped = trimmed.replace(/\/models$/iu, "");
+  return /\/v\d+(?:alpha|beta)?$/iu.test(stripped) ? stripped : `${stripped}/v1beta`;
+}
+
 function toAiSdkProviderConfig(
   providerId: string,
   config: RegistryProviderConfig,
@@ -420,6 +439,8 @@ function toAiSdkProviderConfig(
       return { kind: "openai", ...common };
     case "openai-chat-completions":
       return { kind: "openai-compatible", name: providerId, ...common };
+    case "google-generative-ai":
+      return { kind: "google", ...common };
   }
   throw new Error(`Unsupported Provider API type: ${String(config.api.type)}`);
 }

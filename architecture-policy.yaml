@@ -2207,6 +2207,11 @@ exceptions:
       - packages/services/src/client-config/clientConfigService.ts
       - packages/provider-node/src/mcode-builtin-download.ts
     reason: 现有配置读取器新增宿主注入的可选 JWT，并隔离身份缓存和 CDN 请求头；不新增源码文件或改变服务与下载器的 owner，整包架构接管不属于本次请求头修复。
+  - id: provider-google-gemini-api-type-existing-schema
+    rule: unmanaged-new-file
+    paths:
+      - packages/provider/src/config/provider-data-schema.ts
+    reason: 该文件为既有 Provider API Schema；本次仅在 providerApiTypeDataSchema 枚举新增 google-generative-ai，不新增模块、IO 或状态 owner。
   - id: highspeed-fallback-snapshot-unmanaged-edit
     rule: unmanaged-new-file
     paths: [apps/mcode-cli/packages/core/src/runtime/methods/turn-execution-fallback.ts]
