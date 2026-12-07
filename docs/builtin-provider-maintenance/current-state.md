@@ -289,7 +289,7 @@
 | 脱离静态成员的规则 | zai-api/bigmodel-api 各有 GLM-5-Turbo 默认关闭规则，但不是当前模板成员；四个个人/团队 Provider 各有 GLM-5.2 与 GLM-5-Turbo 精确规则，超出其静态成员    | 先核对个人同 ID 模型、动态成员与历史用途，不能直接判为孤儿删除                               |
 | 历史移除意图       | 原厂 M2/M2.1 三项已按下线清单移除；M2.5/M2.7 宽限与 Preview 转发分别记录                                                                               | 仅原厂确认范围移除，聚合旧成员不受影响                                                       |
 | MiMo 双产品入口    | revision 33 已包含 `xiaomi-mimo` 普通 API 与 `xiaomi-mimo-token-plan` 套餐模板；revision 35 两者均默认启用 V2.6 Pro/Flash；普通 API 的 V2.5 已默认关闭 | 已合入 staging；本轮按代码与测试核验，不等于两个产品的真实 Key 调用或线上采用已验证          |
-| 新供应商/云入口    | TokenHub、方舟、StepFun、SiliconFlow 及套餐已落配置；Google 原生、Mistral 适配暂缓；Azure/Bedrock 待具体资源身份                                       | 符合范围与现有能力的新增可直接推进；Google 直连暂缓，协议/认证缺口另行讨论，候选不等于已验证 |
+| 新供应商/云入口    | TokenHub、方舟、StepFun、SiliconFlow 及套餐已落配置；Google 原生内置模板、Mistral 适配暂缓；Azure/Bedrock 待具体资源身份。用户自建 Provider 可选 `google-generative-ai` 协议，规则见 [Mcode 自有模型规则层](./mcode-model-rules.md) | 符合范围与现有能力的新增可直接推进；Google 直连模板暂缓，协议/认证缺口另行讨论，候选不等于已验证 |
 | 官方目录新变化     | 累计新增 70 条成员，其中 Preview 已转为默认关闭；其余型号、地区及套餐按入口继续核验                                                                    | 见[研究记录](./research.md)，新增配置及未验证边界见本轮实施规格                              |
 | 线上状态           | 2026-10-26 测试控制面已下发 revision 36，3.16.2 Preview 的 Active 与日志确认采用成功；revision 37–43 尚未确认发布                                      | 正式环境未发布本次排序；后续交付分别核验两环境 revision/hash                                 |
 

@@ -120,6 +120,12 @@ jobs:
       # Mcode 自有功能的测试已加入 scripts/engineering-test-files.json。
       - name: Engineering tests
         run: pnpm run test:engineering
+      # 适配器测试不在工程测试清单里。Gemini 协议在 v4.0.7 只过了类型检查、没有发过请求，
+      # 这里固定跑它的请求体测试；依赖包的入口指向 dist，全新环境需要先构建。
+      - name: Build adapter dependencies
+        run: pnpm --filter "@mcode/adapters^..." build
+      - name: Gemini protocol wire tests
+        run: pnpm --dir apps/mcode-cli/packages/adapters exec vitest run tests/google-generative-ai-wire.test.ts
 
   plan:
     name: Plan test builds

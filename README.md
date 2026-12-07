@@ -56,6 +56,7 @@ v3.15.6 起从官网检查更新。v3.15.2 – v3.15.5 仍读取 GitHub Releases
 
 ## 更新
 
+- 2026-12-07：v4.0.8 — ① 重构模型规则为独立受管层（`packages/provider/src/mcode-model-rules/`），在内置规则合成时紧跟 catch-all 基线生效，上游具体规则优先且更新内置配置不再丢失 Mcode 规则；② 修复添加模型保存时的 5 项 Schema 校验错误，发现模型改为写入合法稀疏覆盖并准确区分“是否命中具体规则”，未命中时触发图片输入实测；③ 补齐 Google Gemini（`google-generative-ai`）协议的 `maxOutputTokens` 与 Gemini 3/4 `thinkingLevel` 参数映射，兼容 Gemini 流式首帧与中转包装错误体。
 - 2026-11-27：v4.0.7 — ① 新增原生 **Google Gemini 协议（`google-generative-ai`）** 全链路支持（基于 `@ai-sdk/google`），在模型供应商设置中可直接选择 `Google Gemini (/v1beta/models)`，完整支持对话、工具调用、多模态、`/v1beta/models` 模型发现与 `generateContent` 能力探测；② 升级「添加模型 → 智能配置（`resolveModelConfig`）」，手动输入最新模型 ID（Gemini 2/2.5/3/4、Claude 4/4.5/4.6、GPT-5/o3/o4、混元 `hy-latest`/`hy-flash-latest`、千问 `qwen-max-latest`/`qwen3`/`3.5`、GLM-4.5~5、DeepSeek、Kimi K2、豆包 Seed、MiniMax M1/M2、Grok 3/4 等）即可自动填充上下文窗口、最大输出、视觉与推理参数。
 - 2026-11-27：v4.0.6 — 实时环境负载监控新增鼠标悬停硬件详情浮层（进程内仅采一次、零轮询开销），展示 CPU 型号/核数/规格（如 `Apple M4 · 10 核 · 4P+6E`）、内存容量与类型/频率（如 `LPDDR5` / `DDR5 · 5600 MHz`）、运行环境与主机名。
 - 2026-11-27：v4.0.5 — 将实时环境负载监控拆分为独立受管 UI 模块（`packages/ui/src/env-load-monitor/`）便于后续独立定制样式；优化 macOS 内存统计（按 `vm_stat` 扣除可回收文件缓存，与系统「活动监视器」口径一致）。

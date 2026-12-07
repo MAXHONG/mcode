@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { modelConfigDataSchema } from "@mcode/shared/model-config";
 import { providerConfigDataSchema, zhipuAccountAccessDataSchema } from "./provider-data-schema.js";
-import { ModelConfig, ModelConfigRules } from "./model-config.js";
+import { ModelConfig, ModelConfigRules, type ModelConfigRule } from "./model-config.js";
+import { getMcodeModelRules, isCatchAllModelMatch } from "../mcode-model-rules/index.js";
 import {
   ApiKeyAccessConfig,
   ProviderApiConfig,
@@ -104,6 +105,67 @@ export function parseMcodeBuiltinModelConfigRules(input: unknown): ModelConfigRu
       config: createModelConfig(rule.config),
     })),
   ]);
+}
+
+/**
+ * 把 Mcode 自有模型规则合成进内置规则（docs/builtin-provider-maintenance/mcode-model-rules.md）。
+ *
+ * 修复原因：运行时取随包与已下载内置配置中 revision 较高者整份使用，上游下发的配置不含
+ * google-generative-ai 的参数映射和 Mcode 关心的型号；写进随包文件会被整份替换，放在服务层
+ * 又进不了解析链路。因此在内置层快照生成时合成，不写回内置配置文件。
+ *
+ * 位置：每种规则类型内，紧跟在匹配所有型号的基线之后、上游具体规则之前。
+ * 上游对某型号有具体规则时仍以上游为准。只能对未合成过的内置规则调用一次。
+ */
+export function composeMcodeModelRules(builtin: ModelConfigRules): ModelConfigRules {
+  const mcode = getMcodeModelRules();
+  const parsed = builtinModelConfigRulesSchema.parse({
+    modelRules: mcode.modelRules,
+    modelApiRules: mcode.modelApiRules,
+    providerSiteRules: [],
+    templateModelRules: [],
+    builtinProviderModelRules: [],
+  });
+  const modelAdditions = parsed.modelRules.map((rule) => ({
+    ...rule,
+    type: "model" as const,
+    config: createModelConfig(rule.config),
+  }));
+  const modelApiAdditions = parsed.modelApiRules.map((rule) => ({
+    ...rule,
+    type: "model-api" as const,
+    config: createModelConfig(rule.config),
+  }));
+  const rules = [...builtin.rules()];
+  insertAfterBaseline(rules, "model", modelAdditions, 0);
+  // 没有任何 model-api 规则时，排在全部 model 规则之后，保持“型号 → 协议”的覆盖顺序。
+  insertAfterBaseline(rules, "model-api", modelApiAdditions, lastIndexOfType(rules, "model") + 1);
+  return new ModelConfigRules(rules);
+}
+
+/** 部分引用本包源码的工程编译目标低于 ES2023，不能用 Array.prototype.findLastIndex。 */
+function lastIndexOfType(rules: readonly ModelConfigRule[], type: ModelConfigRule["type"]): number {
+  for (let index = rules.length - 1; index >= 0; index -= 1) {
+    if (rules[index]!.type === type) return index;
+  }
+  return -1;
+}
+
+type MatchRuleType = "model" | "model-api";
+
+function insertAfterBaseline(
+  rules: ModelConfigRule[],
+  type: MatchRuleType,
+  additions: readonly ModelConfigRule[],
+  fallbackIndex: number,
+): void {
+  const firstSpecific = rules.findIndex(
+    (rule) => rule.type === type && !isCatchAllModelMatch(rule.modelMatch),
+  );
+  const lastOfType = lastIndexOfType(rules, type);
+  const index =
+    firstSpecific >= 0 ? firstSpecific : lastOfType >= 0 ? lastOfType + 1 : fallbackIndex;
+  rules.splice(index, 0, ...additions);
 }
 
 export function parsePersonalModelConfigRules(input: unknown): ModelConfigRules {

@@ -719,10 +719,15 @@ export function readProviderBusinessFailureFromBody(body: unknown):
       statusCode?: number;
     }
   | undefined {
-  const record = asRecord(body);
-  if (!record) {
+  const outer = asRecord(body);
+  if (!outer) {
     return undefined;
   }
+  // 部分中转把上游错误体包在 detail 里：{"detail": {"error": {"code": 401, "message": "…"}}}。
+  // 只在外层没有自己的 error 时解包，其余形状保持原有解析。
+  const detail = asRecord(outer.detail);
+  const record =
+    outer.error === undefined && asRecord(detail?.error) !== undefined ? detail! : outer;
 
   const errorRecord = asRecord(record.error);
   const providerCode =
@@ -1025,6 +1030,23 @@ function providerSseFrameHasContent(frame: string, kind: AiSdkProviderKind): boo
       }
     }
     return false;
+  }
+  if (kind === "google") {
+    // 修复原因：Gemini 帧是 candidates[].content.parts[]，没有 choices；落到下面的
+    // Chat Completions 判断恒为 false，首个有效输出时间永远记不到。
+    return (
+      Array.isArray(body.candidates) &&
+      body.candidates.some((candidate) => {
+        const parts = asRecord(asRecord(candidate)?.content)?.parts;
+        return (
+          Array.isArray(parts) &&
+          parts.some((part) => {
+            const record = asRecord(part);
+            return nonEmpty(record?.text) || asRecord(record?.functionCall) !== undefined;
+          })
+        );
+      })
+    );
   }
   if (kind === "openai") {
     return (

@@ -1,15 +1,116 @@
-import { describe, expect, it, vi } from "vitest";
-import type { ModelConfigResolution } from "@mcode/provider";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  ModelConfigRules,
+  composeMcodeModelRules,
+  parseMcodeBuiltinModelConfigRules,
+  parseModelConfig,
+  type ModelConfigResolution,
+} from "@mcode/provider";
 import {
   buildDiscoverModelsUrls,
   fetchAndMatchProviderModels,
-  inferHeuristicModelConfig,
   parseDiscoveredModelsPayload,
   probeProviderModelCapabilitiesImpl,
+  toGatewayModelOverride,
 } from "../src/model-provider/providerFacadeServices.js";
 
-describe("discoverProviderModels", () => {
-  it("从多种格式的 Base URL 正确推导候选 /models 地址", () => {
+/**
+ * 回归依据：docs/builtin-provider-maintenance/mcode-model-rules.md。
+ * 这里的规则一律来自随包的真实内置配置和真实解析器，不手写配置对象充当解析结果：
+ * 此前的测试只断言自造字段，没能发现保存时的 Schema 错误和 Gemini 协议缺参数映射。
+ */
+const API_TYPES = [
+  "anthropic-messages",
+  "openai-chat-completions",
+  "openai-responses",
+  "google-generative-ai",
+] as const;
+const PROVIDER_ID = "p1";
+const BASE_URL = "https://relay.example.com/v1";
+
+const bundled = JSON.parse(
+  readFileSync(resolve(import.meta.dirname, "../../../config/provider/mcode-builtin.json"), "utf8"),
+) as { config: { modelConfigRules: unknown } };
+const upstreamRules = parseMcodeBuiltinModelConfigRules(bundled.config.modelConfigRules);
+const builtinRules = composeMcodeModelRules(upstreamRules);
+
+function ruleInput(modelId: string, apiType: string) {
+  return { providerId: PROVIDER_ID, templateId: null, modelId, apiType, baseUrl: BASE_URL };
+}
+
+function resolveWith(personal: ModelConfigRules, modelId: string, apiType: string) {
+  return ModelConfigRules.composeEffective(builtinRules, personal).resolve(
+    ruleInput(modelId, apiType),
+  );
+}
+
+/** 与 ProviderSettingsFacade.resolveModelConfig 的无草稿分支等价，但直接用真实规则。 */
+function resolution(modelId: string, apiType: string): ModelConfigResolution {
+  const config = resolveWith(ModelConfigRules.empty(), modelId, apiType);
+  return {
+    inheritedConfig: config.toJSON(),
+    effectiveConfig: config.toJSON(),
+    issues: config.validateComplete(["model"]),
+    hasSpecificRule: builtinRules.matchesSpecificRule(ruleInput(modelId, apiType)),
+  };
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+describe("Mcode 模型规则合成", () => {
+  it.each(API_TYPES)("%s 协议下 Gemini 与未知型号都解析为完整配置", (apiType) => {
+    for (const modelId of ["gemini-4-neon", "models/gemini-3.8-flash", "totally-unknown-model"]) {
+      expect(resolution(modelId, apiType).issues).toEqual([]);
+    }
+  });
+
+  it("Gemini 协议把输出上限与思考档位写进 generationConfig", () => {
+    const specs = resolution("gemini-4-neon", "google-generative-ai").effectiveConfig.optionSpecs;
+    expect(specs?.maxOutputTokens).toEqual({
+      max: 65_536,
+      map: '{"generationConfig": {"maxOutputTokens": maxOutputTokens}}',
+    });
+    expect(specs?.reasoningLevel?.values).toEqual(["low", "medium", "high", "xhigh"]);
+    expect(specs?.reasoningLevel?.map).toContain("thinkingLevel");
+    // Gemini 2.x 在 generateContent 上是否接受 thinkingLevel 没有依据，不发送思考参数。
+    expect(
+      resolution("gemini-2.5-flash-lite", "google-generative-ai").effectiveConfig.optionSpecs
+        ?.reasoningLevel?.map,
+    ).toBe("{}");
+  });
+
+  it("上游已有具体规则的型号不受 Mcode 规则影响", () => {
+    for (const [modelId, apiType] of [
+      ["glm-5.3", "openai-chat-completions"],
+      ["claude-sonnet-5", "anthropic-messages"],
+      ["gpt-5.4", "openai-responses"],
+      ["totally-unknown-model", "openai-chat-completions"],
+    ] as const) {
+      expect(resolveWith(ModelConfigRules.empty(), modelId, apiType).toJSON()).toEqual(
+        upstreamRules.resolve(ruleInput(modelId, apiType)).toJSON(),
+      );
+    }
+  });
+
+  it("只命中基线的型号不算已匹配", () => {
+    expect(resolution("gemini-4-neon", "openai-chat-completions").hasSpecificRule).toBe(true);
+    expect(resolution("hy-latest", "openai-chat-completions").hasSpecificRule).toBe(true);
+    expect(resolution("totally-unknown-model", "openai-chat-completions").hasSpecificRule).toBe(
+      false,
+    );
+    expect(resolution("totally-unknown-model", "google-generative-ai").hasSpecificRule).toBe(false);
+  });
+});
+
+describe("发现模型", () => {
+  it("从多种格式的 Base URL 推导候选 /models 地址", () => {
     expect(buildDiscoverModelsUrls("https://api.openai.com/v1")).toEqual([
       "https://api.openai.com/v1/models",
     ]);
@@ -20,9 +121,18 @@ describe("discoverProviderModels", () => {
     expect(buildDiscoverModelsUrls("https://proxy.example.com/v1/chat/completions")).toEqual([
       "https://proxy.example.com/v1/models",
     ]);
+    expect(
+      buildDiscoverModelsUrls("https://generativelanguage.googleapis.com", "google-generative-ai"),
+    ).toEqual([
+      "https://generativelanguage.googleapis.com/v1beta/models",
+      "https://generativelanguage.googleapis.com/models",
+    ]);
+    expect(
+      buildDiscoverModelsUrls("https://relay.example.com/gemini/v1beta", "google-generative-ai"),
+    ).toEqual(["https://relay.example.com/gemini/v1beta/models"]);
   });
 
-  it("兼容 OpenAI data、models 数组与字符串数组格式并去重排序", () => {
+  it("解析 data / models / 字符串数组，并只保留网关明确给出的型号事实", () => {
     expect(
       parseDiscoveredModelsPayload({
         data: [
@@ -35,195 +145,161 @@ describe("discoverProviderModels", () => {
       { modelId: "claude-sonnet-4", displayName: "Claude Sonnet 4" },
       { modelId: "gpt-4o", ownedBy: "openai" },
     ]);
-    expect(
-      parseDiscoveredModelsPayload({
-        models: [{ name: "models/gemini-2.5-pro" }],
-      }),
-    ).toEqual([{ modelId: "gemini-2.5-pro" }]);
+    const [gemini] = parseDiscoveredModelsPayload({
+      models: [
+        { name: "models/gemini-4-neon", inputTokenLimit: 1_048_576, outputTokenLimit: 65_536 },
+      ],
+    });
+    expect(gemini).toEqual({
+      modelId: "gemini-4-neon",
+      contextWindow: 1_048_576,
+      maxOutputTokens: 65_536,
+    });
+    expect(toGatewayModelOverride(gemini!)).toEqual({
+      properties: { contextWindow: 1_048_576 },
+      optionSpecs: { maxOutputTokens: { max: 65_536 } },
+    });
+    expect(toGatewayModelOverride({ modelId: "plain" })).toEqual({});
   });
 
-  it("拉取模型并调用内置 resolveModelConfig 自动匹配参数框架", async () => {
-    const fetchMock = vi.fn(async (url: string | URL, init?: RequestInit) => {
-      expect(String(url)).toBe("https://api.example.com/v1/models");
-      expect((init?.headers as Record<string, string>)["Authorization"]).toBe("Bearer sk-test");
-      return new Response(
-        JSON.stringify({
-          data: [{ id: "gpt-4o" }, { id: "my-private-model" }],
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
+  it.each(API_TYPES)("%s：发现结果按智能配置保存后仍是完整配置", async (apiType) => {
+    const result = await fetchAndMatchProviderModels({
+      providerId: PROVIDER_ID,
+      baseUrl: BASE_URL,
+      apiKey: "test-key",
+      apiType,
+      resolveModelConfig: async (modelId) => resolution(modelId, apiType),
+      fetchImpl: (async () =>
+        jsonResponse({
+          data: [
+            { id: "gemini-4-neon" },
+            {
+              id: "my-private-model",
+              context_length: 64_000,
+              max_output_tokens: 4_096,
+              capabilities: { vision: true },
+            },
+            { id: "bare-model" },
+          ],
+        })) as unknown as typeof fetch,
+    });
+
+    const byId = new Map(result.models.map((model) => [model.modelId, model]));
+    expect(byId.get("gemini-4-neon")?.matchedBuiltinRule).toBe(true);
+    expect(byId.get("my-private-model")?.matchedBuiltinRule).toBe(false);
+    expect(byId.get("bare-model")?.gatewayOverride).toEqual({});
+
+    for (const model of result.models) {
+      // setExact 内部用智能保存的 Schema 校验；抛错即说明覆盖的字段形状不合法。
+      const personal = ModelConfigRules.empty().setExact(
+        PROVIDER_ID,
+        model.modelId,
+        parseModelConfig(model.gatewayOverride),
+        true,
       );
-    });
-
-    const resolveModelConfig = vi.fn(async (modelId: string): Promise<ModelConfigResolution> => ({
-      providerId: "custom-1",
-      modelId,
-      inheritedConfig:
-        modelId === "gpt-4o"
-          ? { properties: { contextWindow: 128_000, inputFormat: { supportsText: true, supportsImage: true } } }
-          : {},
-      config:
-        modelId === "gpt-4o"
-          ? { properties: { contextWindow: 128_000, inputFormat: { supportsText: true, supportsImage: true } } }
-          : {},
-      issues: [],
-    }));
-
-    const result = await fetchAndMatchProviderModels({
-      providerId: "custom-1",
-      baseUrl: "https://api.example.com/v1",
-      apiKey: "sk-test",
-      apiType: "openai-chat-completions",
-      resolveModelConfig,
-      fetchImpl: fetchMock as unknown as typeof fetch,
-    });
-
-    expect(result.endpointUrl).toBe("https://api.example.com/v1/models");
-    expect(result.models).toHaveLength(2);
-    expect(result.models[0]).toMatchObject({ modelId: "gpt-4o", matchedBuiltinRule: true });
-    expect(result.models[1]).toMatchObject({ modelId: "my-private-model", matchedBuiltinRule: false });
+      const saved = resolveWith(personal, model.modelId, apiType);
+      expect(saved.validateComplete(["model"])).toEqual([]);
+    }
+    const privateModel = resolveWith(
+      ModelConfigRules.empty().setExact(
+        PROVIDER_ID,
+        "my-private-model",
+        parseModelConfig(byId.get("my-private-model")!.gatewayOverride),
+        true,
+      ),
+      "my-private-model",
+      apiType,
+    ).toJSON();
+    expect(privateModel.properties?.contextWindow).toBe(64_000);
+    expect(privateModel.properties?.inputFormat?.supportsImage).toBe(true);
+    expect(privateModel.optionSpecs?.maxOutputTokens?.max).toBe(4_096);
   });
 
-  it("Anthropic 协议遇到 401 时自动回退 Bearer 鉴权重试以兼容各类中转站", async () => {
-    let calls = 0;
-    const fetchMock = vi.fn(async (_url: string | URL, init?: RequestInit) => {
-      calls += 1;
-      const headers = init?.headers as Record<string, string>;
-      if (calls === 1) {
-        expect(headers["x-api-key"]).toBe("sk-relay");
-        return new Response("unauthorized", { status: 401, statusText: "Unauthorized" });
-      }
-      expect(headers["Authorization"]).toBe("Bearer sk-relay");
-      return new Response(JSON.stringify({ data: [{ id: "claude-sonnet-4" }] }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
-    });
-
+  it("Anthropic 协议遇到 401 时改用 Bearer 重试", async () => {
+    const seen: Array<Record<string, string>> = [];
     const result = await fetchAndMatchProviderModels({
-      providerId: "custom-anthropic",
-      baseUrl: "https://relay.example.com/v1",
+      providerId: PROVIDER_ID,
+      baseUrl: BASE_URL,
       apiKey: "sk-relay",
       apiType: "anthropic-messages",
-      resolveModelConfig: async (modelId) => ({
-        providerId: "custom-anthropic",
-        modelId,
-        inheritedConfig: { properties: { contextWindow: 200_000 } },
-        config: { properties: { contextWindow: 200_000 } },
-        issues: [],
-      }),
-      fetchImpl: fetchMock as unknown as typeof fetch,
+      resolveModelConfig: async (modelId) => resolution(modelId, "anthropic-messages"),
+      fetchImpl: (async (_url: string | URL, init?: RequestInit) => {
+        seen.push(init?.headers as Record<string, string>);
+        return seen.length === 1
+          ? new Response("unauthorized", { status: 401 })
+          : jsonResponse({ data: [{ id: "claude-sonnet-5" }] });
+      }) as unknown as typeof fetch,
     });
-
-    expect(calls).toBe(2);
-    expect(result.models).toHaveLength(1);
-    expect(result.models[0]).toMatchObject({ modelId: "claude-sonnet-4", matchedBuiltinRule: true });
+    expect(seen[0]?.["x-api-key"]).toBe("sk-relay");
+    expect(seen[1]?.["Authorization"]).toBe("Bearer sk-relay");
+    expect(result.models.map((model) => model.modelId)).toEqual(["claude-sonnet-5"]);
   });
 
-  it("自动为 hy-latest / hy-flash-latest / qwen-max-latest / qwen-max-flash-latest 推断多模态视觉与上下文参数", () => {
-    for (const modelId of [
-      "hy-latest",
-      "hy-flash-latest",
-      "qwen-max-latest",
-      "qwen-max-flash-latest",
-    ]) {
-      const inferred = inferHeuristicModelConfig({ modelId });
-      expect(inferred?.properties?.contextWindow).toBe(256_000);
-      expect(inferred?.properties?.inputFormat?.supportsImage).toBe(true);
-    }
-  });
-
-  it("极轻量 1x1 PNG 探针能准确识别视觉支持与思考推理能力，并识别不支持视觉的报错", async () => {
-    const visionOk = await probeProviderModelCapabilitiesImpl({
-      baseUrl: "https://api.example.com/v1",
-      modelId: "hy-latest",
-      apiKey: "sk-test",
-      apiType: "openai-chat-completions",
-      fetchImpl: (async () =>
-        new Response(
-          JSON.stringify({
-            choices: [{ message: { content: "ok", reasoning_content: "step" } }],
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        )) as unknown as typeof fetch,
-    });
-    expect(visionOk).toEqual({
-      modelId: "hy-latest",
-      reachable: true,
-      supportsImage: true,
-      supportsReasoning: true,
-    });
-
-    const noVision = await probeProviderModelCapabilitiesImpl({
-      baseUrl: "https://api.example.com/v1",
-      modelId: "text-only-v1",
-      apiKey: "sk-test",
-      apiType: "openai-chat-completions",
-      fetchImpl: (async () =>
-        new Response("image_url is not supported by this model", { status: 400 })) as unknown as typeof fetch,
-    });
-    expect(noVision).toEqual({
-      modelId: "text-only-v1",
-      reachable: true,
-      supportsImage: false,
-      supportsReasoning: null,
+  it("Gemini 协议用 x-goog-api-key 请求 /models", async () => {
+    await fetchAndMatchProviderModels({
+      providerId: PROVIDER_ID,
+      baseUrl: "https://relay.example.com/gemini/v1beta",
+      apiKey: "g-key",
+      apiType: "google-generative-ai",
+      resolveModelConfig: async (modelId) => resolution(modelId, "google-generative-ai"),
+      fetchImpl: (async (url: string | URL, init?: RequestInit) => {
+        expect(String(url)).toBe("https://relay.example.com/gemini/v1beta/models");
+        expect((init?.headers as Record<string, string>)["x-goog-api-key"]).toBe("g-key");
+        return jsonResponse({ models: [{ name: "models/gemini-4-neon" }] });
+      }) as unknown as typeof fetch,
     });
   });
+});
 
-  it("支持 Google Gemini 协议的 /v1beta/models 发现与 generateContent 视觉探测", async () => {
+describe("图片输入实测", () => {
+  const probe = (
+    apiType: (typeof API_TYPES)[number],
+    respond: (url: string, init?: RequestInit) => Response,
+  ) =>
+    probeProviderModelCapabilitiesImpl({
+      baseUrl: "https://relay.example.com/gemini/v1beta",
+      modelId: "some-model",
+      apiKey: "g-key",
+      apiType,
+      fetchImpl: (async (url: string | URL, init?: RequestInit) =>
+        respond(String(url), init)) as unknown as typeof fetch,
+    });
+
+  it("请求被接受时判定接受图片，并按协议选择端点与鉴权头", async () => {
+    const result = await probe("google-generative-ai", (url, init) => {
+      expect(url).toBe("https://relay.example.com/gemini/v1beta/models/some-model:generateContent");
+      expect((init?.headers as Record<string, string>)["x-goog-api-key"]).toBe("g-key");
+      return jsonResponse({ candidates: [{ content: { parts: [{ text: "ok" }] } }] });
+    });
+    expect(result).toEqual({ modelId: "some-model", reachable: true, supportsImage: true });
+  });
+
+  it("只有以图片为由的 4xx 拒绝才判定不支持", async () => {
     expect(
-      buildDiscoverModelsUrls("https://generativelanguage.googleapis.com", "google-generative-ai"),
-    ).toEqual([
-      "https://generativelanguage.googleapis.com/v1beta/models",
-      "https://generativelanguage.googleapis.com/models",
-    ]);
+      await probe(
+        "openai-chat-completions",
+        () => new Response("image_url is not supported by this model", { status: 400 }),
+      ),
+    ).toEqual({ modelId: "some-model", reachable: true, supportsImage: false });
+  });
 
-    const discovered = await fetchAndMatchProviderModels({
-      providerId: "google-1",
-      baseUrl: "https://generativelanguage.googleapis.com",
-      apiKey: "AIza-test",
-      apiType: "google-generative-ai",
-      resolveModelConfig: async (modelId) => ({
-        providerId: "google-1",
-        modelId,
-        inheritedConfig: {},
-        issues: [],
-      }),
-      fetchImpl: (async (url: string | URL, init?: RequestInit) => {
-        expect(String(url)).toBe("https://generativelanguage.googleapis.com/v1beta/models");
-        expect((init?.headers as Record<string, string>)["x-goog-api-key"]).toBe("AIza-test");
-        return new Response(
-          JSON.stringify({
-            models: [{ name: "models/gemini-2.5-pro", inputTokenLimit: 1_048_576 }],
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        );
-      }) as unknown as typeof fetch,
-    });
-    expect(discovered.models[0]).toMatchObject({
-      modelId: "gemini-2.5-pro",
-      inferredCapabilities: true,
-    });
+  it.each([
+    [401, "API key not valid. Please pass a valid API key."],
+    [429, "image generation quota is invalid for this account"],
+    [503, "vision backend cannot serve requests"],
+    [400, "model not found"],
+  ])("HTTP %i（%s）无法判断，不改写配置", async (status, message) => {
+    const result = await probe(
+      "openai-chat-completions",
+      () => new Response(message, { status }),
+    );
+    expect(result.supportsImage).toBeNull();
+  });
 
-    const probed = await probeProviderModelCapabilitiesImpl({
-      baseUrl: "https://generativelanguage.googleapis.com/v1beta",
-      modelId: "gemini-2.5-pro",
-      apiKey: "AIza-test",
-      apiType: "google-generative-ai",
-      fetchImpl: (async (url: string | URL, init?: RequestInit) => {
-        expect(String(url)).toBe(
-          "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent",
-        );
-        expect((init?.headers as Record<string, string>)["x-goog-api-key"]).toBe("AIza-test");
-        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "ok" }] } }] }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
-      }) as unknown as typeof fetch,
+  it("网络失败时无法判断", async () => {
+    const result = await probe("anthropic-messages", () => {
+      throw new Error("ECONNRESET");
     });
-    expect(probed).toMatchObject({
-      modelId: "gemini-2.5-pro",
-      reachable: true,
-      supportsImage: true,
-    });
+    expect(result).toEqual({ modelId: "some-model", reachable: false, supportsImage: null });
   });
 });

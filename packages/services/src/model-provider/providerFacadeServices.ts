@@ -33,8 +33,10 @@ export interface DiscoveredProviderModel {
   readonly modelId: string;
   readonly displayName?: string;
   readonly ownedBy?: string;
+  /** 推荐规则里有针对该型号的规则；只命中匹配所有型号的基线时为 false。 */
   readonly matchedBuiltinRule: boolean;
-  readonly inferredCapabilities?: boolean;
+  /** 网关 /models 明确返回的型号事实，是可直接按智能配置保存的稀疏覆盖；没有时为空对象。 */
+  readonly gatewayOverride: ModelConfigObject;
   readonly resolution: ModelConfigResolution;
 }
 
@@ -55,8 +57,8 @@ export interface ProbeProviderModelCapabilitiesInput {
 export interface ProbeProviderModelCapabilitiesResult {
   readonly modelId: string;
   readonly reachable: boolean;
+  /** null 表示这次实测无法判断，调用方不得据此改写配置。 */
   readonly supportsImage: boolean | null;
-  readonly supportsReasoning: boolean | null;
 }
 
 const DISCOVER_TIMEOUT_MS = 15_000;
@@ -72,22 +74,6 @@ const KNOWN_ENDPOINT_SUFFIXES = [
   "/messages",
   "/models",
 ];
-
-/** 未命中内置规则时的保守默认参数，确保用户勾选后立即可用。 */
-export const FALLBACK_DISCOVERED_MODEL_CONFIG: ModelConfigObject = {
-  enabled: true,
-  properties: {
-    contextWindow: 128_000,
-    inputFormat: {
-      supportsText: true,
-      supportsImage: false,
-      supportsVideo: false,
-      supportsAudio: false,
-      supportsPdf: false,
-    },
-  },
-  optionSpecs: { maxOutputTokens: { max: 8_192 } },
-};
 
 export function buildDiscoverModelsUrls(
   rawBaseUrl: string,
@@ -132,7 +118,6 @@ interface RawDiscoveredModelRecord {
   readonly contextWindow?: number;
   readonly maxOutputTokens?: number;
   readonly supportsImage?: boolean;
-  readonly supportsReasoning?: boolean;
 }
 
 function readPositiveNumber(value: unknown): number | undefined {
@@ -212,8 +197,6 @@ export function parseDiscoveredModelsPayload(payload: unknown): RawDiscoveredMod
         : modalities.length > 0
           ? modalities.includes("image")
           : undefined;
-    const supportsReasoning =
-      typeof caps?.["reasoning"] === "boolean" ? caps["reasoning"] : undefined;
     results.push({
       modelId,
       ...(displayName ? { displayName } : {}),
@@ -221,113 +204,41 @@ export function parseDiscoveredModelsPayload(payload: unknown): RawDiscoveredMod
       ...(contextWindow ? { contextWindow } : {}),
       ...(maxOutputTokens ? { maxOutputTokens } : {}),
       ...(supportsImage !== undefined ? { supportsImage } : {}),
-      ...(supportsReasoning !== undefined ? { supportsReasoning } : {}),
     });
   }
   return results.sort((left, right) => left.modelId.localeCompare(right.modelId));
 }
 
 /**
- * 针对上游规则库尚未收录或带 -latest 别名的主流国产/国际新模型（如 hy-latest、hy-flash-latest、
- * qwen-max-latest、qwen-max-flash-latest 等）提供智能参数推断，并优先融合网关返回的元数据。
+ * 把网关明确返回的型号事实转成稀疏覆盖，可直接按智能配置保存。
+ *
+ * 修复原因：这里曾按型号名猜测一整份配置并当作手动配置保存，字段形状与
+ * manualModelConfigSchema 不符（缺能力开关与参数映射、多出 supportsText / supportsAudio），
+ * 保存即报 Schema 错误。型号规则只在 @mcode/provider 的规则层维护；这里只转述网关给出的值，
+ * 其余字段由规则层补齐。规格：docs/builtin-provider-maintenance/mcode-model-rules.md
  */
-export function inferHeuristicModelConfig(raw: RawDiscoveredModelRecord): ModelConfigObject | null {
-  const id = raw.modelId.toLowerCase();
-  const baseName = id.includes("/") ? (id.split("/").pop() ?? id) : id;
-
-  let contextWindow = raw.contextWindow;
-  let maxOutputTokens = raw.maxOutputTokens;
-  let supportsImage = raw.supportsImage;
-  let supportsReasoning = raw.supportsReasoning;
-  let matchedFamily = false;
-
-  if (/^(?:hy|hunyuan)(?:-|$)/u.test(baseName)) {
-    matchedFamily = true;
-    contextWindow ??= 256_000;
-    maxOutputTokens ??= 16_384;
-    // 最新混元 hy-latest / hy-flash-latest / hy-vision / hunyuan-2* 等均为多模态视觉模型
-    supportsImage ??= /(?:latest|vision|vl|2\.|t1|turbos|flash)/u.test(baseName);
-    supportsReasoning ??= /(?:t1|think|reason|latest)/u.test(baseName);
-  } else if (/^(?:qwen|qwq)(?:-|\d|$)/u.test(baseName)) {
-    matchedFamily = true;
-    contextWindow ??= /(?:qwen3|max|plus|flash|long)/u.test(baseName) ? 256_000 : 128_000;
-    maxOutputTokens ??= 16_384;
-    // 最新 qwen-max-latest / qwen-max-flash-latest / qwen3.5 / vl / omni 均支持视觉
-    supportsImage ??= /(?:vl|omni|vision|max-latest|flash-latest|qwen-max|qwen3\.5|qwen3-max)/u.test(
-      baseName,
-    );
-    supportsReasoning ??= /(?:qwq|qwen3|think|reason|max-latest|flash-latest)/u.test(baseName);
-  } else if (/^(?:glm-4\.[5-9]|glm-5|glm-4v)/u.test(baseName)) {
-    matchedFamily = true;
-    contextWindow ??= 200_000;
-    maxOutputTokens ??= 16_384;
-    supportsImage ??= /(?:v|vision|4\.5|4\.6|4\.7|5)/u.test(baseName);
-    supportsReasoning ??= /(?:4\.5|4\.6|4\.7|5|z1)/u.test(baseName);
-  } else if (/^(?:doubao|seed)/u.test(baseName)) {
-    matchedFamily = true;
-    contextWindow ??= 256_000;
-    maxOutputTokens ??= 16_384;
-    supportsImage ??= /(?:vision|seed|1-5|1\.5|2\.0|latest)/u.test(baseName);
-    supportsReasoning ??= /(?:think|seed|1-5|2\.0)/u.test(baseName);
-  } else if (/^(?:kimi|moonshot)/u.test(baseName)) {
-    matchedFamily = true;
-    contextWindow ??= 256_000;
-    maxOutputTokens ??= 16_384;
-    supportsImage ??= /(?:k2|vision|vl|latest)/u.test(baseName);
-    supportsReasoning ??= /(?:k2|think|reason)/u.test(baseName);
-  } else if (/^deepseek/u.test(baseName)) {
-    matchedFamily = true;
-    contextWindow ??= 128_000;
-    maxOutputTokens ??= 16_384;
-    supportsImage ??= /(?:vl|vision)/u.test(baseName);
-    supportsReasoning ??= /(?:r1|reasoner|v3\.2|v4)/u.test(baseName);
-  } else if (/^minimax|^abab/u.test(baseName)) {
-    matchedFamily = true;
-    contextWindow ??= 256_000;
-    maxOutputTokens ??= 16_384;
-    supportsImage ??= /(?:m1|m2|vl|vision|01)/u.test(baseName);
-    supportsReasoning ??= /(?:m1|m2|think|reason)/u.test(baseName);
-  } else if (/^(?:gemini-[234]|claude-(?:3|4|sonnet-4|opus-4|haiku-4)|gpt-(?:4o|4\.1|4\.5|5)|o[134]|grok-[34])/u.test(baseName)) {
-    matchedFamily = true;
-    contextWindow ??= /^gemini/u.test(baseName) ? 1_048_576 : 200_000;
-    maxOutputTokens ??= /^gemini-[234]/u.test(baseName) ? 65_536 : 16_384;
-    supportsImage ??= true;
-    supportsReasoning ??= /^(?:gemini-2\.5|gemini-[34]|claude-(?:3\.7|4|sonnet-4|opus-4)|gpt-5|o[134]|grok-[34])/u.test(
-      baseName,
-    );
-  }
-
-  if (
-    !matchedFamily &&
-    contextWindow == null &&
-    maxOutputTokens == null &&
-    supportsImage === undefined &&
-    supportsReasoning === undefined
-  ) {
-    return null;
-  }
-
+export function toGatewayModelOverride(raw: RawDiscoveredModelRecord): ModelConfigObject {
+  const properties = {
+    ...(raw.contextWindow ? { contextWindow: raw.contextWindow } : {}),
+    ...(raw.supportsImage === undefined
+      ? {}
+      : { inputFormat: { supportsImage: raw.supportsImage } }),
+  };
   return {
-    enabled: true,
-    properties: {
-      contextWindow: contextWindow ?? 128_000,
-      inputFormat: {
-        supportsText: true,
-        supportsImage: supportsImage ?? false,
-        supportsVideo: false,
-        supportsAudio: false,
-        supportsPdf: false,
-      },
-    },
-    optionSpecs: {
-      maxOutputTokens: { max: maxOutputTokens ?? 8_192 },
-      ...(supportsReasoning ? { reasoningLevel: { values: ["low", "medium", "high"] } } : {}),
-    },
+    ...(Object.keys(properties).length > 0 ? { properties } : {}),
+    ...(raw.maxOutputTokens ? { optionSpecs: { maxOutputTokens: { max: raw.maxOutputTokens } } } : {}),
   };
 }
 
+/** 只有这些状态码的错误体才可能是在拒绝图片；鉴权、限流和服务端错误不说明型号能力。 */
+const IMAGE_REJECTION_STATUS_CODES = new Set([400, 415, 422]);
+
 /**
- * 极轻量真机能力探针：发送 1x1 像素 PNG 与 max_tokens=16，实测模型是否支持视觉输入及思考/推理输出。
+ * 图片输入实测：发送一张 1x1 PNG，看端点是否接受。
+ *
+ * 结论的边界：成功只说明端点接受了带图片的请求，不证明模型看懂了图片（个别网关会静默丢弃图片）；
+ * 只有请求被明确以图片为由拒绝时才判定不支持，其余情况返回 null，调用方不得据此改写配置。
+ * 不推断思考档位：一次回复里有没有思考内容，不能说明型号支持哪些档位。
  */
 export async function probeProviderModelCapabilitiesImpl(options: {
   readonly baseUrl: string;
@@ -388,39 +299,23 @@ export async function probeProviderModelCapabilitiesImpl(options: {
       signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
     });
     if (response.ok) {
-      const json = (await response.json().catch(() => null)) as Record<string, unknown> | null;
-      const choices = Array.isArray(json?.["choices"]) ? (json["choices"] as Record<string, unknown>[]) : [];
-      const msg = choices[0]?.["message"] as Record<string, unknown> | undefined;
-      const contentBlocks = Array.isArray(json?.["content"]) ? (json["content"] as Record<string, unknown>[]) : [];
-      const hasReasoning =
-        typeof msg?.["reasoning_content"] === "string" ||
-        typeof msg?.["reasoning"] === "string" ||
-        contentBlocks.some((b) => b?.["type"] === "thinking");
-      return {
-        modelId: options.modelId,
-        reachable: true,
-        supportsImage: true,
-        supportsReasoning: hasReasoning ? true : null,
-      };
+      await response.body?.cancel().catch(() => undefined);
+      return { modelId: options.modelId, reachable: true, supportsImage: true };
     }
     const errText = (await response.text().catch(() => "")).toLowerCase();
     const clearlyNoVision =
-      /(?:image|vision|multimodal|media_type|image_url).*(?:not support|unsupported|invalid|not allow|cannot|disable)/iu.test(
+      IMAGE_REJECTION_STATUS_CODES.has(response.status) &&
+      (/(?:image|vision|multimodal|media_type|image_url|inline_?data).*(?:not support|unsupported|invalid|not allow|cannot|disable)/iu.test(
         errText,
-      ) || /does not support image/iu.test(errText);
+      ) ||
+        /does not support image/iu.test(errText));
     return {
       modelId: options.modelId,
       reachable: response.status < 500,
       supportsImage: clearlyNoVision ? false : null,
-      supportsReasoning: null,
     };
   } catch {
-    return {
-      modelId: options.modelId,
-      reachable: false,
-      supportsImage: null,
-      supportsReasoning: null,
-    };
+    return { modelId: options.modelId, reachable: false, supportsImage: null };
   }
 }
 
@@ -488,38 +383,14 @@ export async function fetchAndMatchProviderModels(options: {
         const matchedModels = await Promise.all(
           rawModels.map(async (raw): Promise<DiscoveredProviderModel> => {
             const resolution = await options.resolveModelConfig(raw.modelId);
-            const matchedBuiltinRule =
-              resolution.issues.length === 0 &&
-              resolution.inheritedConfig.properties?.contextWindow != null;
-            if (matchedBuiltinRule) {
-              return {
-                modelId: raw.modelId,
-                ...(raw.displayName ? { displayName: raw.displayName } : {}),
-                ...(raw.ownedBy ? { ownedBy: raw.ownedBy } : {}),
-                matchedBuiltinRule: true,
-                resolution,
-              };
-            }
-            const heuristic = inferHeuristicModelConfig(raw);
-            if (heuristic) {
-              return {
-                modelId: raw.modelId,
-                ...(raw.displayName ? { displayName: raw.displayName } : {}),
-                ...(raw.ownedBy ? { ownedBy: raw.ownedBy } : {}),
-                matchedBuiltinRule: false,
-                inferredCapabilities: true,
-                resolution: {
-                  ...resolution,
-                  inheritedConfig: heuristic,
-                  issues: [],
-                },
-              };
-            }
             return {
               modelId: raw.modelId,
               ...(raw.displayName ? { displayName: raw.displayName } : {}),
               ...(raw.ownedBy ? { ownedBy: raw.ownedBy } : {}),
-              matchedBuiltinRule: false,
+              // 修复原因：这里曾用“解析完整且有上下文窗口”判断是否匹配。内置基线对任何型号都给出
+              // 完整配置，该条件恒为真，所有型号都被标成已匹配，添加时的实测也因此从未执行。
+              matchedBuiltinRule: resolution.hasSpecificRule,
+              gatewayOverride: toGatewayModelOverride(raw),
               resolution,
             };
           }),
@@ -651,20 +522,8 @@ export function createProviderSettingsService(
     },
     resolveModelConfig: async (input) => {
       await ensureReady();
-      const resolved = facade.resolveModelConfig(input);
-      if (
-        resolved.issues.length === 0 &&
-        resolved.inheritedConfig.properties?.contextWindow != null
-      ) {
-        return resolved;
-      }
-      const heuristic = inferHeuristicModelConfig({ modelId: input.modelId });
-      if (!heuristic) return resolved;
-      return {
-        ...resolved,
-        inheritedConfig: heuristic,
-        issues: [],
-      };
+      // 型号识别只在规则层完成；这里不再替换解析结果，否则会丢掉规则层给出的参数映射。
+      return facade.resolveModelConfig(input);
     },
     savePersonalProviderOverlay: async (providerId, config, metadata) => {
       await ensureReady();
