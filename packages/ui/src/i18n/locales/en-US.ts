@@ -4650,6 +4650,7 @@ const enUS: Record<string, string> = {
   "settings.modelProvider.apiFormat.title.chatCompletions": "Chat completions",
   "settings.modelProvider.apiFormat.title.responses": "Responses",
   "settings.modelProvider.apiFormat.title.anthropicMessages": "Anthropic messages",
+  "settings.modelProvider.apiFormat.title.googleGenerativeAi": "Google Gemini",
   "settings.modelProvider.anthropicEndpoint": "Anthropic endpoint",
   "settings.modelProvider.anthropicEndpointPlaceholder": "e.g. https://api.anthropic.com",
   "settings.modelProvider.openaiEndpoint": "OpenAI endpoint",

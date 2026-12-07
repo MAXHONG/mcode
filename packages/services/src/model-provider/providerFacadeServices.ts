@@ -89,7 +89,10 @@ export const FALLBACK_DISCOVERED_MODEL_CONFIG: ModelConfigObject = {
   optionSpecs: { maxOutputTokens: { max: 8_192 } },
 };
 
-export function buildDiscoverModelsUrls(rawBaseUrl: string): string[] {
+export function buildDiscoverModelsUrls(
+  rawBaseUrl: string,
+  apiType?: ProviderApiType,
+): string[] {
   const trimmed = rawBaseUrl.trim().replace(/\/+$/u, "");
   if (!trimmed) throw new Error("Base URL is required to discover models");
   let parsed: URL;
@@ -110,7 +113,11 @@ export function buildDiscoverModelsUrls(rawBaseUrl: string): string[] {
   }
   const base = `${parsed.origin}${pathname}`;
   const hasVersionSegment = /\/v\d+(?:alpha|beta)?$/iu.test(pathname);
-  return [...new Set(hasVersionSegment ? [`${base}/models`] : [`${base}/v1/models`, `${base}/models`])];
+  if (hasVersionSegment) return [`${base}/models`];
+  if (apiType === "google-generative-ai") {
+    return [...new Set([`${base}/v1beta/models`, `${base}/models`])];
+  }
+  return [...new Set([`${base}/v1/models`, `${base}/models`])];
 }
 
 function hasHeaderIgnoreCase(headers: Record<string, string>, target: string): boolean {
@@ -274,12 +281,18 @@ export function inferHeuristicModelConfig(raw: RawDiscoveredModelRecord): ModelC
     maxOutputTokens ??= 16_384;
     supportsImage ??= /(?:vl|vision)/u.test(baseName);
     supportsReasoning ??= /(?:r1|reasoner|v3\.2|v4)/u.test(baseName);
-  } else if (/^(?:gemini-[23]|claude-(?:3|4|sonnet-4|opus-4|haiku-4)|gpt-(?:4o|4\.1|4\.5|5)|o[134]|grok-[34])/u.test(baseName)) {
+  } else if (/^minimax|^abab/u.test(baseName)) {
     matchedFamily = true;
-    contextWindow ??= /^gemini/u.test(baseName) ? 1_000_000 : 200_000;
+    contextWindow ??= 256_000;
     maxOutputTokens ??= 16_384;
+    supportsImage ??= /(?:m1|m2|vl|vision|01)/u.test(baseName);
+    supportsReasoning ??= /(?:m1|m2|think|reason)/u.test(baseName);
+  } else if (/^(?:gemini-[234]|claude-(?:3|4|sonnet-4|opus-4|haiku-4)|gpt-(?:4o|4\.1|4\.5|5)|o[134]|grok-[34])/u.test(baseName)) {
+    matchedFamily = true;
+    contextWindow ??= /^gemini/u.test(baseName) ? 1_048_576 : 200_000;
+    maxOutputTokens ??= /^gemini-[234]/u.test(baseName) ? 65_536 : 16_384;
     supportsImage ??= true;
-    supportsReasoning ??= /^(?:gemini-2\.5|gemini-3|claude-(?:3\.7|4|sonnet-4|opus-4)|gpt-5|o[134]|grok-[34])/u.test(
+    supportsReasoning ??= /^(?:gemini-2\.5|gemini-[34]|claude-(?:3\.7|4|sonnet-4|opus-4)|gpt-5|o[134]|grok-[34])/u.test(
       baseName,
     );
   }
@@ -325,9 +338,12 @@ export async function probeProviderModelCapabilitiesImpl(options: {
   readonly fetchImpl?: typeof fetch;
 }): Promise<ProbeProviderModelCapabilitiesResult> {
   const fetchImpl = options.fetchImpl ?? fetch;
-  const modelsUrl = buildDiscoverModelsUrls(options.baseUrl)[0]!;
+  const modelsUrl = buildDiscoverModelsUrls(options.baseUrl, options.apiType)[0]!;
   const isAnthropic = options.apiType === "anthropic-messages";
-  const endpointUrl = modelsUrl.replace(/\/models$/u, isAnthropic ? "/messages" : "/chat/completions");
+  const isGoogle = options.apiType === "google-generative-ai";
+  const endpointUrl = isGoogle
+    ? `${modelsUrl}/${encodeURIComponent(options.modelId)}:generateContent`
+    : modelsUrl.replace(/\/models$/u, isAnthropic ? "/messages" : "/chat/completions");
   const trimmedKey = options.apiKey?.trim();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -335,7 +351,9 @@ export async function probeProviderModelCapabilitiesImpl(options: {
     ...(options.headers ?? {}),
   };
   if (trimmedKey) {
-    if (isAnthropic) {
+    if (isGoogle) {
+      if (!hasHeaderIgnoreCase(headers, "x-goog-api-key")) headers["x-goog-api-key"] = trimmedKey;
+    } else if (isAnthropic) {
       if (!hasHeaderIgnoreCase(headers, "x-api-key")) headers["x-api-key"] = trimmedKey;
       if (!hasHeaderIgnoreCase(headers, "anthropic-version")) {
         headers["anthropic-version"] = ANTHROPIC_API_VERSION;
@@ -345,39 +363,22 @@ export async function probeProviderModelCapabilitiesImpl(options: {
     }
   }
 
-  const body = isAnthropic
+  const body = isGoogle
     ? {
-        model: options.modelId,
-        max_tokens: 16,
-        messages: [
-          {
-            role: "user",
-            content: [
-              {
-                type: "image",
-                source: { type: "base64", media_type: "image/png", data: TINY_PNG_BASE64 },
-              },
-              { type: "text", text: "ok" },
-            ],
-          },
-        ],
+        contents: [{ role: "user", parts: [{ text: "ok" }, { inlineData: { mimeType: "image/png", data: TINY_PNG_BASE64 } }] }],
+        generationConfig: { maxOutputTokens: 16 },
       }
-    : {
-        model: options.modelId,
-        max_tokens: 16,
-        messages: [
-          {
-            role: "user",
-            content: [
-              { type: "text", text: "ok" },
-              {
-                type: "image_url",
-                image_url: { url: `data:image/png;base64,${TINY_PNG_BASE64}` },
-              },
-            ],
-          },
-        ],
-      };
+    : isAnthropic
+      ? {
+          model: options.modelId,
+          max_tokens: 16,
+          messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/png", data: TINY_PNG_BASE64 } }, { type: "text", text: "ok" }] }],
+        }
+      : {
+          model: options.modelId,
+          max_tokens: 16,
+          messages: [{ role: "user", content: [{ type: "text", text: "ok" }, { type: "image_url", image_url: { url: `data:image/png;base64,${TINY_PNG_BASE64}` } }] }],
+        };
 
   try {
     const response = await fetchImpl(endpointUrl, {
@@ -433,15 +434,17 @@ export async function fetchAndMatchProviderModels(options: {
   readonly fetchImpl?: typeof fetch;
 }): Promise<DiscoverProviderModelsResult> {
   const fetchImpl = options.fetchImpl ?? fetch;
-  const candidateUrls = buildDiscoverModelsUrls(options.baseUrl);
+  const candidateUrls = buildDiscoverModelsUrls(options.baseUrl, options.apiType);
   const trimmedKey = options.apiKey?.trim();
-  const buildAuthHeaders = (useAnthropicAuth: boolean): Record<string, string> => {
+  const buildAuthHeaders = (mode: "anthropic" | "google" | "bearer"): Record<string, string> => {
     const next: Record<string, string> = {
       Accept: "application/json",
       ...(options.headers ?? {}),
     };
     if (!trimmedKey) return next;
-    if (useAnthropicAuth) {
+    if (mode === "google") {
+      if (!hasHeaderIgnoreCase(next, "x-goog-api-key")) next["x-goog-api-key"] = trimmedKey;
+    } else if (mode === "anthropic") {
       if (!hasHeaderIgnoreCase(next, "x-api-key")) next["x-api-key"] = trimmedKey;
       if (!hasHeaderIgnoreCase(next, "anthropic-version")) {
         next["anthropic-version"] = ANTHROPIC_API_VERSION;
@@ -451,10 +454,13 @@ export async function fetchAndMatchProviderModels(options: {
     }
     return next;
   };
-  const primaryAnthropic = options.apiType === "anthropic-messages";
   const authVariants = trimmedKey
-    ? [buildAuthHeaders(primaryAnthropic), buildAuthHeaders(!primaryAnthropic)]
-    : [buildAuthHeaders(false)];
+    ? options.apiType === "google-generative-ai"
+      ? [buildAuthHeaders("google"), buildAuthHeaders("bearer")]
+      : options.apiType === "anthropic-messages"
+        ? [buildAuthHeaders("anthropic"), buildAuthHeaders("bearer")]
+        : [buildAuthHeaders("bearer"), buildAuthHeaders("anthropic")]
+    : [buildAuthHeaders("bearer")];
 
   let lastError: Error | undefined;
   for (const endpointUrl of candidateUrls) {
@@ -645,7 +651,20 @@ export function createProviderSettingsService(
     },
     resolveModelConfig: async (input) => {
       await ensureReady();
-      return facade.resolveModelConfig(input);
+      const resolved = facade.resolveModelConfig(input);
+      if (
+        resolved.issues.length === 0 &&
+        resolved.inheritedConfig.properties?.contextWindow != null
+      ) {
+        return resolved;
+      }
+      const heuristic = inferHeuristicModelConfig({ modelId: input.modelId });
+      if (!heuristic) return resolved;
+      return {
+        ...resolved,
+        inheritedConfig: heuristic,
+        issues: [],
+      };
     },
     savePersonalProviderOverlay: async (providerId, config, metadata) => {
       await ensureReady();
