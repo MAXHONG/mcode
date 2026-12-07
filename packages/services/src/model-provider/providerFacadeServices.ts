@@ -365,49 +365,19 @@ export async function probeProviderModelCapabilitiesImpl(options: {
 
   const body = isGoogle
     ? {
-        contents: [
-          {
-            role: "user",
-            parts: [
-              { text: "ok" },
-              { inlineData: { mimeType: "image/png", data: TINY_PNG_BASE64 } },
-            ],
-          },
-        ],
+        contents: [{ role: "user", parts: [{ text: "ok" }, { inlineData: { mimeType: "image/png", data: TINY_PNG_BASE64 } }] }],
         generationConfig: { maxOutputTokens: 16 },
       }
     : isAnthropic
       ? {
           model: options.modelId,
           max_tokens: 16,
-          messages: [
-            {
-              role: "user",
-              content: [
-                {
-                  type: "image",
-                  source: { type: "base64", media_type: "image/png", data: TINY_PNG_BASE64 },
-                },
-                { type: "text", text: "ok" },
-              ],
-            },
-          ],
+          messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/png", data: TINY_PNG_BASE64 } }, { type: "text", text: "ok" }] }],
         }
       : {
           model: options.modelId,
           max_tokens: 16,
-          messages: [
-            {
-              role: "user",
-              content: [
-                { type: "text", text: "ok" },
-                {
-                  type: "image_url",
-                  image_url: { url: `data:image/png;base64,${TINY_PNG_BASE64}` },
-                },
-              ],
-            },
-          ],
+          messages: [{ role: "user", content: [{ type: "text", text: "ok" }, { type: "image_url", image_url: { url: `data:image/png;base64,${TINY_PNG_BASE64}` } }] }],
         };
 
   try {
