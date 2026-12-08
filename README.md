@@ -56,6 +56,7 @@ v3.15.6 起从官网检查更新。v3.15.2 – v3.15.5 仍读取 GitHub Releases
 
 ## 更新
 
+- 2026-12-08：v4.0.12 — 优化 Anthropic 协议「发现模型」体验：当 Base URL 带 `/v1` 且 `/v1/models` 返回 404 时自动回退尝试无 `/v1` 的 `/models` 路径；若所有候选地址均返回 404（服务端未开放 `/models` 列表接口），展示清晰指引提示用户通过「添加模型」手动输入模型 ID 并自动套用智能配置。
 - 2026-12-08：v4.0.11 — 修复 Gemini 与新版 Claude 模型在智能配置下不显示思考过程的问题：① 为原生 Google Gemini 协议（Gemini 3/4 与 Gemini 2.5）在 `generationConfig.thinkingConfig` 中显式开启 `"includeThoughts": true`；② 为 `anthropic-messages` 协议下的 Claude 4.6/4.7/4.8/5/5.5（含 `claude-opus-5-5`、`claude-sonnet-5-5` 等）在 `thinking` 中显式开启 `"display": "summarized"`（解决 Anthropic adaptive thinking 默认省略思考文本的问题）；③ 修复内置规则合成时 `modelApiRules` 错插到上游 `.*` catch-all 之前导致 Mcode 协议规则被覆盖的问题。
 - 2026-12-08：v4.0.10 — ① 修复 Windows 应用内下载更新后点击「重启以更新」无反应且不重启的问题：社区未签名 Windows 构建不再执行强 Authenticode 签名校验（仍完整保留 HTTPS + `latest.yml` SHA-512 校验），并在更新启动失败时弹出明确错误提示（注：4.0.0–4.0.9 的旧版 Windows 用户需从官网下载覆盖安装一次 `v4.0.10`，此后即可正常应用内一键重启更新）；② 将对话「工作中」加载动效中的残留 ZCode 点阵 `Z` 图标替换为 Mcode 点阵 `M` 图标。
 - 2026-12-07：v4.0.9 — 全面优化 Windows 启动性能、CPU 占用与安全软件（EDR/杀软）兼容性：① 预装文档工具（Python/LibreOffice/Pandoc 等）改为默认按需安装（可在设置页手动开启），避免启动即静默解压 1GB+ 未签名文件引发 CPU 100% 与全盘实时查杀；② Windows Explorer 右键菜单改为持久化指纹幂等写入并顺序执行，消除每次启动并发拉起 8 个 `reg.exe` 改注册表触发 EDR 告警的问题；③ 实时环境负载监控（仍默认开启）在 Windows 上彻底移除 `powershell.exe` WMI 查询、成功 RPC 日志降为 `debug` 零落盘、轮询放宽至 5s 且窗口失焦/隐藏即刻暂停；④ 遥测默认关闭时跳过后台 20 万文件目录扫描与 10 秒高频资源采样；⑤ 递归文件监听过滤 `node_modules`、`.git/objects`、`.next` 等高频构建目录噪声。

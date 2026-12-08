@@ -151,6 +151,33 @@ describe("发现模型", () => {
     expect(
       buildDiscoverModelsUrls("https://relay.example.com/gemini/v1beta", "google-generative-ai"),
     ).toEqual(["https://relay.example.com/gemini/v1beta/models"]);
+    expect(
+      buildDiscoverModelsUrls("https://relay.example.com/api/anthropic/v1", "anthropic-messages"),
+    ).toEqual([
+      "https://relay.example.com/api/anthropic/v1/models",
+      "https://relay.example.com/api/anthropic/models",
+    ]);
+  });
+
+  it("Anthropic 协议所有候选 /models 均返回 404 时给出可操作的手动添加提示", async () => {
+    const calledUrls: string[] = [];
+    await expect(
+      fetchAndMatchProviderModels({
+        providerId: PROVIDER_ID,
+        baseUrl: "https://relay.example.com/api/anthropic/v1",
+        apiKey: "test-key",
+        apiType: "anthropic-messages",
+        resolveModelConfig: async (modelId) => resolution(modelId, "anthropic-messages"),
+        fetchImpl: async (input) => {
+          calledUrls.push(String(input));
+          return jsonResponse({ detail: "Not Found" }, 404);
+        },
+      }),
+    ).rejects.toThrow(/未提供 \/models 模型列表接口.*手动输入模型 ID/u);
+    expect(calledUrls).toEqual([
+      "https://relay.example.com/api/anthropic/v1/models",
+      "https://relay.example.com/api/anthropic/models",
+    ]);
   });
 
   it("解析 data / models / 字符串数组，并只保留网关明确给出的型号事实", () => {
