@@ -99,7 +99,14 @@ export function buildDiscoverModelsUrls(
   }
   const base = `${parsed.origin}${pathname}`;
   const hasVersionSegment = /\/v\d+(?:alpha|beta)?$/iu.test(pathname);
-  if (hasVersionSegment) return [`${base}/models`];
+  if (hasVersionSegment) {
+    if (apiType === "anthropic-messages") {
+      // 部分 Anthropic 兼容代理将 /models 挂在无 /v1 前缀路径下，404 时自动回退尝试一次。
+      const withoutVersion = pathname.replace(/\/v\d+(?:alpha|beta)?$/iu, "");
+      return [...new Set([`${base}/models`, `${parsed.origin}${withoutVersion}/models`])];
+    }
+    return [`${base}/models`];
+  }
   if (apiType === "google-generative-ai") {
     return [...new Set([`${base}/v1beta/models`, `${base}/models`])];
   }
@@ -358,6 +365,7 @@ export async function fetchAndMatchProviderModels(options: {
     : [buildAuthHeaders("bearer")];
 
   let lastError: Error | undefined;
+  let sawNon404Failure = false;
   for (const endpointUrl of candidateUrls) {
     for (let authIndex = 0; authIndex < authVariants.length; authIndex += 1) {
       try {
@@ -371,11 +379,22 @@ export async function fetchAndMatchProviderModels(options: {
           lastError = new Error(
             `HTTP ${response.status} ${response.statusText}${bodyText ? `: ${bodyText}` : ""}`,
           );
+          if (response.status !== 404) {
+            sawNon404Failure = true;
+          }
           // 401/403 时自动切换 Bearer <-> x-api-key 重试，兼容 OneAPI / NewAPI 等各类中转站。
           if ((response.status === 401 || response.status === 403) && authIndex + 1 < authVariants.length) {
             continue;
           }
-          if (response.status === 404 && endpointUrl !== candidateUrls.at(-1)) break;
+          if (response.status === 404) {
+            if (endpointUrl !== candidateUrls.at(-1)) break;
+            if (!sawNon404Failure) {
+              throw new Error(
+                `该供应商端点未提供 /models 模型列表接口（${lastError.message}），请点击「添加模型」手动输入模型 ID（支持智能配置自动匹配参数）。`,
+              );
+            }
+            throw lastError;
+          }
           throw lastError;
         }
         const payload: unknown = await response.json();
@@ -398,6 +417,9 @@ export async function fetchAndMatchProviderModels(options: {
         return { models: matchedModels, endpointUrl };
       } catch (error) {
         lastError = error instanceof Error ? error : new Error(String(error));
+        if (lastError.message.includes("未提供 /models")) {
+          throw lastError;
+        }
         if (endpointUrl === candidateUrls.at(-1) && authIndex + 1 >= authVariants.length) {
           throw lastError;
         }
