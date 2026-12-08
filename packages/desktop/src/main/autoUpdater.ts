@@ -522,6 +522,13 @@ async function confirmLinuxPackageAuthorization(): Promise<boolean> {
   return result.response === 0;
 }
 
+function shouldVerifyWindowsUpdateSignature(): boolean {
+  // Mcode 社区版 Windows 安装包目前无商业 Authenticode 代码签名证书，依赖 HTTPS + SHA-512 哈希校验。
+  // 仅当显式启用 Windows 签名更新（MCODE_WIN_SIGNED_UPDATES=1）时才执行 PowerShell 签名强校验，
+  // 避免未签名构建点击「重启以更新」时被签名校验静默拦截。
+  return process.platform === "win32" && process.env.MCODE_WIN_SIGNED_UPDATES === "1";
+}
+
 async function quitAndInstallUpdate(rejectUnavailable = false, showLinuxAuthorization = true) {
   if (quitAndInstallState !== "idle") {
     logger.info("[auto-update] quitAndInstall already in flight");
@@ -591,7 +598,7 @@ async function quitAndInstallUpdate(rejectUnavailable = false, showLinuxAuthoriz
       return;
     }
   }
-  if (process.platform === "win32" && app.isPackaged) {
+  if (shouldVerifyWindowsUpdateSignature() && app.isPackaged) {
     try {
       // 6.8.10 命中已下载缓存时跳过下载 hook；在退出服务前复查实际待安装文件。
       // 读取既有 updater 的安装路径，避免另存一份路径导致 ready 与安装目标不同步。
@@ -1813,9 +1820,13 @@ export async function initAutoUpdater(options: InitAutoUpdaterOptions = {}): Pro
   // 修复：测试环境 mock electron-updater 或非 NSIS 平台可能未导出 NsisUpdater，
   // 直接执行 instanceof 会抛出 TypeError，需先判断构造器存在。
   if (typeof pkg.NsisUpdater === "function" && autoUpdater instanceof pkg.NsisUpdater) {
-    // 保留包内 publisherName 来激活 NSIS hook，但不把旧 DN 当作未来换证的准入条件。
-    autoUpdater.verifyUpdateCodeSignature = (_publisherNames, filePath) =>
-      verifyWindowsAuthenticodeSignature(filePath);
+    if (shouldVerifyWindowsUpdateSignature()) {
+      // 保留包内 publisherName 来激活 NSIS hook，但不把旧 DN 当作未来换证的准入条件。
+      autoUpdater.verifyUpdateCodeSignature = (_publisherNames, filePath) =>
+        verifyWindowsAuthenticodeSignature(filePath);
+    } else {
+      autoUpdater.verifyUpdateCodeSignature = async () => null;
+    }
   }
   applyManifestUpdateProvider(options);
 
