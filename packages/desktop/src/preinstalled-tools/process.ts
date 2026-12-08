@@ -66,7 +66,8 @@ async function initialize(
     tools: message.tools,
     appStartup: message.autoPrepare,
     windowsEntryShim: message.windowsEntryShim,
-    readAutoInstall: async () => (await settings.get()).preinstalledToolsAutoInstall ?? true,
+    // 默认按需安装：避免 Windows 首次启动即静默下载解压 1GB+ 工具链，导致 CPU 100% 与杀软/EDR 实时扫描风暴。
+    readAutoInstall: async () => (await settings.get()).preinstalledToolsAutoInstall ?? false,
     persistAutoInstall: (enabled) => settings.update({ preinstalledToolsAutoInstall: enabled }),
     readAgentDisabled: async () => (await settings.get()).preinstalledToolsAgentDisabled ?? [],
     persistAgentDisabled: (toolIds) => settings.update({ preinstalledToolsAgentDisabled: toolIds }),

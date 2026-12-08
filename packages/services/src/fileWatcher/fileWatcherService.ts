@@ -36,6 +36,31 @@ interface WatcherInstance {
   targetIdentity: { dev: number; ino: number; isDirectory: boolean };
 }
 
+/** 递归监听时忽略的高频构建/依赖目录，避免 Windows 下依赖安装与编译触发大量无意义事件。 */
+const IGNORED_RECURSIVE_WATCH_SEGMENTS = new Set([
+  "node_modules",
+  ".next",
+  ".nuxt",
+  ".turbo",
+  ".cache",
+  "__pycache__",
+  ".venv",
+]);
+
+function shouldIgnoreRecursiveWatchEvent(fileName: string | Buffer | null): boolean {
+  if (fileName === null) return false;
+  const normalized = fileName.toString().replace(/\\/g, "/");
+  if (!normalized) return false;
+  if (normalized.startsWith(".git/objects/") || normalized.includes("/.git/objects/")) {
+    return true;
+  }
+  const segments = normalized.split("/");
+  for (const segment of segments) {
+    if (IGNORED_RECURSIVE_WATCH_SEGMENTS.has(segment)) return true;
+  }
+  return false;
+}
+
 export function resolveFileWatchChangedPath(
   watchedDirectoryPath: string,
   fileName: string | Buffer | null,
@@ -184,6 +209,7 @@ export function createFileWatcherService(options?: {
         fsWatcher = watchFactory(params.path, { recursive }, (eventType, fileName) => {
           const instance = watchers.get(id);
           if (!instance) return;
+          if (recursive && shouldIgnoreRecursiveWatchEvent(fileName)) return;
 
           const changedPath = resolveFileWatchChangedPath(instance.path, fileName);
           if (changedPath) {

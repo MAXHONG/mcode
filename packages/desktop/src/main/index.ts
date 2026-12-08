@@ -2532,6 +2532,7 @@ app.whenReady().then(async () => {
     isDefaultApp: Boolean(process.defaultApp),
     locale: currentApplicationLocale,
     logger,
+    stateFilePath: join(app.getPath("userData"), "windows-open-folder-menu.json"),
   });
   try {
     await applyDesktopChromiumNetworkPolicies(session, bootstrapSettings ?? {}, logger);
@@ -2714,6 +2715,7 @@ app.whenReady().then(async () => {
         isDefaultApp: Boolean(process.defaultApp),
         locale: currentApplicationLocale,
         logger,
+        stateFilePath: join(app.getPath("userData"), "windows-open-folder-menu.json"),
       });
       configureDockMenu(
         () =>
@@ -2861,27 +2863,34 @@ app.whenReady().then(async () => {
     armsEnv: mapMcodeEnvToArmsRumEnv(desktopRuntimeEnv),
   });
   registerDesktopStabilityMonitors(logger, crashCapturePaths);
-  registerDesktopResourceTelemetry(logger);
-  // 主窗口 renderer 的 60 秒 heap 样本入口；随 App 生命周期常驻，只注册一次。
-  registerRendererHeapSampleIpc();
-  const defaultDataBaseDir = process.env.HOME?.trim() || homedir();
-  registerDesktopMcodeDataSizeTelemetry({
-    context: {
-      appVersion: MCODE_VERSION,
-      armsEnv: mapMcodeEnvToArmsRumEnv(desktopRuntimeEnv),
-      dataRootKind:
-        resolve(getDataBaseDir()) === resolve(defaultDataBaseDir) ? "default" : "custom",
-      deviceMid,
-      platform: process.platform,
-    },
-    getSystemIdleTimeSeconds: () => powerMonitor.getSystemIdleTime(),
-    isAppBackground: () => resolveResourceUsageScene() === "background",
-    isMcodeBusy: () => getRunningAgentSessionCount() > 0,
-    logger,
-    rootPath: getMcodeDataRootDir(),
-    stateFile: join(app.getPath("userData"), "mcode-data-size-telemetry.json"),
-  });
-  registerDesktopNetworkTelemetry(logger);
+  const backgroundTelemetryEnabled =
+    ["1", "true", "yes"].includes(process.env.MCODE_ALLOW_TELEMETRY?.trim().toLowerCase() ?? "") ||
+    Boolean(process.env.MCODE_E2E_RUN_ID?.trim());
+  if (backgroundTelemetryEnabled) {
+    registerDesktopResourceTelemetry(logger);
+    // 主窗口 renderer 的 60 秒 heap 样本入口；随 App 生命周期常驻，只注册一次。
+    registerRendererHeapSampleIpc();
+    const defaultDataBaseDir = process.env.HOME?.trim() || homedir();
+    registerDesktopMcodeDataSizeTelemetry({
+      context: {
+        appVersion: MCODE_VERSION,
+        armsEnv: mapMcodeEnvToArmsRumEnv(desktopRuntimeEnv),
+        dataRootKind:
+          resolve(getDataBaseDir()) === resolve(defaultDataBaseDir) ? "default" : "custom",
+        deviceMid,
+        platform: process.platform,
+      },
+      getSystemIdleTimeSeconds: () => powerMonitor.getSystemIdleTime(),
+      isAppBackground: () => resolveResourceUsageScene() === "background",
+      isMcodeBusy: () => getRunningAgentSessionCount() > 0,
+      logger,
+      rootPath: getMcodeDataRootDir(),
+      stateFile: join(app.getPath("userData"), "mcode-data-size-telemetry.json"),
+    });
+    registerDesktopNetworkTelemetry(logger);
+  } else {
+    logger.info("[telemetry] 遥测默认关闭，跳过后台资源采样与目录扫描");
+  }
 
   // 本地未打包 dev 构建（app.isPackaged === false）必须跳过远端强制升级 gate。
   // 原因：force-update gate 只看 MCODE_ENV === "production"，但 dev 构建（如 dev:desktop:cua
