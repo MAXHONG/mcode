@@ -45,6 +45,11 @@ export interface McodeModelRulesData {
   readonly revision: number;
   readonly modelRules: readonly McodeModelMatchRuleData[];
   readonly modelApiRules: readonly McodeModelApiMatchRuleData[];
+  /**
+   * 位于所有上游 model-api 规则之后、个人规则之前的最小补丁规则。
+   * 仅用于修复上游具体规则中已确认的协议缺陷（例如 Claude adaptive thinking 缺少 display）。
+   */
+  readonly modelApiOverrides?: readonly McodeModelApiMatchRuleData[];
 }
 
 export interface McodeModelRulesContract {

@@ -24,8 +24,9 @@ Mcode 自有的模型规则只存在于 `packages/provider/src/mcode-model-rules
 
 ```text
 上游内置 catch-all 基线（modelMatch == ".*"）
-  → Mcode 自有规则（同类型内紧跟在基线之后）
+  → Mcode 自有规则（同类型内紧跟在全部 catch-all 基线之后）
   → 上游内置的具体规则（型号、协议、站点、模板、内置精确规则）
+  → Mcode 协议缺陷补丁（modelApiOverrides，仅用于修复上游具体规则中缺失的必需字段，仍低于站点/模板/个人规则）
   → 个人规则（智能稀疏覆盖 / 手动完整配置）
 ```
 
@@ -40,8 +41,17 @@ Mcode 自有的模型规则只存在于 `packages/provider/src/mcode-model-rules
 | 选项 | 映射 |
 | --- | --- |
 | `maxOutputTokens` | `{"generationConfig": {"maxOutputTokens": maxOutputTokens}}` |
-| `reasoningLevel`（Gemini 3 及以上） | `{"generationConfig": {"thinkingConfig": {"thinkingLevel": reasoningLevel}}}` |
-| `reasoningLevel`（其余模型，含 Gemini 2.x） | `{}`，沿用基线的 `disabled` / `enabled` 两档，不向上游发送思考参数 |
+| `reasoningLevel`（Gemini 3 及以上） | `{"generationConfig": {"thinkingConfig": {"thinkingLevel": reasoningLevel, "includeThoughts": true}}}` |
+| `reasoningLevel`（Gemini 2.5） | `reasoningLevel == "disabled" ? {} : {"generationConfig": {"thinkingConfig": {"includeThoughts": true}}}` |
+| `reasoningLevel`（其余 Gemini 2.0 及未知型号） | `{}`，沿用基线的 `disabled` / `enabled` 两档，不向上游发送思考参数 |
+
+### 3.1 Anthropic Claude adaptive thinking 思考摘要
+
+Anthropic 从 Claude Opus 4.7 / 5 / 5.5 等支持 adaptive thinking 的型号起默认将 `thinking.display` 设为 `"omitted"`（省略思考文本）。对 `apiTypeMatch: anthropic-messages` 下的 Claude 4.6+ / 5.x（`claude-opus-4.6+`/`5+`、`claude-sonnet-4.6+`/`5+`、`claude-fable-5+`、`claude-mythos-5+`），显式发送：
+
+`{"thinking": {"type": "adaptive", "display": "summarized"}, "output_config": {"effort": ...}}`
+
+该规则限定仅匹配上述 Claude 型号，不影响 GLM / DeepSeek / MiniMax / Kimi 等第三方 Anthropic 兼容协议模型。
 
 档位取自 Google 官方 [Thinking 文档](https://ai.google.dev/gemini-api/docs/thinking)（2026-12-07 读取）：`gemini-4-neon` / `gemini-4-hydrogen` 为 low、medium、high、xhigh；`gemini-4-carbon` / `gemini-4-argon` / `gemini-3.8-flash` / `gemini-3.1-pro` 为 low、medium、high；`gemini-3.6-flash` / `gemini-3.5-flash-lite` / `gemini-3.1-flash-lite` / `gemini-3-flash` 为 minimal、low、medium、high。未列出的 Gemini 3 及以上型号只给 low、high。
 
@@ -70,7 +80,6 @@ Mcode 自有的模型规则只存在于 `packages/provider/src/mcode-model-rules
 ## 不在本次范围
 
 - Google 原生联网搜索：规则声明 `supportsNativeWebSearch: false`，不会进入该路径。
-- 思考摘要（`includeThoughts`）的展示。
 - 内置 Provider 模板中新增 Google 直连模板。
 
 ## 验收
