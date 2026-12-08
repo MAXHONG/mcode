@@ -1,5 +1,6 @@
 import type { IPlatformService, UpdateStatePayload } from "@mcode/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "@/components/ui/toast.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { UpdateStatusDialog } from "@/UpdateStatusDialog.js";
@@ -234,6 +235,8 @@ export function UpdateStatusDialogController({
       await platform.quitAndInstallUpdate();
     } catch (error) {
       setUpdateActionInFlight(null);
+      const message = error instanceof Error ? error.message : String(error);
+      toast(intl.formatMessage({ id: "update.toast.error" }, { error: message }));
       throw error;
     }
   }, [displayVersion, intl, platform, requestConfirmation, setUpdateActionInFlight]);
