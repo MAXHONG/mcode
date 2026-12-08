@@ -126,6 +126,13 @@ export function composeMcodeModelRules(builtin: ModelConfigRules): ModelConfigRu
     templateModelRules: [],
     builtinProviderModelRules: [],
   });
+  const parsedOverrides = builtinModelConfigRulesSchema.parse({
+    modelRules: [],
+    modelApiRules: mcode.modelApiOverrides ?? [],
+    providerSiteRules: [],
+    templateModelRules: [],
+    builtinProviderModelRules: [],
+  });
   const modelAdditions = parsed.modelRules.map((rule) => ({
     ...rule,
     type: "model" as const,
@@ -136,10 +143,20 @@ export function composeMcodeModelRules(builtin: ModelConfigRules): ModelConfigRu
     type: "model-api" as const,
     config: createModelConfig(rule.config),
   }));
+  const modelApiOverrideAdditions = parsedOverrides.modelApiRules.map((rule) => ({
+    ...rule,
+    type: "model-api" as const,
+    config: createModelConfig(rule.config),
+  }));
   const rules = [...builtin.rules()];
   insertAfterBaseline(rules, "model", modelAdditions, 0);
   // 没有任何 model-api 规则时，排在全部 model 规则之后，保持“型号 → 协议”的覆盖顺序。
   insertAfterBaseline(rules, "model-api", modelApiAdditions, lastIndexOfType(rules, "model") + 1);
+  if (modelApiOverrideAdditions.length > 0) {
+    const lastModelApi = lastIndexOfType(rules, "model-api");
+    const overrideIndex = lastModelApi >= 0 ? lastModelApi + 1 : lastIndexOfType(rules, "model") + 1;
+    rules.splice(overrideIndex, 0, ...modelApiOverrideAdditions);
+  }
   return new ModelConfigRules(rules);
 }
 
@@ -159,12 +176,28 @@ function insertAfterBaseline(
   additions: readonly ModelConfigRule[],
   fallbackIndex: number,
 ): void {
+  // 修复原因：上游 modelApiRules 存在非 catch-all 规则排在 modelMatch==".*" 之前的情况
+  // （如 supportsMidConversationSystem）。若按首个非 catch-all 位置插入，Mcode 规则会落到
+  // 上游 catch-all 之前并被其覆盖。改为插在同类型最后一个 catch-all 之后。
+  let lastCatchAll = -1;
+  for (let index = 0; index < rules.length; index += 1) {
+    const rule = rules[index]!;
+    if (rule.type === type && isCatchAllModelMatch(rule.modelMatch)) {
+      lastCatchAll = index;
+    }
+  }
   const firstSpecific = rules.findIndex(
     (rule) => rule.type === type && !isCatchAllModelMatch(rule.modelMatch),
   );
   const lastOfType = lastIndexOfType(rules, type);
   const index =
-    firstSpecific >= 0 ? firstSpecific : lastOfType >= 0 ? lastOfType + 1 : fallbackIndex;
+    lastCatchAll >= 0
+      ? lastCatchAll + 1
+      : firstSpecific >= 0
+        ? firstSpecific
+        : lastOfType >= 0
+          ? lastOfType + 1
+          : fallbackIndex;
   rules.splice(index, 0, ...additions);
 }
 

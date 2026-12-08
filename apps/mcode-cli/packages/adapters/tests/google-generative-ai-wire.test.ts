@@ -126,7 +126,7 @@ describe("Google Gemini 协议请求体", () => {
     expect(requests[0]!.headers.get("authorization")).toBeNull();
     expect(requests[0]!.body.generationConfig).toMatchObject({
       maxOutputTokens: 4_096,
-      thinkingConfig: { thinkingLevel: "xhigh" },
+      thinkingConfig: { thinkingLevel: "xhigh", includeThoughts: true },
     });
     // 其余协议的参数名不得出现在 Gemini 请求体里。
     for (const foreign of ["max_tokens", "max_completion_tokens", "max_output_tokens", "thinking"]) {
@@ -135,9 +135,14 @@ describe("Google Gemini 协议请求体", () => {
     expect(requests[0]!.body.contents).toEqual([{ role: "user", parts: [{ text: "hello" }] }]);
   });
 
-  it("流式：使用 streamGenerateContent，并从 Gemini 帧记录首个有效输出时间", async () => {
+  it("流式：使用 streamGenerateContent，携带 includeThoughts 并解析 thought 分片为 reasoning", async () => {
     const { transport, requests } = capturingTransport(() =>
       sseResponse([
+        {
+          candidates: [
+            { content: { role: "model", parts: [{ thought: true, text: "先分析问题" }] }, index: 0 },
+          ],
+        },
         { candidates: [{ content: { role: "model", parts: [{ text: "o" }] }, index: 0 }] },
         {
           candidates: [
@@ -153,6 +158,11 @@ describe("Google Gemini 协议请求体", () => {
     });
 
     const stream = streamText({ model: resolved.model, prompt: "hello" });
+    const reasoningDeltas: string[] = [];
+    for await (const part of stream.fullStream) {
+      if (part.type === "reasoning-delta") reasoningDeltas.push(part.text);
+    }
+    expect(reasoningDeltas.join("")).toBe("先分析问题");
     expect(await stream.text).toBe("ok");
 
     expect(requests[0]!.url).toBe(
@@ -160,13 +170,28 @@ describe("Google Gemini 协议请求体", () => {
     );
     expect(requests[0]!.body.generationConfig).toMatchObject({
       maxOutputTokens: 1_024,
-      thinkingConfig: { thinkingLevel: "low" },
+      thinkingConfig: { thinkingLevel: "low", includeThoughts: true },
     });
     expect(resolved.streamTiming?.firstContentAt).toEqual(expect.any(Number));
   });
 
-  it("Gemini 2.x 与非 Gemini 型号不发送思考参数，仍发送输出上限", async () => {
-    for (const modelId of ["gemini-2.5-flash-lite", "some-proxy-model"]) {
+  it("Gemini 2.5 开启思考时仅发送 includeThoughts，老型号与非 Gemini 型号不发送思考参数", async () => {
+    const { transport: t25, requests: r25 } = capturingTransport(() =>
+      Response.json(GENERATE_RESPONSE),
+    );
+    const { bound: b25, optionSpecs: s25 } = bind("gemini-2.5-flash-lite", t25);
+    expect(s25.reasoningLevel.values).toEqual(["disabled", "enabled"]);
+    await generateText({
+      model: b25.resolveRequest({ options: { reasoningLevel: "enabled", maxOutputTokens: 512 } })
+        .model,
+      prompt: "hello",
+    });
+    expect(r25[0]!.body.generationConfig).toEqual({
+      maxOutputTokens: 512,
+      thinkingConfig: { includeThoughts: true },
+    });
+
+    for (const modelId of ["gemini-2.0-flash", "some-proxy-model"]) {
       const { transport, requests } = capturingTransport(() => Response.json(GENERATE_RESPONSE));
       const { bound, optionSpecs } = bind(modelId, transport);
       expect(optionSpecs.reasoningLevel.values).toEqual(["disabled", "enabled"]);
@@ -178,6 +203,59 @@ describe("Google Gemini 协议请求体", () => {
       expect(generationConfig.maxOutputTokens).toBe(512);
       expect(generationConfig).not.toHaveProperty("thinkingConfig");
     }
+  });
+
+  it("Anthropic 协议下 Claude Opus 5.5 显式携带 thinking.display=summarized", async () => {
+    const anthropicApiType = "anthropic-messages";
+    const anthropicBaseUrl = "https://relay.example.test/anthropic";
+    const config = rules.resolve({
+      providerId: "anthropic-relay",
+      templateId: null,
+      modelId: "claude-opus-5-5",
+      apiType: anthropicApiType,
+      baseUrl: anthropicBaseUrl,
+    });
+    expect(config.validateComplete(["model"])).toEqual([]);
+    const specs = config.toJSON().optionSpecs!;
+    const { transport, requests } = capturingTransport(() =>
+      Response.json({
+        id: "msg_1",
+        type: "message",
+        role: "assistant",
+        model: "claude-opus-5-5",
+        content: [
+          { type: "thinking", thinking: "思考过程", signature: "sig_1" },
+          { type: "text", text: "ok" },
+        ],
+        stop_reason: "end_turn",
+        usage: { input_tokens: 3, output_tokens: 5 },
+      }),
+    );
+    const execution = new AiSdkModelExecution({}, { transport });
+    const bound = execution.bindModel({
+      providerId: "anthropic-relay",
+      modelId: "claude-opus-5-5",
+      supportsJsonSchemaOutput: true,
+      optionSpecs: {
+        reasoningLevel: {
+          values: specs.reasoningLevel!.values!,
+          map: specs.reasoningLevel!.map!,
+        },
+        maxOutputTokens: { max: specs.maxOutputTokens!.max!, map: specs.maxOutputTokens!.map! },
+      },
+      providerConfig: {
+        api: { type: anthropicApiType, baseUrl: anthropicBaseUrl },
+        access: { type: "api-key", apiKey: "test-anthropic-key" },
+      } as never,
+    });
+    const resolved = bound.resolveRequest({
+      options: { reasoningLevel: "high", maxOutputTokens: 8_192 },
+    });
+    const result = await generateText({ model: resolved.model, prompt: "hello" });
+    expect(result.text).toBe("ok");
+    expect(result.reasoningText).toBe("思考过程");
+    expect(requests[0]!.body.thinking).toEqual({ type: "adaptive", display: "summarized" });
+    expect(requests[0]!.body.output_config).toEqual({ effort: "high" });
   });
 
   it("Base URL 未带版本段时补 v1beta", async () => {

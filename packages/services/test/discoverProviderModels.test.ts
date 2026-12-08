@@ -71,7 +71,7 @@ describe("Mcode 模型规则合成", () => {
     }
   });
 
-  it("Gemini 协议把输出上限与思考档位写进 generationConfig", () => {
+  it("Gemini 协议把输出上限与思考档位（含 includeThoughts）写进 generationConfig", () => {
     const specs = resolution("gemini-4-neon", "google-generative-ai").effectiveConfig.optionSpecs;
     expect(specs?.maxOutputTokens).toEqual({
       max: 65_536,
@@ -79,17 +79,38 @@ describe("Mcode 模型规则合成", () => {
     });
     expect(specs?.reasoningLevel?.values).toEqual(["low", "medium", "high", "xhigh"]);
     expect(specs?.reasoningLevel?.map).toContain("thinkingLevel");
-    // Gemini 2.x 在 generateContent 上是否接受 thinkingLevel 没有依据，不发送思考参数。
+    expect(specs?.reasoningLevel?.map).toContain('"includeThoughts": true');
+    // Gemini 2.5 不发送 thinkingLevel，但开启思考时显式打开 includeThoughts 返回思考摘要。
+    const gemini25Map = resolution("gemini-2.5-flash-lite", "google-generative-ai").effectiveConfig
+      .optionSpecs?.reasoningLevel?.map;
+    expect(gemini25Map).toContain('"includeThoughts": true');
+    expect(gemini25Map).not.toContain("thinkingLevel");
+    // 更老的 Gemini 2.0 保持基线不发思考参数。
     expect(
-      resolution("gemini-2.5-flash-lite", "google-generative-ai").effectiveConfig.optionSpecs
+      resolution("gemini-2.0-flash", "google-generative-ai").effectiveConfig.optionSpecs
         ?.reasoningLevel?.map,
     ).toBe("{}");
+  });
+
+  it("Claude 4.6/5/5.5 在 anthropic-messages 下显式开启 thinking.display=summarized", () => {
+    for (const modelId of [
+      "claude-opus-5-5",
+      "claude-opus-5",
+      "claude-opus-4-7",
+      "claude-sonnet-5-5",
+      "anthropic/claude-opus-5.5",
+    ]) {
+      const map = resolution(modelId, "anthropic-messages").effectiveConfig.optionSpecs
+        ?.reasoningLevel?.map;
+      expect(map).toContain('"type": "adaptive"');
+      expect(map).toContain('"display": "summarized"');
+    }
   });
 
   it("上游已有具体规则的型号不受 Mcode 规则影响", () => {
     for (const [modelId, apiType] of [
       ["glm-5.3", "openai-chat-completions"],
-      ["claude-sonnet-5", "anthropic-messages"],
+      ["glm-5.3", "anthropic-messages"],
       ["gpt-5.4", "openai-responses"],
       ["totally-unknown-model", "openai-chat-completions"],
     ] as const) {
