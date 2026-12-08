@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
-import { resolve } from "node:path";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 import { toZhOrEnLocale, type Locale } from "@mcode/shared";
 
 const MENU_KEY_NAME = "Mcode.OpenInMcode";
@@ -83,6 +84,8 @@ export async function installWindowsOpenFolderContextMenu(options: {
   isDefaultApp: boolean;
   locale: Locale;
   logger: Logger;
+  /** 持久化上次成功写入的注册表指纹，未变化时跳过重复拉起 reg.exe，避免每次启动触发 EDR/杀软告警。 */
+  stateFilePath?: string;
 }): Promise<void> {
   if (options.platform !== "win32") {
     return;
@@ -92,6 +95,23 @@ export async function installWindowsOpenFolderContextMenu(options: {
     // 开发态 Windows 的 process.execPath 是 Electron 可执行文件。
     // 注册表命令必须同时带上应用入口，否则 Explorer 右键菜单只能启动空 Electron。
     options.isDefaultApp && options.argv[1] ? [resolve(options.argv[1])] : [];
+  const fingerprint = JSON.stringify({
+    executablePath: options.executablePath,
+    appArgs,
+    locale: toZhOrEnLocale(options.locale),
+  });
+
+  if (options.stateFilePath) {
+    try {
+      const previous = (await readFile(options.stateFilePath, "utf8")).trim();
+      if (previous === fingerprint) {
+        return;
+      }
+    } catch {
+      // 首次运行或状态文件缺失时继续写入
+    }
+  }
+
   const operations = buildWindowsOpenFolderRegistryOperations({
     executablePath: options.executablePath,
     appArgs,
@@ -99,7 +119,19 @@ export async function installWindowsOpenFolderContextMenu(options: {
   });
 
   try {
-    await Promise.all(operations.map((operation) => runRegAdd(operation.args)));
+    // 顺序执行而非并发拉起 8 个 reg.exe，降低进程爆发对杀软/EDR 行为监控的刺激。
+    for (const operation of operations) {
+      await runRegAdd(operation.args);
+    }
+
+    if (options.stateFilePath) {
+      try {
+        await mkdir(dirname(options.stateFilePath), { recursive: true });
+        await writeFile(options.stateFilePath, fingerprint, "utf8");
+      } catch {
+        // 状态文件写入失败不影响已完成的右键菜单注册
+      }
+    }
 
     options.logger.info("[open-folder] Windows Explorer 右键菜单已安装或更新", {
       executablePath: options.executablePath,

@@ -11,6 +11,8 @@ export function resolveRpcLogLevel(message: string, ...args: unknown[]): RpcLogL
   if (message.startsWith("[rpc:call] mcode-agent.backgroundBashOutputV4 OK (")) return "debug";
   // 语音输入每 100ms 发送一个音频块，成功日志与音频流同数量级；失败及 start/finish/cancel 仍保留。
   if (message.startsWith("[rpc:call] voice-input.sendAudio OK (")) return "debug";
+  // 实时环境负载监控周期性采样，成功日志不落盘，避免持续磁盘写入刺激 Windows 实时文件监控。
+  if (message.startsWith("[rpc:call] system.getEnvironmentLoad OK (")) return "debug";
 
   // workspace 首次绑定时，provider registry 会在 runtime identity 查询之后同步；
   // 这个明确带错误码的失败是启动握手状态，不是服务降级，避免每个 workspace 都留下一条 warn。

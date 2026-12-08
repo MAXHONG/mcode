@@ -6,8 +6,23 @@ import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/h
 import { useServices } from "@/hooks/useServices.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 
-const ENV_LOAD_POLL_MS = 2_500;
+const ENV_LOAD_POLL_MS = 5_000;
 const ENV_LOAD_PREF_KEY = "mcode:env-load-monitor-enabled";
+
+function isLoadDisplayEquivalent(prev: SystemEnvironmentLoad | null, next: SystemEnvironmentLoad): boolean {
+  if (!prev) return false;
+  return (
+    prev.environmentKind === next.environmentKind &&
+    prev.cpuCores === next.cpuCores &&
+    Math.round(prev.cpuPercent) === Math.round(next.cpuPercent) &&
+    Math.round(prev.memoryPercent) === Math.round(next.memoryPercent) &&
+    formatBytesCompact(prev.memoryUsedBytes) === formatBytesCompact(next.memoryUsedBytes) &&
+    formatBytesCompact(prev.memoryTotalBytes) === formatBytesCompact(next.memoryTotalBytes) &&
+    prev.cpuModel === next.cpuModel &&
+    prev.memoryType === next.memoryType &&
+    prev.memorySpeedMhz === next.memorySpeedMhz
+  );
+}
 
 function formatBytesCompact(bytes: number): string {
   const gb = bytes / (1024 * 1024 * 1024);
@@ -57,15 +72,23 @@ export function WorkspaceEnvironmentLoadBar({ isRemote }: { isRemote: boolean })
     let hasLoaded = false;
     let timer: ReturnType<typeof setInterval> | null = null;
 
+    const isWindowActive = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return false;
+      if (typeof document !== "undefined" && typeof document.hasFocus === "function" && !document.hasFocus()) {
+        return false;
+      }
+      return true;
+    };
+
     const sample = async () => {
-      if (cancelled || (typeof document !== "undefined" && document.visibilityState === "hidden")) {
+      if (cancelled || !isWindowActive()) {
         return;
       }
       try {
         const next = await systemService.getEnvironmentLoad();
         if (!cancelled) {
           hasLoaded = true;
-          setLoad(next);
+          setLoad((prev) => (isLoadDisplayEquivalent(prev, next) ? prev : next));
         }
       } catch {
         if (!cancelled && !hasLoaded) setUnsupported(true);
@@ -85,23 +108,29 @@ export function WorkspaceEnvironmentLoadBar({ isRemote }: { isRemote: boolean })
       }
     };
 
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "hidden") stopPolling();
-      else startPolling();
+    const syncPollingWithActivity = () => {
+      if (isWindowActive()) startPolling();
+      else stopPolling();
     };
 
-    if (typeof document === "undefined" || document.visibilityState !== "hidden") {
-      startPolling();
-    }
+    syncPollingWithActivity();
     if (typeof document !== "undefined") {
-      document.addEventListener("visibilitychange", handleVisibilityChange);
+      document.addEventListener("visibilitychange", syncPollingWithActivity);
+    }
+    if (typeof window !== "undefined") {
+      window.addEventListener("focus", syncPollingWithActivity);
+      window.addEventListener("blur", syncPollingWithActivity);
     }
 
     return () => {
       cancelled = true;
       stopPolling();
       if (typeof document !== "undefined") {
-        document.removeEventListener("visibilitychange", handleVisibilityChange);
+        document.removeEventListener("visibilitychange", syncPollingWithActivity);
+      }
+      if (typeof window !== "undefined") {
+        window.removeEventListener("focus", syncPollingWithActivity);
+        window.removeEventListener("blur", syncPollingWithActivity);
       }
     };
   }, [enabled, systemService, unsupported]);

@@ -555,36 +555,9 @@ async function readStaticHardwareSpec(platform: NodeJS.Platform): Promise<Static
       // 忽略，保留 os.cpus() 基础信息
     }
   } else if (platform === "win32") {
-    try {
-      const { stdout } = await execFileAsync(
-        "powershell.exe",
-        [
-          "-NoProfile",
-          "-NonInteractive",
-          "-Command",
-          "Get-CimInstance Win32_PhysicalMemory | Select-Object -First 1 SMBIOSMemoryType,Speed | ConvertTo-Json -Compress",
-        ],
-        { timeout: 3_000 },
-      );
-      const parsed = JSON.parse(stdout.trim() || "{}") as {
-        SMBIOSMemoryType?: number;
-        Speed?: number;
-      };
-      const typeMap: Record<number, string> = {
-        24: "DDR3",
-        26: "DDR4",
-        29: "LPDDR3",
-        30: "LPDDR4",
-        34: "DDR5",
-        35: "LPDDR5",
-      };
-      if (parsed.SMBIOSMemoryType && typeMap[parsed.SMBIOSMemoryType]) {
-        memoryType = typeMap[parsed.SMBIOSMemoryType];
-      }
-      memorySpeedMhz = parseSpeedMhz(parsed.Speed);
-    } catch {
-      // 忽略
-    }
+    // Windows 禁止拉起 powershell.exe / Get-CimInstance 查询 WMI：未签名应用启动即执行
+    // PowerShell WMI 查询极易触发企业 EDR/杀软深度扫描，且冷启动耗时 1-3 秒。
+    // CPU 型号/核数/主频与内存容量/占用率已由 Node 进程内 os.cpus()/totalmem()/freemem() 零开销提供。
   } else if (platform === "linux") {
     try {
       const { stdout } = await execFileAsync("dmidecode", ["-t", "memory"], { timeout: 2_000 });
