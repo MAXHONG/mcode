@@ -601,6 +601,7 @@ function RootInner({
     shouldEnableProviderAvailabilityLoginEntryGuard({
       isWebRemoteControlRoot,
     });
+  const startupModelSettingsRedirectedRef = useRef(false);
   const { startupCheckCompleted: providerAvailabilityStartupCheckCompleted } =
     useProviderAvailabilityLoginEntryGuard({
       enabled: providerAvailabilityLoginEntryGuardEnabled,
@@ -615,10 +616,20 @@ function RootInner({
       refreshProviderState,
       readModelSelectionView: readRootModelSelectionView,
       setLoginEntryOpen: (open) => {
-        setWelcomeScreenOpenReason((currentReason) => {
-          if (open) {
-            return "startup-provider-required";
+        if (open) {
+          // 首次安装未登录且暂无可用模型时，不再用全屏 Z.ai 登录页拦截无账号用户：
+          // 直接进入主界面并打开「模型设置」，让用户自由配置任意模型或按需登录。
+          setWelcomeScreenOpenReason((currentReason) =>
+            currentReason === "startup-provider-required" ? null : currentReason,
+          );
+          if (!startupModelSettingsRedirectedRef.current) {
+            startupModelSettingsRedirectedRef.current = true;
+            setPendingSettingsSectionIntent("modelProvider");
+            tabStoreApi.getState().openSettingsTab();
           }
+          return;
+        }
+        setWelcomeScreenOpenReason((currentReason) => {
           // JWT 过期提示确认后会先写入 session-expired，随后 provider
           // 启动门禁以 open=false 收尾。这里若无条件清空，会覆盖重新登录页并回到工作区。
           // 门禁只能关闭自己拥有的启动登录态，不能清理其它交互来源的 reason。

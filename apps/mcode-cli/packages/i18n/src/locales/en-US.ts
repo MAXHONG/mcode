@@ -105,9 +105,9 @@ Slash Commands:
       typePrompt: "Type a question and press Enter.",
     },
     loginRequired: {
-      help: "Use /model to view models, or /login to connect a Coding Plan account.",
-      message: "No available models. Configure a provider or sign in with /login.",
-      status: "No available models. Configure a provider or sign in with /login.",
+      help: "Use /login to paste an API key or sign in, or run `mcode --web` to configure OpenAI/Anthropic/Gemini/custom providers in the Web UI. Run `mcode update` to upgrade.",
+      message: "No available models yet. Run /login to add an API key, or run `mcode --web` to configure any model provider.",
+      status: "No available models: run /login to add an API key, or run `mcode --web` to configure providers.",
       title: "model setup required",
     },
     loginSetup: {

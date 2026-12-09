@@ -1,11 +1,19 @@
 #!/usr/bin/env node
-import { spawn } from "node:child_process";
-import { randomBytes, scrypt as scryptCallback } from "node:crypto";
-import { access, chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { execFile, spawn } from "node:child_process";
+import { createHash, randomBytes, scrypt as scryptCallback } from "node:crypto";
+import { access, chmod, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
-import { homedir, networkInterfaces } from "node:os";
+import { homedir, networkInterfaces, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
+const RESTART_FOR_UPDATE_EXIT_CODE = 75;
+const DEFAULT_UPDATE_BASE_URLS = [
+  "https://mcode.hjh.im/download/latest",
+  "https://github.com/MAXHONG/mcode/releases/latest/download",
+];
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const { version } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
@@ -18,6 +26,7 @@ const MIN_NODE_MAJOR = 24;
 function usage() {
   return `Usage:
   mcode --web [--host <host>] [--port <port>] [--workspace <path>] [--open|--no-open] [--token <token>|--no-token]
+  mcode update [--check]
   mcode passwd [--user <name>] [--reset]
   mcode --version
 
@@ -219,6 +228,7 @@ async function serve(options) {
   const open = options.open ?? isLocalHost(options.host);
   const localUrl = formatUrl(options.host, port, token);
 
+  const installDir = resolveInstallDir();
   const child = spawn(process.execPath, [serverEntry], {
     cwd: options.workspace,
     env: {
@@ -229,6 +239,8 @@ async function serve(options) {
       MCODE_SERVER_HOST: options.host,
       MCODE_SERVER_WORKSPACE: options.workspace,
       MCODE_WEB_STATIC_ROOT: webRoot,
+      MCODE_WEB_UPGRADE_ENABLED: "1",
+      MCODE_DIST_HOME: installDir,
       // 显式关闭 token 时必须清空继承值，否则 --no-token 仍会开启后端鉴权。
       MCODE_SERVER_AUTH_TOKEN: token,
     },
@@ -245,6 +257,28 @@ async function serve(options) {
   child.on("exit", (code, signal) => {
     if (shuttingDown) {
       process.exit(0);
+    }
+    // Web 端点击「重启应用更新」时以退出码 75 通知父进程：原地用同样参数无缝拉起新版本。
+    if (code === RESTART_FOR_UPDATE_EXIT_CODE) {
+      const nextEntry = join(installDir, "current", "bin", "mcode.mjs");
+      const nextArgs = ["--web", "--host", options.host, "--port", String(port), "--workspace", options.workspace, "--no-open"];
+      if (protect) {
+        if (token) nextArgs.push("--token", token);
+      } else {
+        nextArgs.push("--no-token");
+      }
+      console.log(`\nRestarting Mcode Web with updated runtime (${nextEntry})...\n`);
+      const nextChild = spawn(process.execPath, [nextEntry, ...nextArgs], {
+        cwd: options.workspace,
+        env: process.env,
+        stdio: "inherit",
+      });
+      nextChild.on("exit", (nextCode) => process.exit(nextCode ?? 0));
+      nextChild.on("error", (err) => {
+        console.error(`Failed to restart updated Mcode Web: ${err.message}`);
+        process.exit(1);
+      });
+      return;
     }
     if (signal) {
       process.exit(1);
@@ -412,6 +446,102 @@ async function runPasswd(argv) {
   console.log(`Saved ${filePath}. All existing browser sessions are signed out.`);
 }
 
+function resolveInstallDir() {
+  const explicit = process.env.MCODE_DIST_HOME?.trim();
+  if (explicit) return resolve(explicit);
+  // 若当前运行在 <installDir>/releases/<version>，直接归属到该 installDir
+  const parent = dirname(root);
+  if (dirname(parent) && parent.endsWith("/releases")) {
+    return dirname(parent);
+  }
+  return join(process.env.HOME?.trim() || homedir(), ".mcode", "runtime");
+}
+
+function compareSemver(a, b) {
+  const pa = String(a).replace(/^v/i, "").split(".").map((n) => Number.parseInt(n, 10) || 0);
+  const pb = String(b).replace(/^v/i, "").split(".").map((n) => Number.parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
+    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+async function fetchLatestReleaseManifest() {
+  const custom = process.env.MCODE_DIST_BASE_URL?.trim();
+  const bases = custom ? [custom.replace(/\/+$/, "")] : DEFAULT_UPDATE_BASE_URLS;
+  let lastError;
+  for (const base of bases) {
+    try {
+      const res = await fetch(`${base}/latest.json`, { signal: AbortSignal.timeout(10_000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const manifest = await res.json();
+      if (manifest?.version && manifest?.tarball) {
+        return { base, manifest };
+      }
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw new Error(
+    `Failed to fetch latest Mcode release metadata: ${lastError instanceof Error ? lastError.message : String(lastError)}`,
+  );
+}
+
+async function runUpdate(argv) {
+  const checkOnly = argv.includes("--check");
+  const { base, manifest } = await fetchLatestReleaseManifest();
+  const latestVersion = String(manifest.version);
+  if (compareSemver(latestVersion, version) <= 0) {
+    console.log(`Mcode ${version} is already up to date.`);
+    return;
+  }
+  console.log(`New Mcode version available: ${version} -> ${latestVersion}`);
+  if (checkOnly) return;
+
+  const tarballName = String(manifest.tarball);
+  const isFlat = /\/(releases\/download|releases\/latest\/download|download\/latest)$/u.test(base);
+  const archiveUrl = isFlat ? `${base}/${tarballName}` : `${base}/releases/${latestVersion}/${tarballName}`;
+  console.log(`Downloading ${archiveUrl} ...`);
+  const res = await fetch(archiveUrl, { signal: AbortSignal.timeout(180_000) });
+  if (!res.ok) throw new Error(`Failed to download ${archiveUrl} (HTTP ${res.status})`);
+  const bytes = Buffer.from(await res.arrayBuffer());
+
+  if (manifest.sha256) {
+    const actualSha = createHash("sha256").update(bytes).digest("hex");
+    if (actualSha !== String(manifest.sha256).toLowerCase()) {
+      throw new Error(`SHA-256 mismatch for ${tarballName} (expected ${manifest.sha256}, got ${actualSha})`);
+    }
+    console.log(`SHA-256 verified: ${actualSha}`);
+  }
+
+  const installDir = resolveInstallDir();
+  const releasesDir = join(installDir, "releases");
+  const targetDir = join(releasesDir, latestVersion);
+  const stageDir = `${targetDir}.new-${process.pid}`;
+  const archivePath = join(tmpdir(), `mcode-update-${process.pid}-${tarballName}`);
+  try {
+    await mkdir(releasesDir, { recursive: true });
+    await writeFile(archivePath, bytes);
+    await rm(stageDir, { recursive: true, force: true });
+    await mkdir(stageDir, { recursive: true });
+    await execFileAsync("tar", ["-xzf", archivePath, "-C", stageDir]);
+    const extracted = join(stageDir, "mcode");
+    await access(join(extracted, "bin", "mcode.mjs"));
+    await rm(targetDir, { recursive: true, force: true });
+    await rename(extracted, targetDir);
+    const currentLink = join(installDir, "current");
+    const tempLink = `${currentLink}.tmp-${process.pid}`;
+    await rm(tempLink, { force: true });
+    await symlink(targetDir, tempLink);
+    await rename(tempLink, currentLink);
+    console.log(`Mcode upgraded to ${latestVersion} (${targetDir})`);
+  } finally {
+    await rm(archivePath, { force: true }).catch(() => undefined);
+    await rm(stageDir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
 try {
   const argv = process.argv.slice(2);
   assertNodeVersion();
@@ -419,6 +549,8 @@ try {
     console.log(version);
   } else if (argv[0] === "passwd") {
     await runPasswd(argv.slice(1));
+  } else if (argv[0] === "update" || argv[0] === "upgrade") {
+    await runUpdate(argv.slice(1));
   } else if (argv[0] === "--web") {
     const options = parseArgs(argv.slice(1));
     if (options.command === "help") console.log(usage());
@@ -426,7 +558,8 @@ try {
     else await serve(options);
   } else {
     if (argv.length === 1 && ["--help", "-h"].includes(argv[0])) {
-      console.log("Web mode: mcode --web [options] (mcode --web --help for details)\n");
+      console.log("Web mode: mcode --web [options] (mcode --web --help for details)");
+      console.log("Upgrade:  mcode update [--check]\n");
     }
     // CLI 自启动子进程依赖 argv[1]；统一指向真正的 Agent 入口，保留 TTY 与所有原始参数。
     process.argv[1] = agentEntry;

@@ -34,7 +34,7 @@ import {
 } from "./manifestUpdateProvider.js";
 
 export const CHECK_FOR_UPDATE_MENU_ID = "check-for-update";
-const AUTO_UPDATE_POLL_INTERVAL_MS = 15 * 60 * 1000;
+const AUTO_UPDATE_POLL_INTERVAL_MS = 3 * 60 * 1000;
 const AUTO_UPDATE_VISIBLE_POLL_INTERVAL_MS = 2 * 60 * 1000;
 const UPDATE_FEED_URL_ENV = "MCODE_UPDATE_FEED_URL";
 const UPDATE_FEED_URL_SWITCH = "--mcode-update-feed-url";

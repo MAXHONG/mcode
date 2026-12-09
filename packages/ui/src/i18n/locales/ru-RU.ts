@@ -793,7 +793,7 @@ const ruRU: Record<string, string> = {
   "manualClaimPlan.claim.share.copyImageSucceeded": "Изображение скопировано",
   "manualClaimPlan.claim.share.actionFailed": "Не удалось поделиться. Повторите попытку.",
   "manualClaimPlan.claim.share.twitterText":
-    "Я получил {subtitle} в Mcode. Скачайте и установите Mcode, чтобы получить свой. https://zcode.z.ai",
+    "Я получил {subtitle} в Mcode. Скачайте и установите Mcode, чтобы получить свой. https://mcode.hjh.im",
   "manualClaimPlan.claim.share.twitterTextLabel": "Текст поста для Twitter/X",
   // Common
   "common.loading": "Загрузка...",
@@ -8657,7 +8657,7 @@ const ruRU: Record<string, string> = {
   "globalNotice.highspeed.speedSummary": "HighSpeed · {duration}",
   "globalNotice.highspeed.lessWaiting": "На {percent}% меньше ожидания",
   "globalNotice.highspeed.copySummary":
-    "Я воспользовался картой Mcode Highspeed и сэкономил {duration} с. Попробуйте и вы. Скачать Mcode: https://zcode.z.ai",
+    "Я воспользовался картой Mcode Highspeed и сэкономил {duration} с. Попробуйте и вы. Скачать Mcode: https://mcode.hjh.im",
   "globalNotice.highspeed.imageSummary": "Токенов: {tokens} · сэкономлено {duration} с",
   "globalNotice.highspeed.close": "Закрыть карточку Highspeed",
   "remoteSync.title": "Синхронизация данных",
