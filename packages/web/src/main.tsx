@@ -821,6 +821,20 @@ export function createHomeOnlyWebRemoteControlServices(): RootServices {
       loadMemory: async () => ({ memory: null }),
       listProjectMemories: async () => [],
     }),
+    favoritesService: createEmptyHomeOnlyService<NonNullable<RootServices["favoritesService"]>>({
+      list: async () => ({
+        items: [],
+        allTags: [],
+        storageDir: "",
+        defaultStorageDir: "",
+        isCustomDir: false,
+      }),
+      getStorageInfo: async () => ({
+        storageDir: "",
+        defaultStorageDir: "",
+        isCustomDir: false,
+      }),
+    }),
     outputStyleService: createEmptyHomeOnlyService<RootServices["outputStyleService"]>({
       listStyles: async () => ({ styles: [] }),
       getUserStylesDirectory: async () => ({ path: "" }),

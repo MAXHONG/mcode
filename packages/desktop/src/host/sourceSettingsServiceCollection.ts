@@ -17,6 +17,7 @@ import {
   IHooksService,
   ISubagentsService,
   IMemoryService,
+  IFavoritesService,
   IOutputStyleService,
   ISettingsSyncService,
   type IServiceAccessor,
@@ -107,6 +108,10 @@ export function createSourceSettingsServiceCollection(
     .register(
       IMemoryService,
       read(IMemoryService, (accessor) => accessor.memoryService),
+    )
+    .register(
+      IFavoritesService,
+      read(IFavoritesService, (accessor) => accessor.favoritesService),
     )
     .register(
       IOutputStyleService,

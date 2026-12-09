@@ -3,6 +3,7 @@ import { GenUiMessageResponse } from "@/gen-ui/index.js";
 import { ConversationUserInputBubble } from "@/v4/ConversationUserInputBubble.js";
 import { expandTopicInputMessages } from "@/v4/topicInputMessages.js";
 import { ConnectedBotGroupDeliveryAction } from "@/v4/BotGroupDeliveryAction.js";
+import { MessageFavoriteAndExportActions } from "@/favorites/index.js";
 /* oxlint-disable eslint(max-lines) -- v4 逐行 row 渲染分发集中收口（每种 row 一个 memo 叶子 + timelineMarker 分隔线），拆分会打散行类型对照。 */
 import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
 import {
@@ -1331,6 +1332,7 @@ export const ConversationAssistantTextActions = memo(function ConversationAssist
   feedback = null,
   hookInvocations,
   sessionId,
+  workspacePath,
   turnId,
   sourceCommandIds = EMPTY_SOURCE_COMMAND_IDS,
   sourceMessageId,
@@ -1346,6 +1348,7 @@ export const ConversationAssistantTextActions = memo(function ConversationAssist
   feedback?: AssistantMessageFeedback | null;
   hookInvocations?: readonly HookInvocationRow[];
   sessionId?: string | null;
+  workspacePath?: string;
   turnId?: string;
   sourceCommandIds?: readonly string[];
   /**
@@ -1447,6 +1450,20 @@ export const ConversationAssistantTextActions = memo(function ConversationAssist
         rowId={rowId}
         label={copyLabel}
         tooltip={resolveTooltip(copyLabel)}
+      />
+      <MessageFavoriteAndExportActions
+        text={text}
+        rowId={String(rowId)}
+        source={{
+          ...(workspacePath
+            ? {
+                workspacePath,
+                projectName: workspacePath.replace(/[\\/]+$/u, "").split(/[\\/]/u).pop() || undefined,
+              }
+            : {}),
+          ...(sessionId ? { sessionId } : {}),
+          messageId: entityId ?? String(rowId),
+        }}
       />
       {entityId && onFeedbackChange ? (
         <>
@@ -1682,6 +1699,7 @@ const AssistantTextRowView = memo(function AssistantTextRowView({
           compactForRemoteControl={context.compactForRemoteControl}
           feedback={readAssistantFeedback(row)}
           sessionId={context.sessionId}
+          workspacePath={context.workspacePath}
           onFork={onFork}
           onRetry={onRetry}
           onFeedbackChange={onFeedbackChange}

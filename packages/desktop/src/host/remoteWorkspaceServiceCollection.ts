@@ -37,6 +37,7 @@ import {
   ICommandsService,
   IHooksService,
   IMemoryService,
+  IFavoritesService,
   IOutputStyleService,
   ISettingsSyncService,
   IProjectService,
@@ -52,6 +53,7 @@ import {
 } from "./remoteWorkspaceRpcContract.js";
 import {
   createServiceLogger,
+  createFavoritesService,
   createLegacySingleRootProjectService,
   createRemoteProjectService,
 } from "@mcode/services/node";
@@ -242,6 +244,8 @@ export function createServerRemoteWorkspaceServiceCollection(params: {
     .register(ICommandsService, params.connectionServices.commandsService)
     .register(IHooksService, params.connectionServices.hooksService)
     .register(IMemoryService, params.connectionServices.memoryService)
+    // 收藏夹属于用户本机知识库（~/.mcode/favorites），远程 workspace 下同样直接读写本机目录。
+    .register(IFavoritesService, createFavoritesService())
     .register(IOutputStyleService, params.connectionServices.outputStyleService)
     .register(ISettingsSyncService, params.connectionServices.settingsSyncService)
     .register(
