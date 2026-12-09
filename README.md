@@ -56,6 +56,7 @@ v3.15.6 起从官网检查更新。v3.15.2 – v3.15.5 仍读取 GitHub Releases
 
 ## 更新
 
+- 2026-12-09：v4.2.0 — 完整同步上游 ZCode `v4.1.2` + `v4.2.0`（commit `82a618d4`），带来 50+ 项稳定性/安全修复与重磅新功能，同时 **100% 完整保留全部 Mcode 自研特性、隐私加固与自动更新重启保护**：① 上游新功能：远程项目 Worktree 统一管理、右侧面板文本/PDF/视频/Office 附件直接预览及 >10 页 PDF 分页按需读取、同项目会话共用 MCP 进程开关、浏览器任务操控本地 Chrome/Edge、目录与变更区 Git 快速提交/推送菜单、用本应用打开文件加入会话、新增 Google Interactions 协议与 Gemini 4 / MiniMax M4 / TokenHub 模板、附件上限提至 10 个、新增西班牙语/巴西葡语等五种界面语言；② 上游核心修复：优化 Agent 输出/思考重复循环、Windows 卸载与更新清理清单校验防误删、升级数据迁移中断可恢复、默认模式修改记忆文件前请求确认、工作流脚本防伪造命令、修复更改数据目录后项目记忆读取路径、特殊字符会话卡死、切换深浅主题代码块不刷新、Linux 窗口圆角裁剪、SFTP 断连挂起、`.ts` 误判视频等；③ **自动更新与 Mcode 定制回归核对**：确认桌面端自动更新源保持 `https://mcode.hjh.im/download/latest/`、跳过 z.ai 强更门控、Windows 未签名构建通过 `shouldVerifyWindowsUpdateSignature()` 门控正常原地重启更新、macOS 默认应用内原地更新、3 分钟自动检测与 Linux Web `/api/web-update/*` + `mcode update`、本地收藏夹与 `.md`/`.txt` 导出、原生 Rust `mcode-cua-daemon`、首屏免登录直达模型配置、环境负载监控与全部隐私加固均完好无损。
 - 2026-12-09：v4.0.17 — 新增「本地收藏夹（Favorites）」与「单条回复 / 整段对话导出（`.md` / `.txt`）」全套能力（Desktop 与 Linux Web 共用）：① 每条模型回复底部新增「收藏（支持自定义标题、多标签、项目名推荐标签、备注与置顶）」和「导出为 Markdown (`.md`) / 纯文本 (`.txt`)」按钮；② 对话顶部新增「导出整段对话（`.md` / `.txt`）」下拉入口；③ 左侧导航新增「收藏夹」独立管理页，支持全文搜索、多标签组合筛选、置顶、Markdown 预览与编辑、一键引用到新任务、按筛选批量合并导出、打开/自定义本地目录；④ 所有收藏以开放标准 YAML Frontmatter `.md` 文件原子保存至 `~/.mcode/favorites/`（支持自定义到 Obsidian / iCloud 等目录），独立于程序安装目录升级重装绝不丢失，删除走 `.trash/` 软删除并支持 5 秒撤销恢复。
 - 2026-12-09：v4.0.16 — ① **首次启动免登录直达模型配置**：全新安装未配置模型时不再用全屏 Z.ai 登录页拦截无账号用户，直接进入主界面并打开「模型设置」，自由选择 OpenAI / Anthropic / Gemini / DeepSeek / Ollama / 自定义兼容模型，需要登录 Z.ai / BigModel 时再在设置内按需登录；② **自动更新检测周期缩短为 3 分钟**（桌面端与 Linux Web 版同步生效）；③ **Linux Web 版支持点击在线升级 & CLI 新增 `mcode update` 命令**：通过 `/api/web-update/*` 每 3 分钟自动检测新版本、点击下载（严格校验 SHA-256）并原地无缝重启生效；④ **清理 CLI / Web 品牌残留与引导优化**：将 CLI TUI 启动大号 ASCII 字符画由 `ZCODE` 替换为 `MCODE`，清理多语言残留 `zcode.z.ai` 链接，并在 CLI 提示中明确给出 `/login`、`mcode --web` 与 `mcode update` 引导。
 - 2026-12-09：v4.0.15 — 加固原生 Rust Computer Use 守护进程（`mcode-cua-daemon`）跨平台稳定性与边界安全：① 修复 Linux（`zbus` 运行时特性与 D-Bus 类型）与 Windows（`PrintWindow` 模块导入）跨平台编译并通过三端静态编译检查；② Windows 启用 Per-Monitor DPI V2 感知防止高缩放屏坐标偏移；③ Linux Wayland `xdg-desktop-portal` 改为先订阅 `handle_token` 信号再调用截屏，消除极速响应死锁；④ 多 App 会话按应用隔离 `state_id`、`paste` 增加前台应用守卫防止误粘到用户前台窗口、新增全黑/全透明空白帧快速采样检测与守护进程超时自动重启自愈。
@@ -89,13 +90,14 @@ v3.15.6 起从官网检查更新。v3.15.2 – v3.15.5 仍读取 GitHub Releases
 **发布铁律**：每个验证没有严重问题的版本，都必须合并到 `main`、更新 README / 文档 / 版本号，并发布 GitHub Release。完整清单见 [AGENTS.md](AGENTS.md#版本发布铁律maxhongmcode必须遵守)。
 
 1. 完成验证：`pnpm typecheck`、`pnpm lint`、受影响单测、`node --test scripts/mcode-distribution.test.mjs`。
-2. 修改根目录 `package.json` 的 `version`，并更新 `README.md` / `README.en.md` 的「更新」章节与相关文档。
-3. 提交到分支 → PR → 合并到 `main`。
-4. 在 `main` 上推送同名标签：`git tag v<版本> && git push origin v<版本>`。
-5. GitHub Actions「Release Desktop」会编译全部平台桌面安装包与命令行 / Web 发行包，发布为最新 Release，并同步到官网 <https://mcode.hjh.im>（R2）；已安装的桌面客户端随后会收到更新提醒。
-6. 检查工作流成功、Release 资产齐全、官网 `https://mcode.hjh.im/download/latest/latest.yml` 已是新版本。
+2. **同步上游防回归强制核查**（合并上游代码时必检）：确认桌面更新源为 `https://mcode.hjh.im/download/latest/`、跳过 z.ai 强更门控、Windows 未签名原地重启保护（`shouldVerifyWindowsUpdateSignature()`）与 macOS 原地更新保护未被覆盖、3 分钟更新检测周期与 Linux Web `/api/web-update/*` + `mcode update` 完好，并在 Release 记录中明确留痕。
+3. 修改根目录 `package.json` 的 `version`，并更新 `README.md` / `README.en.md` 的「更新」章节与相关文档。
+4. 提交到分支 → PR → 合并到 `main`。
+5. 在 `main` 上推送同名标签：`git tag v<版本> && git push origin v<版本>`。
+6. GitHub Actions「Release Desktop」会编译全部平台桌面安装包与命令行 / Web 发行包，发布为最新 Release，并同步到官网 <https://mcode.hjh.im>（R2）；已安装的桌面客户端随后会收到更新提醒。
+7. 检查工作流成功、Release 资产齐全、官网 `https://mcode.hjh.im/download/latest/latest.yml` 已是新版本。
 
-`mcodeUpstreamVersion` 表示远程开发（SSH/WSL/Docker）复用的上游 ZCode 组件版本，只有同步上游代码时才需要修改。
+`mcodeUpstreamVersion` 表示当前同步的上游 ZCode 版本（用于兼容 z.ai 官方远控页版本号），只有同步上游代码时才需要修改。
 
 ## 初始化
 

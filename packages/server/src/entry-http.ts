@@ -15,13 +15,12 @@ import { chmod, mkdir, open } from "node:fs/promises";
 import { join } from "node:path";
 
 /**
- * Mcode 无界面 Linux Web 模式兼容：上游 4.0.0 在无 OS Keyring 时要求提供 0600 权限的
- * credential-secret 文件。无桌面环境且未显式配置密钥时，自动在配置目录初始化并复用。
+ * Mcode Web 服务端凭据密钥兜底：跨平台 CLI/Web 发行包不含原生 OS Keyring 绑定，
+ * 且无界面 Linux 也无桌面密钥环。若未显式配置 MCODE_CREDENTIAL_SECRET /
+ * MCODE_CREDENTIAL_SECRET_FILE，则自动在配置目录初始化并复用 0600 权限的 credential-secret。
  */
-async function ensureHeadlessLinuxCredentialSecret(configDir: string): Promise<void> {
-  if (process.platform !== "linux") return;
+async function ensureServerCredentialSecret(configDir: string): Promise<void> {
   if (process.env["MCODE_CREDENTIAL_SECRET"] || process.env["MCODE_CREDENTIAL_SECRET_FILE"]) return;
-  if (process.env["DISPLAY"] || process.env["WAYLAND_DISPLAY"]) return;
   const secretFile = join(configDir, "credential-secret");
   await mkdir(configDir, { recursive: true });
   try {
@@ -40,7 +39,7 @@ async function ensureHeadlessLinuxCredentialSecret(configDir: string): Promise<v
 
 async function main(): Promise<void> {
   const configDir = getAppConfigDir();
-  await ensureHeadlessLinuxCredentialSecret(configDir);
+  await ensureServerCredentialSecret(configDir);
   const zcodeBuiltinProviderConfigFilePath = await materializeBundledMcodeBuiltinProviderConfig({
     environmentConfigRoot: configDir,
     content: readBundledMcodeBuiltinProviderConfig(),

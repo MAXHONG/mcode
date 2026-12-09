@@ -712,18 +712,20 @@ describe("autoUpdater ready state sync", () => {
     const quitAndInstallHandler = ipcMainHandle.mock.calls.find(
       ([channel]: [string, unknown]) => channel === PlatformChannels.QuitAndInstallUpdate,
     )?.[1] as (() => Promise<void>) | undefined;
-    await quitAndInstallHandler?.();
+    await expect(quitAndInstallHandler?.()).rejects.toThrow(
+      "Update is not ready to install: confirming pending update version=3.6.4",
+    );
 
-    // Bugfix: 从 pending release notes 恢复出的 ready 没有当前进程内的
-    // Squirrel.Mac staging 上下文，不能执行退出准备。用户点击时应先恢复为
-    // 可下载更新并重新 downloadUpdate，等真实 update-downloaded 后再允许安装。
+    // Bugfix（上游 v4.1.2）：从 pending release notes 恢复出的伪 ready 没有当前进程内的
+    // staging 上下文，且版本可能已被远端撤回；用户点击时只先发起 checkForUpdates 确认并 reject，
+    // 不执行退出准备也不直接 downloadUpdate。
     expect(onBeforeQuitAndInstall).not.toHaveBeenCalled();
     expect(autoUpdaterMock.quitAndInstall).not.toHaveBeenCalled();
-    expect(autoUpdaterMock.downloadUpdate).toHaveBeenCalledTimes(1);
+    expect(autoUpdaterMock.downloadUpdate).not.toHaveBeenCalled();
+    expect(autoUpdaterMock.checkForUpdates).toHaveBeenCalled();
     expect(getAutoUpdaterState()).toMatchObject({
-      kind: "update-available",
+      kind: "update-downloaded",
       version: "3.6.4",
-      channel: "stable",
     });
   });
 
@@ -2037,7 +2039,7 @@ describe("autoUpdater ready state sync", () => {
     expect(autoUpdaterMock.checkForUpdates).toHaveBeenCalledTimes(1);
   });
 
-  it("启动后会注册 15 分钟轮询，并在空闲时再次检查更新", async () => {
+  it("启动后会注册 3 分钟轮询，并在空闲时再次检查更新", async () => {
     vi.useFakeTimers();
     try {
       const { initAutoUpdater } = await import("../src/main/autoUpdater.js");
@@ -2045,12 +2047,36 @@ describe("autoUpdater ready state sync", () => {
       initAutoUpdater();
       expect(autoUpdaterMock.checkForUpdates).toHaveBeenCalledTimes(1);
 
-      await vi.advanceTimersByTimeAsync(FIFTEEN_MINUTES_MS);
+      await vi.advanceTimersByTimeAsync(3 * 60 * 1000);
 
       expect(autoUpdaterMock.checkForUpdates).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("Windows 社区未签名构建（未设置 MCODE_WIN_SIGNED_UPDATES）点击重启以更新不会被验签阻断", async () => {
+    mockProcessPlatform("win32");
+    appMock.isPackaged = true;
+    delete process.env["MCODE_WIN_SIGNED_UPDATES"];
+    const onBeforeQuitAndInstall = vi.fn().mockResolvedValue(true);
+    const { initAutoUpdater } = await import("../src/main/autoUpdater.js");
+
+    await initAutoUpdater({
+      settingService: settingServiceMock,
+      onBeforeQuitAndInstall,
+    });
+    autoUpdaterMock.emit("update-available", { version: "4.2.0" });
+    autoUpdaterMock.emit("update-downloaded", { version: "4.2.0" });
+    await Promise.resolve();
+
+    const quitAndInstallHandler = ipcMainHandle.mock.calls.find(
+      ([channel]: [string, unknown]) => channel === PlatformChannels.QuitAndInstallUpdate,
+    )?.[1] as (() => Promise<void>) | undefined;
+    await expect(quitAndInstallHandler?.()).resolves.toBeUndefined();
+
+    expect(onBeforeQuitAndInstall).toHaveBeenCalledTimes(1);
+    expect(autoUpdaterMock.quitAndInstall).toHaveBeenCalledTimes(1);
   });
 
   it("已发现更新后 2 分钟轮询会换成更高版本，且入口不进入 checking", async () => {

@@ -1,0 +1,18 @@
+{
+  "extensionName": { "message": "Mcode Browser Bridge" },
+  "extensionDescription": {
+    "message": "Lets the Mcode desktop app control the Chrome tabs it opens, using this Chrome profile's sign-ins."
+  },
+  "popupTitle": { "message": "Mcode Browser Bridge" },
+  "statusConnected": { "message": "Connected to Mcode" },
+  "statusDisconnected": { "message": "Mcode is not running" },
+  "statusConnecting": { "message": "Looking for Mcode…" },
+  "controlledTabs": {
+    "message": "Tabs controlled by Mcode: $COUNT$",
+    "placeholders": { "count": { "content": "$1" } }
+  },
+  "popupHint": {
+    "message": "Mcode opens its tabs in a \"Mcode\" tab group. Chrome shows a debugging bar while Mcode controls a tab; click Cancel there to stop it."
+  },
+  "reconnect": { "message": "Reconnect" }
+}

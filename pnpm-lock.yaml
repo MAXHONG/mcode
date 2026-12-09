@@ -32,6 +32,9 @@ patchedDependencies:
   '@radix-ui/react-menu@2.1.16':
     hash: 4b05eae73074149ac453ee047d9f48707df7d5c9ddedeab8d514f9b9fa097a6c
     path: patches/@radix-ui__react-menu@2.1.16.patch
+  chokidar@4.0.3:
+    hash: f3c42aafb24ac5ab412c2aae5ddba7db2048877ebcb859e37708ec6d728e0807
+    path: patches/chokidar@4.0.3.patch
   vitest@4.1.7:
     hash: 11fdb66aa985e1d77e68752deeb7c1130ae33c9a4e2968f23aae8adaf8bc9ba0
     path: patches/vitest@4.1.7.patch
@@ -233,7 +236,7 @@ importers:
         specifier: 3.0.81
         version: 3.0.81(patch_hash=d3a7c381eba7f5157f765a0528003af17cf84544911dfb7412c7800168e01c18)(zod@4.6.5)
       '@ai-sdk/google':
-        specifier: ^3.0.152
+        specifier: 3.0.152
         version: 3.0.152(zod@4.6.5)
       '@ai-sdk/openai':
         specifier: ^3.0.58
@@ -270,7 +273,7 @@ importers:
         version: 1.2.0
       chokidar:
         specifier: 4.0.3
-        version: 4.0.3
+        version: 4.0.3(patch_hash=f3c42aafb24ac5ab412c2aae5ddba7db2048877ebcb859e37708ec6d728e0807)
       iconv-lite:
         specifier: 0.7.2
         version: 0.7.2
@@ -1584,7 +1587,7 @@ importers:
         version: link:../shared
       chokidar:
         specifier: 4.0.3
-        version: 4.0.3
+        version: 4.0.3(patch_hash=f3c42aafb24ac5ab412c2aae5ddba7db2048877ebcb859e37708ec6d728e0807)
       croner:
         specifier: ^10.0.1
         version: 10.0.1
@@ -18309,7 +18312,7 @@ snapshots:
       '@wdio/utils': 9.27.0
       async-exit-hook: 2.0.1
       chalk: 5.6.2
-      chokidar: 4.0.3
+      chokidar: 4.0.3(patch_hash=f3c42aafb24ac5ab412c2aae5ddba7db2048877ebcb859e37708ec6d728e0807)
       create-wdio: 9.27.0(@types/node@25.6.0)
       dotenv: 17.4.2
       import-meta-resolve: 4.2.0
@@ -19255,7 +19258,7 @@ snapshots:
     optionalDependencies:
       fsevents: 2.3.3
 
-  chokidar@4.0.3:
+  chokidar@4.0.3(patch_hash=f3c42aafb24ac5ab412c2aae5ddba7db2048877ebcb859e37708ec6d728e0807):
     dependencies:
       readdirp: 4.1.2
 
@@ -25389,7 +25392,7 @@ snapshots:
     dependencies:
       bundle-require: 5.1.0(esbuild@0.27.7)
       cac: 6.7.14
-      chokidar: 4.0.3
+      chokidar: 4.0.3(patch_hash=f3c42aafb24ac5ab412c2aae5ddba7db2048877ebcb859e37708ec6d728e0807)
       consola: 3.4.2
       debug: 4.4.3(supports-color@8.1.1)
       esbuild: 0.27.7

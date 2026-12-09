@@ -1,0 +1,18 @@
+{
+  "extensionName": { "message": "Mcode 浏览器连接器" },
+  "extensionDescription": {
+    "message": "让 Mcode 桌面端操作它打开的 Chrome 标签页，并沿用当前 Chrome 用户的登录状态。"
+  },
+  "popupTitle": { "message": "Mcode 浏览器连接器" },
+  "statusConnected": { "message": "已连接 Mcode" },
+  "statusDisconnected": { "message": "Mcode 未运行" },
+  "statusConnecting": { "message": "正在寻找 Mcode…" },
+  "controlledTabs": {
+    "message": "Mcode 正在控制的标签页：$COUNT$",
+    "placeholders": { "count": { "content": "$1" } }
+  },
+  "popupHint": {
+    "message": "Mcode 把它打开的标签页放进「Mcode」分组。Mcode 控制标签页时，Chrome 会显示调试提示栏；点其中的「取消」即可停止。"
+  },
+  "reconnect": { "message": "重新连接" }
+}

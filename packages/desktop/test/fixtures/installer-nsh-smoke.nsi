@@ -16,6 +16,7 @@ SilentInstall silent
 
 !define APP_DESCRIPTION "Mcode NSIS smoke fixture"
 !define APP_FILENAME "Mcode"
+!define APP_EXECUTABLE_FILENAME "Mcode.exe"
 !define APP_ID "dev.mcode.installer-nsh-smoke"
 !define UNINSTALL_REGISTRY_KEY "Software\\McodeInstallerSmoke\\{7C2A992D-72BB-4F8C-8DF0-0EA8A7B1F1C3}"
 ; This fixture invokes the cleanup macro from a normal section; electron-builder's real uninstaller uses un.*.
@@ -103,6 +104,9 @@ Section
 
   ; Expand cleanup diagnostics in the uninstaller smoke fixture so /WX checks the reference.
   !ifdef BUILD_UNINSTALLER
+    FileOpen $0 "$INSTDIR\.mcode-install-manifest" w
+    FileWrite $0 "Mcode.exe$\r$\nlaunch-link.txt$\r$\n"
+    FileClose $0
     !insertmacro customRemoveFiles
   !endif
 
