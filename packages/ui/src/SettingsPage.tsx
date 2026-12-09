@@ -2271,6 +2271,7 @@ export function SettingsPage({
                               isDesktop={Boolean(isDesktop)}
                               isMacDesktop={Boolean(isMacDesktop)}
                               isWindowsDesktop={Boolean(isWindowsDesktop)}
+                              isLinuxDesktop={Boolean(isLinuxDesktop)}
                               workspacePath={activeWorkspacePath}
                               workspaceIdentity={activeWorkspaceIdentity}
                               remoteSessionId={activeWorkspaceTab?.remoteSessionId}

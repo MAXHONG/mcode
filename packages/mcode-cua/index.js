@@ -102,37 +102,108 @@ function formatAxTreeText(elements) {
 
 // ─────────────────────────────── Linux (Ubuntu X11 + Wayland + AT-SPI2) ───────────────────────────────
 
+async function linuxAtspiListAppsAndWindows() {
+  const script = `
+import json
+try:
+    import gi
+    gi.require_version("Atspi", "2.0")
+    from gi.repository import Atspi
+except Exception:
+    print(json.dumps({"apps": [], "windows": []}))
+    raise SystemExit(0)
+
+desktop = Atspi.get_desktop(0)
+apps = []
+windows = []
+seen_pids = set()
+for i in range(desktop.get_child_count()):
+    app = desktop.get_child_at_index(i)
+    if app is None:
+        continue
+    try:
+        name = (app.get_name() or "").strip()
+        pid = int(app.get_process_id() or 0)
+        if name and pid not in seen_pids:
+            seen_pids.add(pid)
+            apps.append({"name": name, "pid": pid, "running": True})
+        for j in range(min(app.get_child_count(), 30)):
+            win = app.get_child_at_index(j)
+            if win is None:
+                continue
+            title = (win.get_name() or "").strip()
+            comp = win.get_component_iface()
+            bounds = None
+            if comp:
+                ext = comp.get_extents(Atspi.CoordType.SCREEN)
+                if ext.width > 0 and ext.height > 0:
+                    bounds = {"x": int(ext.x), "y": int(ext.y), "width": int(ext.width), "height": int(ext.height)}
+            if title or bounds:
+                windows.append({
+                    "window_id": (pid * 1000) + j + 1,
+                    "pid": pid,
+                    "title": title or name,
+                    "bounds": bounds or {"x": 0, "y": 0, "width": 0, "height": 0},
+                })
+    except Exception:
+        pass
+print(json.dumps({"apps": apps, "windows": windows}, ensure_ascii=False))
+`;
+  try {
+    const out = await runCmd("python3", ["-c", script], { timeoutMs: 6_000 });
+    const parsed = JSON.parse(out.trim() || "{}");
+    return {
+      apps: Array.isArray(parsed.apps) ? parsed.apps : [],
+      windows: Array.isArray(parsed.windows) ? parsed.windows : [],
+    };
+  } catch {
+    return { apps: [], windows: [] };
+  }
+}
+
 async function linuxListApps() {
   if (await commandExists("wmctrl")) {
-    const out = await runCmd("wmctrl", ["-lp"]);
-    const apps = new Map();
-    for (const line of out.split("\n")) {
-      const match = line.match(/^0x[0-9a-f]+\s+\S+\s+(\d+)\s+\S+\s+(.*)$/iu);
-      if (!match) continue;
-      const pid = Number(match[1]);
-      const title = match[2].trim();
-      if (!apps.has(pid)) apps.set(pid, { name: title || `pid-${pid}`, pid, running: true });
+    try {
+      const out = await runCmd("wmctrl", ["-lp"]);
+      const apps = new Map();
+      for (const line of out.split("\n")) {
+        const match = line.match(/^0x[0-9a-f]+\s+\S+\s+(\d+)\s+\S+\s+(.*)$/iu);
+        if (!match) continue;
+        const pid = Number(match[1]);
+        const title = match[2].trim();
+        if (!apps.has(pid)) apps.set(pid, { name: title || `pid-${pid}`, pid, running: true });
+      }
+      if (apps.size > 0) return [...apps.values()];
+    } catch {
+      // 纯 Wayland 桌面 wmctrl 可能失败，继续回退 AT-SPI2
     }
-    return [...apps.values()];
   }
-  return [];
+  const atspi = await linuxAtspiListAppsAndWindows();
+  return atspi.apps;
 }
 
 async function linuxListWindows() {
-  if (!(await commandExists("wmctrl"))) return [];
-  const out = await runCmd("wmctrl", ["-lpG"]);
-  const windows = [];
-  for (const line of out.split("\n")) {
-    const match = line.match(/^0x([0-9a-f]+)\s+\S+\s+(\d+)\s+(-?\d+)\s+(-?\d+)\s+(\d+)\s+(\d+)\s+\S+\s+(.*)$/iu);
-    if (!match) continue;
-    windows.push({
-      window_id: parseInt(match[1], 16),
-      pid: Number(match[2]),
-      bounds: { x: Number(match[3]), y: Number(match[4]), width: Number(match[5]), height: Number(match[6]) },
-      title: match[7].trim(),
-    });
+  if (await commandExists("wmctrl")) {
+    try {
+      const out = await runCmd("wmctrl", ["-lpG"]);
+      const windows = [];
+      for (const line of out.split("\n")) {
+        const match = line.match(/^0x([0-9a-f]+)\s+\S+\s+(\d+)\s+(-?\d+)\s+(-?\d+)\s+(\d+)\s+(\d+)\s+\S+\s+(.*)$/iu);
+        if (!match) continue;
+        windows.push({
+          window_id: parseInt(match[1], 16),
+          pid: Number(match[2]),
+          bounds: { x: Number(match[3]), y: Number(match[4]), width: Number(match[5]), height: Number(match[6]) },
+          title: match[7].trim(),
+        });
+      }
+      if (windows.length > 0) return windows;
+    } catch {
+      // 纯 Wayland 桌面 wmctrl 可能失败，继续回退 AT-SPI2
+    }
   }
-  return windows;
+  const atspi = await linuxAtspiListAppsAndWindows();
+  return atspi.windows;
 }
 
 async function linuxActivateApp(appRef) {
@@ -225,16 +296,42 @@ async function linuxScreenshot() {
   const dir = await mkdtemp(join(tmpdir(), "mcode-cua-"));
   const file = join(dir, "screen.png");
   try {
+    let captured = false;
     if (process.env.WAYLAND_DISPLAY && (await commandExists("grim"))) {
-      await runCmd("grim", [file]);
-    } else if (await commandExists("scrot")) {
+      try {
+        await runCmd("grim", [file]);
+        captured = true;
+      } catch {
+        // GNOME Wayland (Mutter) 不支持 wlr-screencopy，继续尝试其他工具
+      }
+    }
+    if (!captured && (await commandExists("gnome-screenshot"))) {
+      try {
+        await runCmd("gnome-screenshot", ["-f", file]);
+        captured = true;
+      } catch {
+        // 继续尝试其他截屏工具
+      }
+    }
+    if (!captured && (await commandExists("spectacle"))) {
+      try {
+        await runCmd("spectacle", ["-b", "-n", "-f", "-o", file]);
+        captured = true;
+      } catch {
+        // 继续尝试其他截屏工具
+      }
+    }
+    if (!captured && (await commandExists("scrot"))) {
       await runCmd("scrot", [file]);
-    } else if (await commandExists("gnome-screenshot")) {
-      await runCmd("gnome-screenshot", ["-f", file]);
-    } else if (await commandExists("import")) {
+      captured = true;
+    } else if (!captured && (await commandExists("import"))) {
       await runCmd("import", ["-window", "root", file]);
-    } else {
-      throw new Error("No Linux screenshot tool found. Install scrot, grim, or gnome-screenshot.");
+      captured = true;
+    }
+    if (!captured) {
+      throw new Error(
+        "No Linux screenshot tool succeeded. Install gnome-screenshot, scrot, grim (wlroots), or imagemagick (import).",
+      );
     }
     return await readFile(file);
   } finally {

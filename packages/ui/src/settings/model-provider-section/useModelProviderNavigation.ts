@@ -8,7 +8,9 @@ import type {
   ProviderFamilyDomain,
 } from "@mcode/shared";
 import {
+  BIGMODEL_PROVIDER_ID,
   BUILTIN_MODEL_PROVIDER_IDS,
+  ZAI_PROVIDER_ID,
   isStartPlanModelProviderId,
   resolveModelProviderFamilySpecByProviderId,
   type OAuthProviderId,
@@ -97,14 +99,22 @@ export function useModelProviderNavigation({
 
   const codingPlanItems = useMemo(
     () =>
-      CODING_PLAN_PROVIDER_SPECS.filter((spec) =>
-        shouldShowCodingPlanForProviderFamilyDomain(
+      CODING_PLAN_PROVIDER_SPECS.filter((spec) => {
+        if (isStartPlanModelProviderId(spec.id)) {
+          // 修复原因：登录后已确定唯一账号域（Z.ai 或 BigModel），只展示当前登录账号对应的 Start Plan，
+          // 避免侧栏同时出现国际与国内两个 Start Plan 令用户混淆。未登录时两个品牌各自带品牌前缀显示。
+          if (startPlanFamilyDomain === "zai") return spec.oauthProviderId === ZAI_PROVIDER_ID;
+          if (startPlanFamilyDomain === "bigmodel") {
+            return spec.oauthProviderId === BIGMODEL_PROVIDER_ID;
+          }
+          return true;
+        }
+        return shouldShowCodingPlanForProviderFamilyDomain(
           spec.oauthProviderId,
-          // Bug 原因：国内无关联账号家族为空，Start 走“全部显示”分支，出现两个 Start 入口。
-          isStartPlanModelProviderId(spec.id) ? startPlanFamilyDomain : providerFamilyDomain,
+          providerFamilyDomain,
           availableFamilies,
-        ),
-      ).map((spec) => {
+        );
+      }).map((spec) => {
         const provider = modelProviders.find((item) => item.providerId === spec.id) ?? null;
         const accountEntitled = entitledAccountProviderIds.has(spec.id);
         const entitlementProvider = pickCodingPlanEntitlementProvider(provider);
@@ -124,7 +134,7 @@ export function useModelProviderNavigation({
           presetId: spec.id,
           oauthProviderId: spec.oauthProviderId,
           label: isStartPlanModelProviderId(spec.id)
-            ? "Start Plan"
+            ? `${spec.providerName} Start Plan`
             : `${spec.providerName} - ${intl.formatMessage({
                 id: "settings.modelProvider.connectionMode.codingPlan",
               })}`,

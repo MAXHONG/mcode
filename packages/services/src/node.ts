@@ -836,12 +836,12 @@ export function shouldEnableDefaultCuaProductHelper(
     env?: NodeJS.ProcessEnv;
   } = {},
 ): boolean {
-  // CUA 已随正式版默认开启（isMcodeCuaInternalFeatureEnabled 默认 ON，仅显式 0/false/off 关闭；2026-08 注释更正——旧注释称默认关闭已过期）。显式开启后 macOS 使用既有产品 Helper，Windows 使用安装包内 runtime；
-  // 两端都保持按需启动。关闭时不创建 host、不探测资源、不产生子进程或权限提示。
+  // CUA 已随正式版默认开启（isMcodeCuaInternalFeatureEnabled 默认 ON，仅显式 0/false/off 关闭）。
+  // macOS / Windows / Linux 桌面均支持：Linux 与开源构建使用进程内开源 @mcode/mcode-cua 运行时。
   const env = options.env ?? process.env;
   if (!isMcodeCuaInternalFeatureEnabled(env)) return false;
   const platform = options.platform ?? process.platform;
-  return platform === "darwin" || platform === "win32";
+  return platform === "darwin" || platform === "win32" || platform === "linux";
 }
 
 /**
@@ -1160,6 +1160,14 @@ export function createDefaultCuaProductHelper(
         // consumer 不再传伪动态 getter，避免两个仓库各保存一份产品策略。
       });
     host = macPermissionHost;
+  } else if (platform === "linux") {
+    // Linux 桌面使用开源进程内 @mcode/mcode-cua 运行时（X11/Wayland/AT-SPI2），
+    // 不依赖 Windows 专用 named-pipe Helper。
+    host = createProductCuaHelperHost({
+      logger,
+      env,
+      healthTimeoutMs: CUA_HELPER_HEALTH_TIMEOUT_MS,
+    });
   } else {
     host = createWindowsCuaHelperHost({
       resolveRuntime:

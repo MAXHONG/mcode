@@ -84,7 +84,7 @@ export function ProviderFamilyHeader({
         <ProviderLogo logo={resolveModelProviderNavLogo(selectedNavItem)} className="size-5" />
         <h3 className="truncate text-ui-lg font-medium text-foreground">
           {selectedNavItem.type === "codingPlan" && isStartPlanModelProviderId(providerId)
-            ? "Start Plan"
+            ? `${familySpec.label} Start Plan`
             : familySpec.label}
         </h3>
       </div>

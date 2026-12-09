@@ -20,6 +20,14 @@ function isWindowsDesktopUserAgent(): boolean {
   return typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
 }
 
+function isLinuxDesktopUserAgent(): boolean {
+  return (
+    typeof navigator !== "undefined" &&
+    /Linux/i.test(navigator.userAgent) &&
+    !/Android/i.test(navigator.userAgent)
+  );
+}
+
 /**
  * CUA 权限 UI 的真实平台能力门。
  *
@@ -42,4 +50,11 @@ export function supportsLocalWindowsCuaEntry(
   platform: Pick<IPlatformService, "executeDesktopCommand"> | null | undefined,
 ): boolean {
   return isWindowsDesktopUserAgent() && typeof platform?.executeDesktopCommand === "function";
+}
+
+/** Linux 本地桌面的 CUA 能力门（与 Windows 对称：无 TCC，通过 executeDesktopCommand 排除普通浏览器）。 */
+export function supportsLocalLinuxCuaEntry(
+  platform: Pick<IPlatformService, "executeDesktopCommand"> | null | undefined,
+): boolean {
+  return isLinuxDesktopUserAgent() && typeof platform?.executeDesktopCommand === "function";
 }

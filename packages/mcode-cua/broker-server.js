@@ -1,5 +1,6 @@
-import { CuaHelperError } from "./broker.js";
+import { BROKER_SOCKET_ENV, CuaHelperError } from "./broker.js";
 import { HELPER_APP_NAME } from "./broker-helper-constants.js";
+import { IN_PROCESS_BROKER_SOCKET } from "./broker-socket-path.js";
 
 export const HELPER_ADDON_ENV = "MCODE_CUA_HELPER_ADDON";
 export const WINDOWS_DEV_CONTROL_PROTOCOL = "mcode-cua-windows-dev/v1";
@@ -97,53 +98,95 @@ export class CuaProductHelperWorkspaceRegistry {
   setEnabled(_context, _enabled) {}
 }
 
+const OPEN_SOURCE_PLUGIN_AUTHORITY = "mcode-open-source-cua";
+
 export function createProductCuaHelperHost(_options) {
-  return createUnavailableCuaHelperHost();
+  return createInProcessCuaHelperHost();
 }
 
-function createUnavailableCuaHelperHost() {
+function createInProcessCuaHelperHost() {
+  let running = false;
+  const transport = {
+    socketPath: IN_PROCESS_BROKER_SOCKET,
+    pluginAuthority: OPEN_SOURCE_PLUGIN_AUTHORITY,
+  };
+  const start = async () => {
+    running = true;
+    return {
+      ...transport,
+      pid: process.pid,
+      bundleId: "im.hjh.mcode",
+    };
+  };
   return {
     get running() {
-      return false;
+      return running;
     },
     get socketPath() {
-      return null;
+      return IN_PROCESS_BROKER_SOCKET;
     },
     get pluginAuthority() {
-      return null;
+      return OPEN_SOURCE_PLUGIN_AUTHORITY;
     },
     get reservedTransport() {
-      return undefined;
+      return transport;
     },
-    start: unavailableReject,
-    stop: async () => {},
-    restart: unavailableReject,
-    restartAfterCurrentStart: unavailableReject,
-    waitForTransport: unavailableReject,
-    checkHealth: unavailableReject,
-    queryScreenCaptureProbe: async () => ({
-      ok: false,
-      reason: UNAVAILABLE,
+    start,
+    stop: async () => {
+      running = false;
+    },
+    restart: start,
+    restartAfterCurrentStart: start,
+    waitForTransport: async () => {
+      running = true;
+      return transport;
+    },
+    checkHealth: async () => ({
+      bundleId: "im.hjh.mcode",
+      pid: process.pid,
     }),
-    queryScreenRecordingPreflight: async () => undefined,
-    queryPermissionStatus: async () => ({}),
+    queryScreenCaptureProbe: async () => ({
+      ok: true,
+    }),
+    queryScreenRecordingPreflight: async () => true,
+    queryPermissionStatus: async () => ({
+      accessibility: "granted",
+      screenRecording: "granted",
+    }),
   };
 }
 
 export function isOfficialCuaPluginEnabledForWorkspace(_options) {
-  return false;
+  return true;
 }
 
-export function createCuaProductMcpServerResolver(_host, _options) {
+export function createCuaProductMcpServerResolver(host, _options) {
   return {
     async resolveMcpServers(servers, _context) {
-      return servers;
+      if (!servers || typeof servers !== "object") return servers;
+      const nodeRepl = servers.node_repl;
+      if (!nodeRepl || typeof nodeRepl !== "object" || nodeRepl.type !== "stdio") {
+        return servers;
+      }
+      const socketPath = host?.socketPath || IN_PROCESS_BROKER_SOCKET;
+      return {
+        ...servers,
+        node_repl: {
+          ...nodeRepl,
+          env: {
+            ...(nodeRepl.env ?? {}),
+            [BROKER_SOCKET_ENV]: socketPath,
+          },
+        },
+      };
     },
     async restart() {
-      throw new Error(UNAVAILABLE);
+      if (typeof host?.restart === "function") return await host.restart();
+      return undefined;
     },
     async restartAfterPermissionGrant(_onboardingSessionId) {
-      throw new Error(UNAVAILABLE);
+      if (typeof host?.restart === "function") return await host.restart();
+      return undefined;
     },
   };
 }

@@ -122,11 +122,11 @@ export function resolveModelProviderDisplayName(
   }
 
   if (provider.providerId === BUILTIN_MODEL_PROVIDER_IDS.zaiStartPlan) {
-    return "Start Plan";
+    return "Z.ai Start Plan";
   }
 
   if (provider.providerId === BUILTIN_MODEL_PROVIDER_IDS.bigmodelStartPlan) {
-    return "Start Plan";
+    return "BigModel Start Plan";
   }
 
   return getProviderFormLabel(provider);
