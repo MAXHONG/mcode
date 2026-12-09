@@ -32,6 +32,7 @@ struct FrozenElement {
     meta: AxElement,
 }
 
+#[allow(dead_code)]
 struct FrozenSnapshot {
     session_id: String,
     app: AppInfo,
@@ -354,11 +355,11 @@ impl LinuxPlatform {
         let mut tokens: Vec<String> = mods
             .iter()
             .map(|m| match m.as_str() {
-                "ctrl" => "ctrl".into(),
-                "cmd" | "super" => "super".into(),
-                "alt" => "alt".into(),
-                "shift" => "shift".into(),
-                other => other.clone(),
+                "ctrl" => "ctrl".to_string(),
+                "cmd" | "super" => "super".to_string(),
+                "alt" => "alt".to_string(),
+                "shift" => "shift".to_string(),
+                other => other.to_string(),
             })
             .collect();
         tokens.push(mapped_main.to_string());
@@ -745,6 +746,7 @@ impl NativePlatform for LinuxPlatform {
     }
 
     fn paste(&mut self, params: PasteParams) -> Result<(), DaemonError> {
+        self.assert_foreground_if_event(ActionStrategy::Event, params.app_ref.as_ref())?;
         with_preserved_clipboard(&params.text, || self.send_key_chord("ctrl+v", 1, None))
     }
 
@@ -1380,24 +1382,37 @@ fn portal_screenshot(bus: &DbusConnection) -> Result<Vec<u8>, String> {
     )
     .map_err(|e| e.to_string())?;
 
-    let mut opts: HashMap<&str, ZValue<'_>> = HashMap::new();
-    opts.insert("interactive", ZValue::Bool(false));
-    opts.insert("modal", ZValue::Bool(false));
-
-    let req_path: OwnedObjectPath = proxy
-        .call("Screenshot", &("", opts))
-        .map_err(|e| e.to_string())?;
+    // 按 xdg-desktop-portal 规范：先用可预测的 handle_token 订阅 Response 信号再发起调用，
+    // 防止 Portal 极快响应时先发信号导致 receive_signal 错过而永久阻塞。
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let token = format!("mcode_cua_{ts}");
+    let sender = bus
+        .unique_name()
+        .map(|n| n.as_str().trim_start_matches(':').replace('.', "_"))
+        .unwrap_or_else(|| "mcode".into());
+    let expected_path = format!("/org/freedesktop/portal/desktop/request/{sender}/{token}");
 
     let req_proxy = Proxy::new(
         bus,
         "org.freedesktop.portal.Desktop",
-        req_path.as_str(),
+        expected_path.as_str(),
         "org.freedesktop.portal.Request",
     )
     .map_err(|e| e.to_string())?;
-
     let mut stream = req_proxy
         .receive_signal("Response")
+        .map_err(|e| e.to_string())?;
+
+    let mut opts: HashMap<&str, ZValue<'_>> = HashMap::new();
+    opts.insert("handle_token", ZValue::from(token.as_str()));
+    opts.insert("interactive", ZValue::Bool(false));
+    opts.insert("modal", ZValue::Bool(false));
+
+    let _req_path: OwnedObjectPath = proxy
+        .call("Screenshot", &("", opts))
         .map_err(|e| e.to_string())?;
 
     let msg = stream
@@ -1410,7 +1425,7 @@ fn portal_screenshot(bus: &DbusConnection) -> Result<Vec<u8>, String> {
     }
     let uri = results
         .get("uri")
-        .and_then(|v| v.downcast_ref::<str>().ok())
+        .and_then(|v| v.downcast_ref::<&str>().ok())
         .ok_or_else(|| "Portal screenshot response missing uri".to_string())?;
     let file_path = uri.strip_prefix("file://").unwrap_or(uri);
     let bytes = fs::read(file_path).map_err(|e| e.to_string())?;

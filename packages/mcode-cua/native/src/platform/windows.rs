@@ -1,3 +1,5 @@
+#![allow(non_upper_case_globals)]
+
 use crate::image_util::encode_rgba_screenshot;
 use crate::platform::{find_matching_app, is_interactive_kind, with_preserved_clipboard, NativePlatform};
 use crate::protocol::{
@@ -18,11 +20,15 @@ use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits,
     ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, SRCCOPY,
 };
+use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
 };
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION,
+};
+use windows::Win32::UI::HiDpi::{
+    SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationExpandCollapsePattern,
@@ -47,15 +53,18 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetForegroundWindow, GetSystemMetrics, GetWindowRect, GetWindowTextLengthW,
-    GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, PrintWindow, PW_RENDERFULLCONTENT,
-    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+    GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, SM_CXVIRTUALSCREEN,
+    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
 };
+
+const PW_RENDERFULLCONTENT_FLAG: PRINT_WINDOW_FLAGS = PRINT_WINDOW_FLAGS(0x00000002);
 
 struct FrozenElement {
     handle: IUIAutomationElement,
     meta: AxElement,
 }
 
+#[allow(dead_code)]
 struct FrozenSnapshot {
     session_id: String,
     app: AppInfo,
@@ -72,6 +81,8 @@ pub struct WindowsPlatform {
 
 impl WindowsPlatform {
     pub fn new() -> Self {
+        // 必须在任何窗口坐标/UIA/SendInput 调用前开启每显示器 DPI V2 感知，防止高缩放屏坐标偏移
+        let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         let uia: Option<IUIAutomation> =
             unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok() };
@@ -453,6 +464,7 @@ impl NativePlatform for WindowsPlatform {
     }
 
     fn paste(&mut self, params: PasteParams) -> Result<(), DaemonError> {
+        self.assert_foreground_if_event(ActionStrategy::Event, params.app_ref.as_ref())?;
         with_preserved_clipboard(&params.text, || send_win_key_chord("ctrl+v", 1, None))
     }
 
@@ -805,7 +817,7 @@ fn capture_win_window(
         let old = SelectObject(mem_dc, bmp);
 
         // 优先 PrintWindow(PW_RENDERFULLCONTENT) 后台无遮挡抓帧，失败再 BitBlt
-        let ok_pw = PrintWindow(hwnd, mem_dc, PW_RENDERFULLCONTENT).as_bool();
+        let ok_pw = PrintWindow(hwnd, mem_dc, PW_RENDERFULLCONTENT_FLAG).as_bool();
         if !ok_pw {
             let _ = BitBlt(mem_dc, 0, 0, ww, wh, screen_dc, wx, wy, SRCCOPY);
         }

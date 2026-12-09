@@ -146,18 +146,55 @@ function normalizeStrategy(raw) {
   return "auto";
 }
 
+function lookupStateIdForApp(session, appRef) {
+  if (!appRef) return session.latestStateId;
+  if (typeof appRef.pid === "number") {
+    const widKey = appRef.window_id !== undefined ? `pid:${appRef.pid}:w:${appRef.window_id}` : "";
+    if (widKey && session.latestStateIdByApp.has(widKey)) return session.latestStateIdByApp.get(widKey);
+    const pidKey = `pid:${appRef.pid}`;
+    if (session.latestStateIdByApp.has(pidKey)) return session.latestStateIdByApp.get(pidKey);
+  }
+  if (appRef.bundle_id) {
+    const bKey = `bundle:${appRef.bundle_id.toLowerCase()}`;
+    if (session.latestStateIdByApp.has(bKey)) return session.latestStateIdByApp.get(bKey);
+  }
+  if (appRef.name) {
+    const nKey = `name:${appRef.name.toLowerCase()}`;
+    if (session.latestStateIdByApp.has(nKey)) return session.latestStateIdByApp.get(nKey);
+  }
+  return session.latestStateId;
+}
+
+function recordStateIdForApp(session, app, window, stateId) {
+  session.latestStateId = stateId;
+  if (!app) return;
+  if (typeof app.pid === "number" && app.pid > 0) {
+    session.latestStateIdByApp.set(`pid:${app.pid}`, stateId);
+    if (window?.window_id !== undefined) {
+      session.latestStateIdByApp.set(`pid:${app.pid}:w:${window.window_id}`, stateId);
+    }
+  }
+  if (typeof app.bundle_id === "string" && app.bundle_id.trim()) {
+    session.latestStateIdByApp.set(`bundle:${app.bundle_id.trim().toLowerCase()}`, stateId);
+  }
+  if (typeof app.name === "string" && app.name.trim()) {
+    session.latestStateIdByApp.set(`name:${app.name.trim().toLowerCase()}`, stateId);
+  }
+}
+
 /**
  * 解析 SDK 传入的 target（`{type:"element",index}` 或 `{type:"coordinate",x,y,frame_id?}`，
  * 亦兼容旧版 `coordinate: [x, y]` / `element_index`），并对栅格像素做精确 HiDPI 物理坐标反算。
  */
 function resolveActionTarget(rawTarget, args, session, appRef) {
   const candidate = rawTarget ?? args?.target;
+  const resolvedStateId = lookupStateIdForApp(session, appRef);
 
   if (candidate && typeof candidate === "object" && !Array.isArray(candidate)) {
     if (candidate.type === "element" && Number.isInteger(candidate.index)) {
       return {
         target: { type: "element", index: candidate.index },
-        stateId: session.latestStateId,
+        stateId: resolvedStateId,
       };
     }
     if (
@@ -175,7 +212,7 @@ function resolveActionTarget(rawTarget, args, session, appRef) {
       if (mapped.error) return mapped;
       return {
         target: { type: "coordinate", x: mapped.x, y: mapped.y },
-        stateId: session.latestStateId,
+        stateId: resolvedStateId,
       };
     }
   }
@@ -185,7 +222,7 @@ function resolveActionTarget(rawTarget, args, session, appRef) {
   if (typeof legacyIndex === "number" && Number.isInteger(legacyIndex)) {
     return {
       target: { type: "element", index: legacyIndex },
-      stateId: session.latestStateId,
+      stateId: resolvedStateId,
     };
   }
   const legacyCoord = Array.isArray(candidate) ? candidate : args?.coordinate;
@@ -200,7 +237,7 @@ function resolveActionTarget(rawTarget, args, session, appRef) {
     if (mapped.error) return mapped;
     return {
       target: { type: "coordinate", x: mapped.x, y: mapped.y },
-      stateId: session.latestStateId,
+      stateId: resolvedStateId,
     };
   }
 
@@ -385,6 +422,7 @@ export function createComputerUseRuntime(options = {}) {
         sessionId: id,
         stateSeq: 0,
         latestStateId: undefined,
+        latestStateIdByApp: new Map(),
         latestScopeKey: undefined,
         shownTreeByScope: new Map(),
         latestCaptureByScope: new Map(),
@@ -505,7 +543,7 @@ export function createComputerUseRuntime(options = {}) {
       disableDiffing: disableDiffing || !treeShownToModel,
     });
 
-    session.latestStateId = capture.state_id;
+    recordStateIdForApp(session, capture.app, capture.window, capture.state_id);
     session.latestScopeKey = scopeKey;
     session.latestCaptureByScope.set(scopeKey, {
       stateId: capture.state_id,

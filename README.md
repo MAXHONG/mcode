@@ -56,6 +56,7 @@ v3.15.6 起从官网检查更新。v3.15.2 – v3.15.5 仍读取 GitHub Releases
 
 ## 更新
 
+- 2026-12-09：v4.0.15 — 加固原生 Rust Computer Use 守护进程（`mcode-cua-daemon`）跨平台稳定性与边界安全：① 修复 Linux（`zbus` 运行时特性与 D-Bus 类型）与 Windows（`PrintWindow` 模块导入）跨平台编译并通过三端静态编译检查；② Windows 启用 Per-Monitor DPI V2 感知防止高缩放屏坐标偏移；③ Linux Wayland `xdg-desktop-portal` 改为先订阅 `handle_token` 信号再调用截屏，消除极速响应死锁；④ 多 App 会话按应用隔离 `state_id`、`paste` 增加前台应用守卫防止误粘到用户前台窗口、新增全黑/全透明空白帧快速采样检测与守护进程超时自动重启自愈。
 - 2026-12-09：v4.0.14 — 全面升级原生 Rust 跨平台 Computer Use 引擎（`mcode-cua-daemon`，单二进制仅 ~700KB）：① 常驻 NDJSON 守护进程取代子进程冷启动，macOS 应用枚举 ~4ms、增量 AX 观察 ~5ms；② 全平台四层原生操控（macOS `AXUIElement`+`CGWindowList`+`CGEvent`、Windows COM `IUIAutomation`+`PrintWindow`+`SendInput`、Linux 纯 Rust `zbus` 直连 `AT-SPI2` + `xdg-desktop-portal` Wayland + `x11rb` X11）；③ 100% 对齐 v3 SDK 契约，支持冻结原生句柄后台点击/直写（不抢用户焦点）、语义剪枝与增量树 Diff、精确 HiDPI `frame_id` 坐标映射、`[effect_evidence unchanged]` 变更校验及剪贴板无痕保护还原；④ 接入 6 平台 CI 自动构建随包分发。
 - 2026-12-08：v4.0.13 — ① 修复「模型设置 → 智谱」登录后侧栏同时出现两个同名 `Start Plan` 导致混淆的问题：登录后仅展示当前登录账号对应区域的唯一 Start Plan，并将名称与图标明确区分为 `Z.ai Start Plan`（Z.ai 图标）与 `BigModel Start Plan`（BigModel 图标），同时保留上方 `Z.ai` / `BigModel` 双主入口二选一登录；② 彻底打通 Ubuntu / Linux 桌面版「电脑控制（Computer Use）」全链路：放开设置页、插件页与输入框入口的 Linux 桌面门控，将开源 `@mcode/mcode-cua` 进程内运行时接入桌面 Host 与 `node-repl-host`，并增强 Ubuntu GNOME Wayland 下的 AT-SPI2 窗口枚举与截屏回退。
 - 2026-12-08：v4.0.12 — 优化 Anthropic 协议「发现模型」体验：当 Base URL 带 `/v1` 且 `/v1/models` 返回 404 时自动回退尝试无 `/v1` 的 `/models` 路径；若所有候选地址均返回 404（服务端未开放 `/models` 列表接口），展示清晰指引提示用户通过「添加模型」手动输入模型 ID 并自动套用智能配置。
