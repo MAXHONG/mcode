@@ -2,15 +2,12 @@ import { join } from "node:path";
 import { app } from "electron";
 import { HELPER_APP_NAME } from "@mcode/mcode-cua/broker/helperConstants";
 import {
-  canonicalizeCuaHelperInstallerOptions,
   createCuaHelperInstaller,
   type CuaHelperInstaller,
   type CuaHelperInstallerOptions,
 } from "@mcode/services/node";
 
 type InstallerFactory = (options: CuaHelperInstallerOptions) => CuaHelperInstaller;
-
-export { normalizeCuaHelperArch, normalizeCuaHelperArchs } from "@mcode/services/node";
 
 export interface DesktopCuaHelperInstallerOptions extends Pick<
   CuaHelperInstallerOptions,
@@ -47,11 +44,9 @@ export function createDesktopCuaHelperInstaller(
   if (bundledAppPath) {
     delete env.MCODE_CUA_HELPER_ALLOW_UNSIGNED_LOCAL;
   }
-  return createInstaller(
-    canonicalizeCuaHelperInstallerOptions({
-      env,
-      logger: options.logger,
-      bundledAppPath,
-    }),
-  );
+  return createInstaller({
+    env,
+    logger: options.logger,
+    bundledAppPath,
+  });
 }

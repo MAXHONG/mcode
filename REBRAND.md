@@ -44,6 +44,16 @@ Mcode 基于 [zai-org/ZCode](https://github.com/zai-org/ZCode) v3.15.1（Apache-
 - v3.15.3 起，发布工作流同时构建命令行 / Web 发行包（`mcode-<版本>.tar.gz`、`latest.json`、`install.sh`），`install.sh` 默认从官网 `https://mcode.hjh.im/download/latest/` 下载并校验 SHA-256；无界面 Linux 部署见 `docs/linux-headless-web.md` 与 `deploy/linux/`。
 - 与上游的行为差异（v3.15.3）：已有可用模型（含个人 Provider）时启动不再强制打开登录页；`mcode --web` 默认总是启用访问令牌，Web 服务拒绝跨站 WebSocket 升级。
 
-## 重新执行改名
+## 重新执行改名与同步上游防回归守则
 
 `scripts/rebrand/rebrand-to-mcode.py` 是本次改名使用的脚本（包含完整的保留规则），`scripts/rebrand/rebrand-icons.py` 生成图标与 DMG 背景。合并上游新版本时，可在上游代码上重新执行这两个脚本。
+
+### 同步上游必检项（严防自动更新与重启回归）
+
+历史上同步上游曾覆盖 Mcode 自动更新与重启逻辑，导致用户点击检查更新失败或点击「重启以更新」无响应。每次合并上游后、发布前必须逐项核对并写入 Release 说明：
+
+1. **更新源与强更门控**（`packages/desktop/src/main/autoUpdater.ts`、`manifestUpdateProvider.ts`）：保持指向 `https://mcode.hjh.im/download/latest/`，跳过 z.ai 远端强更门控。
+2. **Windows 原地重启更新**（`packages/desktop/src/main/autoUpdater.ts`）：保持 `shouldVerifyWindowsUpdateSignature()` 门控，未签名社区版默认不因 Authenticode 验签失败阻止 `quitAndInstall()`，同时确保 `UpdateStatusDialogController.tsx` 捕获失败时向用户展示清晰 toast。
+3. **macOS 原地更新**：保持默认开启应用内下载并原地重启（仅 `MCODE_MAC_SIGNED_UPDATES=0` 时回退打开官网）。
+4. **3 分钟更新轮询 & Linux Web 升级**：桌面端 `AUTO_UPDATE_POLL_INTERVAL_MS = 3 * 60 * 1000`、`packages/server/src/http.ts`（`/api/web-update/*`）、`packages/web/src/platform/index.ts` 与 CLI `mcode update` 必须完好并通过测试。
+5. **自动化测试回归**：必须运行 `packages/desktop/test/githubReleasesUpdateProvider.test.ts` 与 `packages/desktop/test/autoUpdaterReadyState.test.ts` 确认全部通过。

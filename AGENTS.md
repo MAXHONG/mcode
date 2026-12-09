@@ -8,6 +8,12 @@
 4. **合并到仓库**：在分支上提交 → 推送 → 创建 PR → 合并到 `main`。不得把未合并的代码作为发布版本。
 5. **发布 Release**：在 `main` 合并后的提交上打 `v<version>` 标签并推送，由 `.github/workflows/release-desktop.yml` 构建全部平台桌面安装包与命令行 / Web 发行包，并发布为最新 GitHub Release。
 6. **核对产物**：确认工作流成功，Release 资产齐全（各平台安装包、`latest*.yml`、`SHA256SUMS.txt`、`mcode-<version>.tar.gz`、`latest.json`、`install.sh`），版本号正确。失败时修复后重新发布，不得留下半成品 Release。个别平台失败（如苹果公证排队超时）时，已成功平台照常发布，Release 说明注明暂缺；随后用 Release Desktop 工作流的 `platforms` 输入补发同一标签，补齐后更新 Release 说明（见 `docs/macos-signing.md`）。
+7. **同步上游防更新回归铁律**：每次合并上游 `zai-org/ZCode` 源码后，发布前必须逐项核查并在 Release 记录中写明：
+   - 桌面自动更新源保持为 `https://mcode.hjh.im/download/latest/`（`GitHubReleasesUpdateProvider`），且始终跳过 z.ai 远端强制升级检查；
+   - Windows 社区未签名构建保留 `shouldVerifyWindowsUpdateSignature()` 门控（仅 `MCODE_WIN_SIGNED_UPDATES=1` 启用数字签名强校验，默认依赖 HTTPS + SHA-512），严禁上游无条件验签阻断用户点击「重启以更新」；
+   - macOS 保留默认应用内原地更新（仅 `MCODE_MAC_SIGNED_UPDATES=0` 回退下载页）；
+   - 桌面端与 Linux Web 端自动更新检测间隔保持 3 分钟；
+   - Linux Web 在线升级 `/api/web-update/*` 与 CLI `mcode update` 完整保留并回归通过。
 
 令牌、密钥只通过环境变量 / 临时文件使用，绝不写入仓库、提交信息、git 配置或日志。
 

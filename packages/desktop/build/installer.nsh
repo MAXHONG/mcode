@@ -80,77 +80,356 @@
   !macro customRemoveFilesDiagnosticsComplete
     !insertmacro McodeReportUninstallerStage "cleanup-completed"
   !macroend
-!endif
 
-!macro customRemoveFiles
-  ; Bugfix：electron-builder 默认在更新时递归删除整个 $INSTDIR，用户放入的无关文件也会被清掉。
-  ; 只按上一版本随包生成的所有权清单删除，清单缺失时迁移旧版本采用 fail-open 保留策略。
-  ${if} ${isUpdated}
-    !ifdef BUILD_UNINSTALLER
-      !insertmacro customRemoveFilesDiagnosticsStart
-    !endif
+  ; $R1 为清单相对路径；$R3 返回 present、missing 或失败原因，$R2 为 Win32 错误码。
+  Function ${MCODE_UNINSTALLER_FUNCTION_PREFIX}McodeCheckOwnedPath
+    StrCpy $R3 "invalid-path"
+    StrCpy $R2 0
+    StrCpy $0 $R1 1
+    StrCmp $0 "" mcodeCheckPathDone
+    StrCmp $0 "\" mcodeCheckPathDone
+    StrCpy $1 0
+    StrCpy $3 ""
+    mcodeCheckPathChar:
+      StrCpy $0 $R1 1 $1
+      StrCmp $0 "" mcodeCheckPathEndComponent
+      StrCmp $0 ":" mcodeCheckPathDone
+      StrCmp $0 "/" mcodeCheckPathDone
+      StrCmp $0 "*" mcodeCheckPathDone
+      StrCmp $0 "?" mcodeCheckPathDone
+      StrCmp $0 '"' mcodeCheckPathDone
+      StrCmp $0 "<" mcodeCheckPathDone
+      StrCmp $0 ">" mcodeCheckPathDone
+      StrCmp $0 "|" mcodeCheckPathDone
+      StrCmp $0 "$\r" mcodeCheckPathDone
+      StrCmp $0 "$\n" mcodeCheckPathDone
+      StrCmp $0 "$\t" mcodeCheckPathDone
+      StrCmp $0 "\" 0 mcodeCheckPathAdvance
+    mcodeCheckPathEndComponent:
+      StrCmp $3 "." mcodeCheckPathDone
+      StrCmp $3 " " mcodeCheckPathDone
+      StrCmp $3 "\" mcodeCheckPathDone
+      StrCmp $0 "" mcodeCheckPathAbsolute
+    mcodeCheckPathAdvance:
+      StrCpy $3 $0
+      IntOp $1 $1 + 1
+      Goto mcodeCheckPathChar
+    mcodeCheckPathAbsolute:
+      StrCpy $0 "$INSTDIR\$R1"
+      StrLen $1 $INSTDIR
+      StrLen $3 $R1
+      IntOp $1 $1 + $3
+      IntOp $1 $1 + 1
+      StrLen $3 $0
+      StrCmp $1 $3 0 mcodeCheckPathDone
+      ; GetFullPathName 会因已被删除的条目失败；用字面组件约束路径，再检查实际属性。
+      ; 逐级检查实际属性，防止词法上在树内、实际却经过 junction 的路径被清理。
+      ${GetRoot} $0 $2
+      StrCmp $2 "" mcodeCheckPathDone
+      StrCpy $R3 "present"
+      StrCpy $4 "file"
+    mcodeCheckPathAttributes:
+      System::Call 'kernel32::GetFileAttributesW(w r0) i.r1 ?e'
+      Pop $R2
+      ${If} $1 == -1
+        ${If} $R2 != 2
+        ${AndIf} $R2 != 3
+          StrCpy $R3 "unsafe-path"
+          Goto mcodeCheckPathDone
+        ${EndIf}
+        ${If} $4 == "file"
+          StrCpy $R3 "missing"
+        ${EndIf}
+      ${Else}
+        IntOp $3 $1 & 0x400
+        ${If} $3 != 0
+          StrCpy $R3 "reparse-point"
+          Goto mcodeCheckPathDone
+        ${EndIf}
+        IntOp $3 $1 & 0x10
+        ${If} $4 == "file"
+        ${AndIf} $3 != 0
+          StrCpy $R3 "unsafe-path"
+          Goto mcodeCheckPathDone
+        ${EndIf}
+      ${EndIf}
+      ${GetParent} $0 $1
+      StrCmp $1 "" mcodeCheckPathDone
+      StrCmp $1 $0 mcodeCheckPathDone
+      ; 路径根以上没有安装目录；不能把裸盘符当成当前驱动器目录读取。
+      StrCmp $1 $2 mcodeCheckPathDone
+      StrCmp $1 "$2\" mcodeCheckPathDone
+      StrCpy $0 $1
+      StrCpy $4 "directory"
+      Goto mcodeCheckPathAttributes
+    mcodeCheckPathDone:
+  FunctionEnd
+
+  Var McodeOwnedCleanupIsUpdate
+
+  !macro customRemoveFiles
+    ; 修复：electron-builder 的 isUpdated 会覆盖 $R9；先保存模式，随后 $R9 专用于清单解码缓冲区。
+    StrCpy $McodeOwnedCleanupIsUpdate "0"
+    ${if} ${isUpdated}
+      StrCpy $McodeOwnedCleanupIsUpdate "1"
+    ${endIf}
+    ${if} $McodeOwnedCleanupIsUpdate == "0"
+      SetOutPath $TEMP
+    ${endIf}
+    !insertmacro customRemoveFilesDiagnosticsStart
+    StrCpy $R0 ""
+    StrCpy $R4 "validate"
+    StrCpy $R8 0
+    StrCpy $R9 0
+    StrCpy $R1 "${MCODE_INSTALL_MANIFEST_NAME}"
+    StrCpy $R5 0
     ClearErrors
-    FileOpen $R0 "$INSTDIR\${MCODE_INSTALL_MANIFEST_NAME}" r
-    IfErrors mcodeManifestMissing
-
-    mcodeManifestRead:
-      ClearErrors
-      FileRead $R0 $R1
-      IfErrors mcodeManifestClose
-      ; NSIS FileRead 保留行尾 CRLF；打包清单统一使用换行结尾，先去掉两个行尾字符。
-      StrCpy $R1 $R1 -2
-      StrCmp $R1 "" mcodeManifestRead
-
-      ; 拒绝绝对路径和 .. 前缀，避免损坏或篡改清单越界删除。
-      StrCpy $R2 $R1 1
-      StrCmp $R2 "\\" mcodeManifestRead
-      StrCmp $R2 "/" mcodeManifestRead
-      StrCpy $R2 $R1 2
-      StrCmp $R2 ".." mcodeManifestRead
-      StrCmp $R1 "${UNINSTALL_FILENAME}" mcodeManifestRead
-      ; 清单是当前打开的元数据，自引用条目不能当作普通载荷删除。
-      StrCmp $R1 "${MCODE_INSTALL_MANIFEST_NAME}" mcodeManifestRead
-      GetFullPathName $R2 "$INSTDIR\$R1"
-      StrCmp $R2 "$INSTDIR\$R1" 0 mcodeManifestRead
-
-      ; 当前版本卸载器与外层安装器是两个进程；逐项记录到卸载器日志，便于核对真正尝试删除的文件。
-      !ifdef BUILD_UNINSTALLER
-        !insertmacro McodeReportUninstallerStage "cleanup-file path=$R1"
-      !endif
-      ClearErrors
-      Delete "$INSTDIR\$R1"
-      IfErrors mcodeManifestDeleteFailed
-      Goto mcodeManifestRead
-
-    mcodeManifestDeleteFailed:
-      System::Call 'kernel32::GetLastError() i.R2'
-      FileClose $R0
-      !ifdef BUILD_UNINSTALLER
-        !insertmacro McodeReportUninstallerStage "cleanup-failed reason=delete-failed path=$R1 win32-error=$R2"
-      !endif
-      Abort "无法删除旧版本文件：$INSTDIR\$R1（Win32 错误 $R2）"
-
-    mcodeManifestClose:
-      FileClose $R0
-      Goto mcodeManifestDone
-
-    mcodeManifestMissing:
-      ; 首次从旧版本升级时没有清单，不能猜测所有权并删除用户文件。
-      !ifdef BUILD_UNINSTALLER
+    GetFullPathName $0 "$INSTDIR"
+    IfErrors mcodeOwnedBadManifest
+    StrCmp $0 "$INSTDIR" 0 mcodeOwnedBadManifest
+    ${GetRoot} "$INSTDIR" $0
+    StrCmp $0 "" mcodeOwnedBadManifest
+    StrCmp $0 "$INSTDIR" mcodeOwnedBadManifest
+    StrCmp "$0\" "$INSTDIR" mcodeOwnedBadManifest
+    StrCpy $0 $INSTDIR 1 -1
+    StrCmp $0 "\" mcodeOwnedBadManifest
+    Call ${MCODE_UNINSTALLER_FUNCTION_PREFIX}McodeCheckOwnedPath
+    ${If} $R3 == "missing"
+      ${if} $McodeOwnedCleanupIsUpdate == "1"
+        ; 仅确实缺少清单时保留历史安装的兼容行为。
         !insertmacro McodeReportUninstallerStage "cleanup-skipped reason=manifest-missing action=preserve"
-      !endif
-      ClearErrors
+        Goto mcodeOwnedCleanupComplete
+      ${endIf}
+      StrCpy $R3 "manifest-missing"
+    ${EndIf}
+    StrCmp $R3 "present" 0 mcodeOwnedCleanupFailed
+    ; 两遍共用同一个只读句柄；只共享读访问，防止验证后清单被修改或替换。
+    System::Call 'kernel32::CreateFileW(w "$INSTDIR\$R1", i 0x80000000, i 1, p 0, i 3, i 0, p 0) p.r0 ?e'
+    Pop $R2
+    ${If} $0 == -1
+      Goto mcodeOwnedBadManifestWithError
+    ${EndIf}
+    StrCpy $R0 $0
+    ClearErrors
+    FileSeek $R0 0 END $R6
+    IfErrors mcodeOwnedBadManifest
+    IntOp $0 ${NSIS_MAX_STRLEN} * 4
+    System::Alloc $0
+    Pop $R8
+    IntOp $0 ${NSIS_MAX_STRLEN} * 2
+    System::Alloc $0
+    Pop $R9
+    ${If} $R8 == 0
+    ${OrIf} $R9 == 0
+      Goto mcodeOwnedBadManifest
+    ${EndIf}
+    StrCpy $R5 ""
+    StrCpy $R7 0
 
-    mcodeManifestDone:
-      !ifdef BUILD_UNINSTALLER
-        !insertmacro customRemoveFilesDiagnosticsComplete
-      !endif
-  ${else}
-    ; 普通卸载仍保持 electron-builder 的全量删除语义；ownership 清单只约束覆盖更新。
-    SetOutPath $TEMP
-    RMDir /r $INSTDIR
-  ${endIf}
-!macroend
+    ; 修复：旧更新边读边删并跳过坏条目，可能带着部分清理的旧版本继续安装。
+    ; 两种模式都完整校验后才删除；只有普通卸载会再移除空目录和卸载元数据。
+    mcodeOwnedPass:
+      ClearErrors
+      FileSeek $R0 0 SET
+      IfErrors mcodeOwnedBadManifest
+    mcodeOwnedRead:
+      ClearErrors
+      FileSeek $R0 0 CUR $5
+      IfErrors mcodeOwnedBadManifest
+      FileRead $R0 $R1
+      IfErrors mcodeOwnedEndPass
+      FileSeek $R0 0 CUR $6
+      IfErrors mcodeOwnedBadManifest
+      ; FileRead 按系统代码页解码，只用它定位行尾，再按打包约定解码原始 UTF-8 字节。
+      IntOp $6 $6 - $5
+      IntOp $0 ${NSIS_MAX_STRLEN} * 4
+      ${If} $6 < 3
+      ${OrIf} $6 > $0
+        Goto mcodeOwnedBadManifest
+      ${EndIf}
+      FileSeek $R0 $5 SET
+      IfErrors mcodeOwnedBadManifest
+      System::Call 'kernel32::ReadFile(p R0, p R8, i r6, *i .r5, p 0) i.r0'
+      StrCmp $0 0 mcodeOwnedBadManifest
+      StrCmp $5 $6 0 mcodeOwnedBadManifest
+      IntOp $0 ${NSIS_MAX_STRLEN} - 1
+      System::Call 'kernel32::MultiByteToWideChar(i 65001, i 8, p R8, i r6, p R9, i r0) i.r5'
+      StrCmp $5 0 mcodeOwnedBadManifest
+      IntOp $6 $5 * 2
+      IntOp $6 $R9 + $6
+      System::Call '*$6(&i2 0)'
+      System::Call '*$R9(&w${NSIS_MAX_STRLEN} .R1)'
+      StrLen $0 $R1
+      StrCmp $0 $5 0 mcodeOwnedBadManifest
+      StrCpy $0 $R1 2 -2
+      StrCmp $0 "$\r$\n" 0 mcodeOwnedBadManifest
+      StrCpy $R1 $R1 -2
+      Call ${MCODE_UNINSTALLER_FUNCTION_PREFIX}McodeCheckOwnedPath
+      StrCmp $R3 "present" mcodeOwnedChecked
+      StrCmp $R3 "missing" 0 mcodeOwnedCleanupFailed
+    mcodeOwnedChecked:
+      StrCmp $R1 "${APP_EXECUTABLE_FILENAME}" 0 +2
+      StrCpy $R5 "1"
+      ; 卸载入口和清单留到最后；受管文件失败时用户可以重试。
+      StrCmp $R1 "${UNINSTALL_FILENAME}" mcodeOwnedRead
+      StrCmp $R1 "${MCODE_INSTALL_MANIFEST_NAME}" mcodeOwnedRead
+      StrCmp $R4 "validate" mcodeOwnedRead
+      StrCmp $R4 "prune" mcodeOwnedPrune
+      StrCmp $R3 "missing" mcodeOwnedRead
+      !insertmacro McodeReportUninstallerStage "cleanup-file path=$R1"
+      ${if} $McodeOwnedCleanupIsUpdate == "1"
+        ; 条目已拒绝通配符；保留更新时 NSIS 对只读受管文件的删除行为。
+        ClearErrors
+        Delete "$INSTDIR\$R1"
+        IfErrors 0 mcodeOwnedRead
+        System::Call 'kernel32::GetLastError() i.R2'
+        Goto mcodeOwnedDeleteFailed
+      ${endIf}
+      System::Call 'kernel32::DeleteFileW(w "$INSTDIR\$R1") i.r0 ?e'
+      Pop $R2
+      StrCmp $0 0 mcodeOwnedDeleteFailed
+      Goto mcodeOwnedRead
+    mcodeOwnedPrune:
+      StrCpy $0 "$INSTDIR\$R1"
+    mcodeOwnedPruneParent:
+      ${GetParent} $0 $1
+      StrCmp $1 "" mcodeOwnedRead
+      StrCmp $1 "$INSTDIR" mcodeOwnedRead
+      RMDir "$1"
+      StrCpy $0 $1
+      Goto mcodeOwnedPruneParent
+    mcodeOwnedEndPass:
+      ClearErrors
+      FileSeek $R0 0 CUR $0
+      IfErrors mcodeOwnedBadManifest
+      StrCmp $0 $R6 0 mcodeOwnedBadManifest
+      ${If} $R4 == "validate"
+        StrCmp $R5 "1" 0 mcodeOwnedBadManifest
+        ${if} $McodeOwnedCleanupIsUpdate == "1"
+          StrCpy $R4 "delete"
+          Goto mcodeOwnedPass
+        ${endIf}
+        Goto mcodeOwnedArtifact
+      ${ElseIf} $R4 == "delete"
+        ${if} $McodeOwnedCleanupIsUpdate == "0"
+          StrCpy $R4 "prune"
+          Goto mcodeOwnedPass
+        ${endIf}
+      ${EndIf}
+      FileClose $R0
+      StrCpy $R0 ""
+      System::Free $R8
+      System::Free $R9
+      StrCpy $R8 0
+      StrCpy $R9 0
+      StrCpy $R5 0
+      ${if} $McodeOwnedCleanupIsUpdate == "1"
+        Goto mcodeOwnedCleanupComplete
+      ${endIf}
+
+      ; 这些名称由 NSIS 在打包清单生成后写入安装树，不扫描其余内容。
+    mcodeOwnedArtifact:
+      ${Select} $R7
+        ${Case} 0
+          StrCpy $R1 "uninstallerIcon.ico"
+        ${Case} 1
+          StrCpy $R1 "resources\elevate.exe"
+        ${Case} 2
+          StrCpy $R1 "${MCODE_INSTALL_MANIFEST_NAME}"
+        ${Case} 3
+          StrCpy $R1 "${UNINSTALL_FILENAME}"
+        ${Default}
+          ${If} $R4 == "validate"
+            StrCpy $R7 0
+            StrCpy $R4 "delete"
+            Goto mcodeOwnedPass
+          ${EndIf}
+          Goto mcodeOwnedCleanupDone
+      ${EndSelect}
+      Call ${MCODE_UNINSTALLER_FUNCTION_PREFIX}McodeCheckOwnedPath
+      StrCmp $R3 "missing" mcodeOwnedNextArtifact
+      StrCmp $R3 "present" 0 mcodeOwnedCleanupFailed
+      StrCmp $R4 "validate" mcodeOwnedNextArtifact
+      ${If} $R7 == 2
+        ; 卸载器自身可能仍被占用；先备份小型清单，失败时保留原卸载入口可重试。
+        InitPluginsDir
+        System::Call 'kernel32::CopyFileW(w "$INSTDIR\$R1", w "$PLUGINSDIR\$R1", i 1) i.r0 ?e'
+        Pop $R2
+        ${If} $0 == 0
+          StrCpy $R3 "manifest-copy-failed"
+          Goto mcodeOwnedCleanupFailed
+        ${EndIf}
+      ${EndIf}
+      System::Call 'kernel32::DeleteFileW(w "$INSTDIR\$R1") i.r0 ?e'
+      Pop $R2
+      StrCmp $0 0 mcodeOwnedDeleteFailed
+      ${If} $R7 == 2
+        StrCpy $R5 1
+      ${EndIf}
+    mcodeOwnedNextArtifact:
+      ${If} $R4 != "validate"
+      ${AndIf} $R7 == 1
+        ; 只有已通过文件/父路径检查才尝试移除该目录；非空属于正常情况。
+        RMDir "$INSTDIR\resources"
+      ${EndIf}
+      IntOp $R7 $R7 + 1
+      Goto mcodeOwnedArtifact
+    mcodeOwnedDeleteFailed:
+      StrCpy $R3 "delete-failed"
+      Goto mcodeOwnedCleanupFailed
+    mcodeOwnedBadManifest:
+      StrCpy $R2 0
+    mcodeOwnedBadManifestWithError:
+      StrCpy $R3 "invalid-manifest"
+    mcodeOwnedCleanupFailed:
+      ${if} $McodeOwnedCleanupIsUpdate == "1"
+      ${andIf} $R4 == "validate"
+        StrCpy $R3 "invalid-manifest"
+      ${endIf}
+      ${If} $R0 != ""
+        FileClose $R0
+      ${EndIf}
+      ${If} $R8 != 0
+        System::Free $R8
+      ${EndIf}
+      ${If} $R9 != 0
+        System::Free $R9
+      ${EndIf}
+      !insertmacro McodeReportUninstallerStage "cleanup-failed reason=$R3 path=$R1 win32-error=$R2"
+      ${If} $R4 == "prune"
+      ${AndIf} $R5 == 1
+        ; 保留失败路径的诊断；仅在原路径仍安全且缺失时恢复清单。
+        Push $R1
+        Push $R2
+        Push $R3
+        StrCpy $R1 "${MCODE_INSTALL_MANIFEST_NAME}"
+        Call ${MCODE_UNINSTALLER_FUNCTION_PREFIX}McodeCheckOwnedPath
+        ${If} $R3 == "missing"
+          System::Call 'kernel32::CopyFileW(w "$PLUGINSDIR\$R1", w "$INSTDIR\$R1", i 1) i.r0 ?e'
+          Pop $R2
+          ${If} $0 == 0
+            !insertmacro McodeReportUninstallerStage "cleanup-manifest-restore-failed win32-error=$R2"
+          ${EndIf}
+        ${ElseIf} $R3 != "present"
+          !insertmacro McodeReportUninstallerStage "cleanup-manifest-restore-failed reason=$R3"
+        ${EndIf}
+        Pop $R3
+        Pop $R2
+        Pop $R1
+      ${EndIf}
+      SetErrorLevel 2
+      ${If} $LANGUAGE == 2052
+        Abort "无法安全卸载 Mcode：$R1（$R3，Win32 错误 $R2）"
+      ${Else}
+        Abort "Mcode could not uninstall safely: $R1 ($R3, Win32 error $R2)"
+      ${EndIf}
+    mcodeOwnedCleanupDone:
+      RMDir "$INSTDIR"
+    mcodeOwnedCleanupComplete:
+      ClearErrors
+      !insertmacro customRemoveFilesDiagnosticsComplete
+  !macroend
+!endif
 
 !ifndef BUILD_UNINSTALLER
   Var McodeInstallerLogPath
@@ -351,6 +630,12 @@
     Push $R3
     Push $R4
     Push $R5
+    Push $0
+    Push $1
+    Push $2
+    Push $3
+    Push $4
+    StrCpy $4 0
     StrCpy $R5 ""
     StrCpy $McodeCleanupFailed "0"
     StrCmp $McodeCleanupMode "restore" mcodeSnapshotRead
@@ -371,23 +656,55 @@
     IfErrors mcodeSnapshotFailed
     FileOpen $R5 "$McodeCleanupManifest" w
     IfErrors mcodeSnapshotFailed
+    IntOp $0 ${NSIS_MAX_STRLEN} * 4
+    System::Alloc $0
+    Pop $4
+    StrCmp $4 0 mcodeSnapshotFailed
 
     mcodeSnapshotRead:
       StrCmp $McodeCleanupBackup "" mcodeSnapshotDone
       ClearErrors
       FileOpen $R0 "$McodeCleanupBackup\${MCODE_INSTALL_MANIFEST_NAME}" r
       IfErrors mcodeSnapshotFailed
+      FileSeek $R0 0 END $3
+      IfErrors mcodeSnapshotFailedClose
+      FileSeek $R0 0 SET
+      IfErrors mcodeSnapshotFailedClose
     mcodeSnapshotNext:
       ClearErrors
+      FileSeek $R0 0 CUR $1
+      IfErrors mcodeSnapshotFailedClose
       FileRead $R0 $R1
-      IfErrors mcodeSnapshotClose
+      IfErrors mcodeSnapshotEof
+      ; 兼容旧清单时只移除自引用，不能补齐坏行或按系统代码页改写 UTF-8 文件名。
+      StrCpy $R2 $R1 2 -2
+      StrCmp $R2 "$\r$\n" 0 mcodeSnapshotFailedClose
       StrCpy $R1 $R1 -2
-      StrCmp $R1 "" mcodeSnapshotNext
+      StrCmp $R1 "" mcodeSnapshotFailedClose
       StrCmp $McodeCleanupMode "restore" mcodeSnapshotValidateEntry
       StrCmp $R1 "${MCODE_INSTALL_MANIFEST_NAME}" mcodeSnapshotSelfEntry
-      FileWrite $R5 "$R1$\r$\n"
+      FileSeek $R0 0 CUR $2
       IfErrors mcodeSnapshotFailedClose
+      IntOp $2 $2 - $1
+      IntOp $0 ${NSIS_MAX_STRLEN} * 4
+      ${If} $2 < 3
+      ${OrIf} $2 > $0
+        Goto mcodeSnapshotFailedClose
+      ${EndIf}
+      FileSeek $R0 $1 SET
+      IfErrors mcodeSnapshotFailedClose
+      System::Call 'kernel32::ReadFile(p R0, p r4, i r2, *i .r1, p 0) i.r0'
+      StrCmp $0 0 mcodeSnapshotFailedClose
+      StrCmp $1 $2 0 mcodeSnapshotFailedClose
+      System::Call 'kernel32::WriteFile(p R5, p r4, i r2, *i .r1, p 0) i.r0'
+      StrCmp $0 0 mcodeSnapshotFailedClose
+      StrCmp $1 $2 0 mcodeSnapshotFailedClose
       Goto mcodeSnapshotValidateEntry
+    mcodeSnapshotEof:
+      ClearErrors
+      FileSeek $R0 0 CUR $0
+      IfErrors mcodeSnapshotFailedClose
+      StrCmp $0 $3 mcodeSnapshotClose mcodeSnapshotFailedClose
     mcodeSnapshotSelfEntry:
       StrCpy $McodeCleanupManifestHasSelf "1"
       Goto mcodeSnapshotNext
@@ -471,7 +788,14 @@
     mcodeSnapshotDone:
       StrCmp $R5 "" +2
         FileClose $R5
+      StrCmp $4 0 +2
+        System::Free $4
       !insertmacro McodeReportInstallerStage "cleanup-$McodeCleanupMode-completed failed=$McodeCleanupFailed backup=$McodeCleanupBackup"
+      Pop $4
+      Pop $3
+      Pop $2
+      Pop $1
+      Pop $0
       Pop $R5
       Pop $R4
       Pop $R3

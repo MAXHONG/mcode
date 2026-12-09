@@ -112,7 +112,7 @@ import type {
   McodeToolExecResource,
 } from "@mcode/shared";
 import type { McpAppsToolVisibility } from "@mcode/shared/mcp-apps";
-import type { EffectiveModelSelectionResult } from "@mcode/shared/model-selection";
+import type { EffectiveModelSelectionResolver } from "@mcode/shared/model-selection";
 import type {
   WorkspaceHookReviewDecision,
   WorkspaceHookTrustRevokeTarget,
@@ -183,7 +183,7 @@ export interface McodeAppOptions {
   modelAdapter?: AiSdkModelAdapter;
   /** Worker 进程拥有的 Registry；App 只借用，不负责释放。 */
   providerRegistry: ProviderRegistryModelSource;
-  resolveEffectiveModelSelection?: (selection: ModelSelection) => EffectiveModelSelectionResult;
+  resolveEffectiveModelSelection?: EffectiveModelSelectionResolver;
   /** 新 Session 使用的 Environment 默认选择；仅在没有显式 runtime modelSelection 时参与初始化。 */
   configuredDefaultModelSelection?: ModelSelection;
   modelIoFullRetentionEnabled?: boolean;

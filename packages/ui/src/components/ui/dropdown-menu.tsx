@@ -4,6 +4,7 @@ import { CheckIcon, ChevronRightIcon } from "lucide-react";
 
 import { cn } from "../lib/utils.js";
 import { guardClosingMenuPointer } from "./menu-closing-focus-guard.js";
+import { useMenuLayoutShiftGuard } from "./menuLayoutShiftGuard.js";
 
 function DropdownMenu({ ...props }: React.ComponentProps<typeof DropdownMenuPrimitive.Root>) {
   return <DropdownMenuPrimitive.Root data-slot="dropdown-menu" {...props} />;
@@ -26,12 +27,25 @@ function DropdownMenuContent({
   className,
   align = "start",
   sideOffset = 2,
+  ref,
+  onPointerUpCapture,
+  onClickCapture,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
+  const guard = useMenuLayoutShiftGuard(ref);
   return (
     <DropdownMenuPrimitive.Portal>
       <DropdownMenuPrimitive.Content
         data-slot="dropdown-menu-content"
+        ref={guard.ref}
+        onPointerUpCapture={(event) => {
+          guard.onPointerUpCapture();
+          onPointerUpCapture?.(event);
+        }}
+        onClickCapture={(event) => {
+          guard.onClickCapture(event);
+          if (!event.isPropagationStopped()) onClickCapture?.(event);
+        }}
         sideOffset={sideOffset}
         align={align}
         className={cn(

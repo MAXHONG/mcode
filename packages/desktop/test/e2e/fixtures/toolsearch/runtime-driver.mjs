@@ -27,7 +27,7 @@ const app = await createMcodeApp({
     toolAllowlist: [
       "Read",
       "ToolSearch",
-      "TaskOutput",
+      "TaskStop",
       "TodoRead",
       "DeferredToolCall",
       ...(options.recording ? [recordingTool] : []),
