@@ -2061,6 +2061,50 @@ modules:
     layers:
       adapters: .
     owner: cua
+  # favorites-shared：由 architecture:adopt 登记
+  - id: favorites-shared
+    roots:
+      - packages/shared/src/favorites
+    managed: true
+    requires: []
+    publicEntrypoints:
+      - packages/shared/src/favorites/index.ts
+      - packages/shared/src/favorites/contract.ts
+    layers:
+      contract: .
+    owner: favorites
+  # favorites-service：由 architecture:adopt 登记
+  - id: favorites-service
+    roots:
+      - packages/services/src/favorites
+    managed: true
+    requires:
+      - favorites-shared
+      - services
+      - shared
+    publicEntrypoints:
+      - packages/services/src/favorites/index.ts
+      - packages/services/src/favorites/contract.ts
+    layers:
+      adapters: .
+    owner: favorites
+  # favorites-ui：由 architecture:adopt 登记
+  - id: favorites-ui
+    roots:
+      - packages/ui/src/favorites
+    managed: true
+    requires:
+      - favorites-shared
+      - favorites-service
+      - services
+      - shared
+      - ui
+    publicEntrypoints:
+      - packages/ui/src/favorites/index.ts
+      - packages/ui/src/favorites/contract.ts
+    layers:
+      adapters: .
+    owner: favorites
 
 global:
   # 临时时间戳（2026-09-10）：unmanaged-new-file 只约束此日期之后首次入库的文件。

@@ -1600,6 +1600,7 @@ function ConversationTurnGroupImpl({
                 compactForRemoteControl={context.compactForRemoteControl}
                 feedback={readAssistantFeedback(latestAssistantTextRow)}
                 sessionId={context.sessionId}
+                workspacePath={context.workspacePath}
                 onFork={canForkLatestAssistant ? onFork : undefined}
                 onRetry={canRetryLatestAssistant ? onRetry : undefined}
                 onFeedbackChange={onFeedbackChange}
