@@ -172,6 +172,15 @@ export class NativeCuaDaemonClient {
       const timer = setTimeout(() => {
         this.#pending.delete(id);
         signal?.removeEventListener("abort", onAbort);
+        // 单次系统调用卡死超时时主动重置子进程，防止后续串行队列连环阻塞
+        if (this.#child === child && !child.killed) {
+          this.#child = null;
+          try {
+            child.kill();
+          } catch {
+            // ignore
+          }
+        }
         rejectPromise(
           new NativeDaemonError(
             "timeout",

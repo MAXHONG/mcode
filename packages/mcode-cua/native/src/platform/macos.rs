@@ -634,6 +634,7 @@ impl NativePlatform for MacOsPlatform {
     }
 
     fn paste(&mut self, params: PasteParams) -> Result<(), DaemonError> {
+        self.assert_foreground_if_event(ActionStrategy::Event, params.app_ref.as_ref())?;
         with_preserved_clipboard(&params.text, || post_key_chord("cmd+v", 1, None))
     }
 

@@ -30,6 +30,14 @@ pub fn encode_rgba_screenshot(
         DaemonError::new("internal", "RGBA buffer length did not match dimensions")
     })?;
 
+    // 轻量 8x8 网格采样检测全透明或全黑未渲染帧，避免把隐藏窗口空白图误交模型
+    if is_blank_rgba(&img) {
+        return Err(DaemonError::new(
+            "element_unavailable",
+            "screenshot_blank: target window surface was completely transparent or black",
+        ));
+    }
+
     let longest = pixel_width.max(pixel_height);
     let final_img = if max_edge > 0 && longest > max_edge {
         let ratio = max_edge as f64 / longest as f64;
@@ -95,6 +103,34 @@ pub fn encode_png_bytes(
     )
 }
 
+fn is_blank_rgba(img: &RgbaImage) -> bool {
+    let (w, h) = img.dimensions();
+    if w == 0 || h == 0 {
+        return true;
+    }
+    let cols = 8u32.min(w);
+    let rows = 8u32.min(h);
+    let mut all_transparent = true;
+    let mut all_black = true;
+    for ry in 0..rows {
+        let y = (ry * h) / rows;
+        for rx in 0..cols {
+            let x = (rx * w) / cols;
+            let p = img.get_pixel(x, y).0;
+            if p[3] > 0 {
+                all_transparent = false;
+            }
+            if p[0] > 0 || p[1] > 0 || p[2] > 0 {
+                all_black = false;
+            }
+            if !all_transparent && !all_black {
+                return false;
+            }
+        }
+    }
+    all_transparent || all_black
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -110,5 +146,17 @@ mod tests {
         assert!((payload.scale_x - 1.0).abs() < 1e-6);
         assert!((payload.scale_y - 1.0).abs() < 1e-6);
         assert!(!payload.png_base64.is_empty());
+    }
+
+    #[test]
+    fn rejects_blank_black_or_transparent_frames() {
+        let black = vec![0u8; 64 * 64 * 4];
+        assert!(encode_rgba_screenshot(black, 64, 64, 0.0, 0.0, 64.0, 64.0, 1000).is_err());
+
+        let mut opaque_black = vec![0u8; 64 * 64 * 4];
+        for px in opaque_black.chunks_exact_mut(4) {
+            px[3] = 255;
+        }
+        assert!(encode_rgba_screenshot(opaque_black, 64, 64, 0.0, 0.0, 64.0, 64.0, 1000).is_err());
     }
 }
