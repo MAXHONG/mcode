@@ -127,6 +127,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Setup Rust toolchain (mcode-cua-daemon)
+        uses: dtolnay/rust-toolchain@stable
+
       # deb/rpm/pacman 由 fpm 生成，需要 rpmbuild 与 bsdtar。
       - name: Install Linux packaging tools
         if: matrix.os == 'linux'
@@ -135,7 +138,15 @@ jobs:
           sudo apt-get install -y --no-install-recommends rpm libarchive-tools xz-utils
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        shell: bash
+        run: |
+          set -uo pipefail
+          for attempt in 1 2 3; do
+            pnpm install --frozen-lockfile && exit 0
+            [ "$attempt" = 3 ] && exit 1
+            echo "::warning::pnpm install 第 $attempt 次失败（可能遇到临时解压竞态），10 秒后重试"
+            sleep 10
+          done
 
       # 与 pnpm bootstrap 相同的顺序：先准备桌面本地运行资源，再构建各 workspace 包
       - name: Prepare desktop runtime assets
@@ -143,6 +154,13 @@ jobs:
 
       - name: Build workspace packages
         run: pnpm run build:bootstrap
+
+      # 编译当前平台架构的原生 Rust Computer Use 守护进程（mcode-cua-daemon），供桌面包打入 resources/cua-daemon/。
+      - name: Build native Computer Use daemon
+        env:
+          MCODE_TARGET_OS: ${{ matrix.os }}
+          MCODE_TARGET_ARCH: ${{ matrix.arch }}
+        run: node packages/mcode-cua/scripts/build-native-daemon.mjs --os "${{ matrix.os }}" --arch "${{ matrix.arch }}"
 
       # macOS 正式签名 + 公证（需要仓库 Secrets，见 docs/macos-signing.md）：
       #   MAC_CERT_P12_BASE64 / MAC_CERT_PASSWORD：Developer ID Application 证书（含私钥）

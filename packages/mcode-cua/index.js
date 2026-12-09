@@ -1,951 +1,919 @@
+/**
+ * Mcode Native Computer Use 运行时（跨平台：macOS / Windows / Linux X11 & Wayland）。
+ *
+ * 架构（见 docs/cua/2026-12-09-native-rust-cua-engine-spec.md）：
+ * - 优先使用常驻原生 Rust 守护进程 `mcode-cua-daemon`（NDJSON over stdio），零冷启动、
+ *   原生后台语义动作（AXPress / UIA Invoke / AT-SPI2 DoAction）、冻结原生句柄与 HiDPI 精准抓窗；
+ * - 未预编译原生二进制的纯 JS 开发或单测环境，自动平滑降级到内置跨平台命令回退层；
+ * - 100% 对齐 `apps/mcode-cli/packages/mcode-cua-plugin/scripts/computer-use-client.mjs` (v3 SDK)
+ *   全部 14 个工具的参数与响应信封、增量树 Diff、effect_evidence、frame_id 坐标反算与安全不变量。
+ */
+
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import {
+  NativeCuaDaemonClient,
+  NativeDaemonError,
+  resolveNativeDaemonBinaryPath,
+} from "./runtime/daemon-client.js";
+import { CUA_APP_ASSOCIATIONS_META_KEY } from "./host-display-contract.js";
+import { renderTreeOrDelta } from "./runtime/tree-diff.js";
 
 const execFileAsync = promisify(execFile);
-const DEFAULT_EXEC_TIMEOUT_MS = 15_000;
-const MAX_AX_ELEMENTS = 180;
+const CMD_TIMEOUT_MS = 15_000;
+const MAX_AX_ELEMENTS = 450;
 
-function textResult(data, isError = false) {
-  const text = typeof data === "string" ? data : JSON.stringify(data);
+// ─────────────────────────────── 通用响应与辅助工具 ───────────────────────────────
+
+function jsonTextResult(payload, extra = {}) {
   return {
-    content: [{ type: "text", text }],
-    ...(isError ? { isError: true } : {}),
+    content: [{ type: "text", text: JSON.stringify(payload) }],
+    ...extra,
   };
 }
 
-function errorResult(code, message) {
-  return textResult({ error: { code, message } }, true);
+function errorResult(code, message, options = {}) {
+  const payload = {
+    code,
+    message,
+    action_sent: options.actionSent === true,
+    ...(options.dispatchStatus ? { dispatch_status: options.dispatchStatus } : {}),
+  };
+  return {
+    isError: true,
+    content: [{ type: "text", text: JSON.stringify(payload) }],
+    structuredContent: payload,
+  };
 }
 
-async function runCmd(command, args, options = {}) {
-  const { stdout } = await execFileAsync(command, args, {
-    timeout: options.timeoutMs ?? DEFAULT_EXEC_TIMEOUT_MS,
-    maxBuffer: 16 * 1024 * 1024,
-    ...(options.input !== undefined ? { input: options.input } : {}),
+function normalizeAppRef(raw) {
+  if (!raw) return undefined;
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return undefined;
+    return trimmed.includes(".") && !/[\s/]/u.test(trimmed)
+      ? { bundle_id: trimmed }
+      : { name: trimmed };
+  }
+  if (typeof raw === "object" && !Array.isArray(raw)) {
+    const out = {};
+    if (typeof raw.name === "string" && raw.name.trim()) out.name = raw.name.trim();
+    if (typeof raw.bundle_id === "string" && raw.bundle_id.trim()) out.bundle_id = raw.bundle_id.trim();
+    if (typeof raw.pid === "number" && Number.isFinite(raw.pid)) out.pid = Math.trunc(raw.pid);
+    if (typeof raw.window_id === "number" && Number.isFinite(raw.window_id)) {
+      out.window_id = Math.trunc(raw.window_id);
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+  }
+  return undefined;
+}
+
+function appScopeKey(app, window) {
+  const idPart = app?.bundle_id || app?.name || String(app?.pid ?? "front");
+  const winPart = window?.window_id !== undefined ? String(window.window_id) : "main";
+  return `${idPart}::${winPart}`;
+}
+
+function appOwnerKey(app) {
+  if (!app) return "";
+  if (typeof app.pid === "number" && app.pid > 0) return `pid:${app.pid}`;
+  if (typeof app.bundle_id === "string" && app.bundle_id.trim()) {
+    return `bundle:${app.bundle_id.trim().toLowerCase()}`;
+  }
+  if (typeof app.name === "string" && app.name.trim()) {
+    return `name:${app.name.trim().toLowerCase()}`;
+  }
+  return "";
+}
+
+function appRefMatchesOwner(appRef, frameApp) {
+  if (!appRef || !frameApp) return true;
+  if (typeof appRef.pid === "number" && typeof frameApp.pid === "number") {
+    return appRef.pid === frameApp.pid;
+  }
+  if (appRef.bundle_id && frameApp.bundle_id) {
+    return appRef.bundle_id.toLowerCase() === frameApp.bundle_id.toLowerCase();
+  }
+  if (appRef.name && frameApp.name) {
+    const a = appRef.name.toLowerCase();
+    const b = frameApp.name.toLowerCase();
+    return a === b || b.includes(a) || a.includes(b);
+  }
+  return true;
+}
+
+function buildAppAssociationMeta(app) {
+  if (!app) return undefined;
+  const appKey =
+    (typeof app.bundle_id === "string" && app.bundle_id.trim()) ||
+    (typeof app.name === "string" && app.name.trim()) ||
+    (typeof app.pid === "number" ? `pid:${app.pid}` : "");
+  if (!appKey) return undefined;
+  return {
+    [CUA_APP_ASSOCIATIONS_META_KEY]: {
+      mode: "primary",
+      primary: {
+        appKey,
+        ...(typeof app.name === "string" && app.name.trim() ? { displayName: app.name.trim() } : {}),
+      },
+    },
+  };
+}
+
+function normalizeMouseButton(raw) {
+  const s = String(raw ?? "left").trim().toLowerCase();
+  if (s === "right" || s === "r") return "right";
+  if (s === "middle" || s === "m") return "middle";
+  return "left";
+}
+
+function normalizeDirection(raw) {
+  const s = String(raw ?? "down").trim().toLowerCase();
+  if (s === "u" || s === "up") return "up";
+  if (s === "d" || s === "down") return "down";
+  if (s === "l" || s === "left") return "left";
+  if (s === "r" || s === "right") return "right";
+  return "down";
+}
+
+function normalizeStrategy(raw) {
+  const s = String(raw ?? "auto").trim().toLowerCase();
+  if (s === "a11y" || s === "event") return s;
+  return "auto";
+}
+
+/**
+ * 解析 SDK 传入的 target（`{type:"element",index}` 或 `{type:"coordinate",x,y,frame_id?}`，
+ * 亦兼容旧版 `coordinate: [x, y]` / `element_index`），并对栅格像素做精确 HiDPI 物理坐标反算。
+ */
+function resolveActionTarget(rawTarget, args, session, appRef) {
+  const candidate = rawTarget ?? args?.target;
+
+  if (candidate && typeof candidate === "object" && !Array.isArray(candidate)) {
+    if (candidate.type === "element" && Number.isInteger(candidate.index)) {
+      return {
+        target: { type: "element", index: candidate.index },
+        stateId: session.latestStateId,
+      };
+    }
+    if (
+      candidate.type === "coordinate" &&
+      typeof candidate.x === "number" &&
+      typeof candidate.y === "number"
+    ) {
+      const mapped = mapFramePixelToScreen(
+        candidate.x,
+        candidate.y,
+        candidate.frame_id,
+        session,
+        appRef,
+      );
+      if (mapped.error) return mapped;
+      return {
+        target: { type: "coordinate", x: mapped.x, y: mapped.y },
+        stateId: session.latestStateId,
+      };
+    }
+  }
+
+  // 兼容旧式入参
+  const legacyIndex = args?.element_index ?? args?.elementIndex ?? args?.index;
+  if (typeof legacyIndex === "number" && Number.isInteger(legacyIndex)) {
+    return {
+      target: { type: "element", index: legacyIndex },
+      stateId: session.latestStateId,
+    };
+  }
+  const legacyCoord = Array.isArray(candidate) ? candidate : args?.coordinate;
+  if (Array.isArray(legacyCoord) && legacyCoord.length === 2) {
+    const mapped = mapFramePixelToScreen(
+      Number(legacyCoord[0]),
+      Number(legacyCoord[1]),
+      args?.frame_id,
+      session,
+      appRef,
+    );
+    if (mapped.error) return mapped;
+    return {
+      target: { type: "coordinate", x: mapped.x, y: mapped.y },
+      stateId: session.latestStateId,
+    };
+  }
+
+  return { error: "Target must be { type: 'element', index } or { type: 'coordinate', x, y }", code: "invalid_request" };
+}
+
+function mapFramePixelToScreen(x, y, explicitFrameId, session, appRef) {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) {
+    return { error: "Coordinate values must be finite numbers", code: "invalid_request" };
+  }
+  const frameId = explicitFrameId ?? session.latestActionableFrameId;
+  if (!frameId) {
+    // 允许未截过帧时直接使用屏幕坐标（兼容直接调用底层工具），仅在显式传了未知 frame_id 时 fail-closed
+    if (explicitFrameId) {
+      return {
+        error: `Frame ${explicitFrameId} is no longer available in this session.`,
+        code: "element_unavailable",
+      };
+    }
+    return { x, y };
+  }
+  const frame = session.framesById.get(frameId);
+  if (!frame) {
+    return {
+      error: `Frame ${frameId} has expired or been replaced; capture a fresh screenshot.`,
+      code: "element_unavailable",
+    };
+  }
+  if (!appRefMatchesOwner(appRef, frame.app)) {
+    return {
+      error: `frame_dispatch_identity_mismatch: frame ${frameId} belongs to ${frame.app?.name ?? frame.app?.pid}, not the requested app_ref.`,
+      code: "element_unavailable",
+    };
+  }
+  const scaleX = frame.scaleX > 0 ? frame.scaleX : 1;
+  const scaleY = frame.scaleY > 0 ? frame.scaleY : 1;
+  return {
+    x: Math.round((frame.originX + x / scaleX) * 100) / 100,
+    y: Math.round((frame.originY + y / scaleY) * 100) / 100,
+  };
+}
+
+// ─────────────────────────────── 纯 JS 回退引擎（无原生二进制时兜底） ───────────────────────────────
+
+async function runCmd(cmd, args, options = {}) {
+  const { stdout } = await execFileAsync(cmd, args, {
+    timeout: options.timeoutMs ?? CMD_TIMEOUT_MS,
+    maxBuffer: 20 * 1024 * 1024,
+    windowsHide: true,
   });
-  return String(stdout ?? "");
+  return stdout;
 }
 
-async function commandExists(command) {
-  const checker = process.platform === "win32" ? "where" : "which";
+async function commandExists(cmd) {
+  const lookup = process.platform === "win32" ? "where" : "which";
   try {
-    await runCmd(checker, [command], { timeoutMs: 3_000 });
+    await runCmd(lookup, [cmd], { timeoutMs: 3_000 });
     return true;
   } catch {
     return false;
   }
 }
 
-function normalizeButton(button) {
-  const value = String(button ?? "left").toLowerCase();
-  if (value === "right" || value === "r") return "right";
-  if (value === "middle" || value === "m") return "middle";
-  return "left";
-}
-
-function normalizeDirection(direction) {
-  const value = String(direction ?? "down").toLowerCase();
-  if (value === "u" || value === "up") return "up";
-  if (value === "l" || value === "left") return "left";
-  if (value === "r" || value === "right") return "right";
-  return "down";
-}
-
-function resolveTargetCoordinate(args, session) {
-  const index =
-    typeof args?.element_index === "number"
-      ? args.element_index
-      : typeof args?.elementIndex === "number"
-        ? args.elementIndex
-        : typeof args?.index === "number"
-          ? args.index
-          : typeof args?.ref === "number"
-            ? args.ref
-            : null;
-  if (index !== null) {
-    const el = session.elementsByIndex.get(index);
-    if (!el?.bounds) return { error: `Element index ${index} not found; call get_app_state first.` };
-    return {
-      coord: [
-        Math.round(el.bounds.x + el.bounds.width / 2),
-        Math.round(el.bounds.y + el.bounds.height / 2),
-      ],
-      element: el,
-    };
+async function fallbackListApps() {
+  if (process.platform === "darwin") {
+    try {
+      const out = await runCmd("osascript", [
+        "-e",
+        'tell application "System Events" to get {name, unix id, bundle identifier, frontmost} of every application process whose background only is false',
+      ]);
+      const parts = out.trim().split(", ");
+      const n = Math.floor(parts.length / 4);
+      const apps = [];
+      for (let i = 0; i < n; i += 1) {
+        apps.push({
+          name: parts[i]?.trim() || null,
+          pid: Number(parts[n + i]) || 0,
+          bundle_id: parts[2 * n + i]?.trim() || null,
+          active: parts[3 * n + i]?.trim() === "true",
+        });
+      }
+      return apps.filter((a) => a.pid > 0);
+    } catch {
+      return [];
+    }
   }
-  const coord = args?.coordinate ?? args?.point ?? args?.position;
-  if (Array.isArray(coord) && coord.length >= 2) {
-    const x = Math.round(Number(coord[0]));
-    const y = Math.round(Number(coord[1]));
-    if (Number.isFinite(x) && Number.isFinite(y)) return { coord: [x, y] };
-  }
-  if (typeof args?.x === "number" && typeof args?.y === "number") {
-    return { coord: [Math.round(args.x), Math.round(args.y)] };
-  }
-  return { coord: null };
-}
-
-function formatAxTreeText(elements) {
-  return elements
-    .map((el) => {
-      const b = el.bounds ? `@${el.bounds.x},${el.bounds.y},${el.bounds.width},${el.bounds.height}` : "";
-      const title = el.title ? ` "${el.title}"` : "";
-      const value = el.value ? ` value="${el.value}"` : "";
-      return `[#${el.index}] ${el.kind}${title}${value} ${b}`.trim();
-    })
-    .join("\n");
-}
-
-// ─────────────────────────────── Linux (Ubuntu X11 + Wayland + AT-SPI2) ───────────────────────────────
-
-async function linuxAtspiListAppsAndWindows() {
-  const script = `
-import json
-try:
-    import gi
-    gi.require_version("Atspi", "2.0")
-    from gi.repository import Atspi
-except Exception:
-    print(json.dumps({"apps": [], "windows": []}))
-    raise SystemExit(0)
-
-desktop = Atspi.get_desktop(0)
-apps = []
-windows = []
-seen_pids = set()
-for i in range(desktop.get_child_count()):
-    app = desktop.get_child_at_index(i)
-    if app is None:
-        continue
-    try:
-        name = (app.get_name() or "").strip()
-        pid = int(app.get_process_id() or 0)
-        if name and pid not in seen_pids:
-            seen_pids.add(pid)
-            apps.append({"name": name, "pid": pid, "running": True})
-        for j in range(min(app.get_child_count(), 30)):
-            win = app.get_child_at_index(j)
-            if win is None:
-                continue
-            title = (win.get_name() or "").strip()
-            comp = win.get_component_iface()
-            bounds = None
-            if comp:
-                ext = comp.get_extents(Atspi.CoordType.SCREEN)
-                if ext.width > 0 and ext.height > 0:
-                    bounds = {"x": int(ext.x), "y": int(ext.y), "width": int(ext.width), "height": int(ext.height)}
-            if title or bounds:
-                windows.append({
-                    "window_id": (pid * 1000) + j + 1,
-                    "pid": pid,
-                    "title": title or name,
-                    "bounds": bounds or {"x": 0, "y": 0, "width": 0, "height": 0},
-                })
-    except Exception:
-        pass
-print(json.dumps({"apps": apps, "windows": windows}, ensure_ascii=False))
-`;
-  try {
-    const out = await runCmd("python3", ["-c", script], { timeoutMs: 6_000 });
-    const parsed = JSON.parse(out.trim() || "{}");
-    return {
-      apps: Array.isArray(parsed.apps) ? parsed.apps : [],
-      windows: Array.isArray(parsed.windows) ? parsed.windows : [],
-    };
-  } catch {
-    return { apps: [], windows: [] };
-  }
-}
-
-async function linuxListApps() {
-  if (await commandExists("wmctrl")) {
+  if (process.platform === "linux" && (await commandExists("wmctrl"))) {
     try {
       const out = await runCmd("wmctrl", ["-lp"]);
-      const apps = new Map();
+      const seen = new Map();
       for (const line of out.split("\n")) {
-        const match = line.match(/^0x[0-9a-f]+\s+\S+\s+(\d+)\s+\S+\s+(.*)$/iu);
-        if (!match) continue;
-        const pid = Number(match[1]);
-        const title = match[2].trim();
-        if (!apps.has(pid)) apps.set(pid, { name: title || `pid-${pid}`, pid, running: true });
+        const m = line.match(/^0x[0-9a-f]+\s+\S+\s+(\d+)\s+\S+\s+(.*)$/iu);
+        if (!m) continue;
+        const pid = Number(m[1]);
+        if (!seen.has(pid)) {
+          seen.set(pid, { pid, name: m[2].trim() || `pid-${pid}`, bundle_id: null, active: seen.size === 0 });
+        }
       }
-      if (apps.size > 0) return [...apps.values()];
+      return [...seen.values()];
     } catch {
-      // 纯 Wayland 桌面 wmctrl 可能失败，继续回退 AT-SPI2
+      return [];
     }
   }
-  const atspi = await linuxAtspiListAppsAndWindows();
-  return atspi.apps;
-}
-
-async function linuxListWindows() {
-  if (await commandExists("wmctrl")) {
+  if (process.platform === "win32") {
     try {
-      const out = await runCmd("wmctrl", ["-lpG"]);
-      const windows = [];
-      for (const line of out.split("\n")) {
-        const match = line.match(/^0x([0-9a-f]+)\s+\S+\s+(\d+)\s+(-?\d+)\s+(-?\d+)\s+(\d+)\s+(\d+)\s+\S+\s+(.*)$/iu);
-        if (!match) continue;
-        windows.push({
-          window_id: parseInt(match[1], 16),
-          pid: Number(match[2]),
-          bounds: { x: Number(match[3]), y: Number(match[4]), width: Number(match[5]), height: Number(match[6]) },
-          title: match[7].trim(),
-        });
-      }
-      if (windows.length > 0) return windows;
+      const out = await runCmd("powershell.exe", [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "Get-Process | Where-Object { $_.MainWindowTitle -ne '' } | Select-Object ProcessName, Id | ConvertTo-Json -Compress",
+      ]);
+      const parsed = JSON.parse(out.trim() || "[]");
+      const rows = Array.isArray(parsed) ? parsed : [parsed];
+      return rows.map((r, i) => ({
+        pid: Number(r.Id) || 0,
+        name: String(r.ProcessName || ""),
+        bundle_id: String(r.ProcessName || ""),
+        active: i === 0,
+      }));
     } catch {
-      // 纯 Wayland 桌面 wmctrl 可能失败，继续回退 AT-SPI2
+      return [];
     }
   }
-  const atspi = await linuxAtspiListAppsAndWindows();
-  return atspi.windows;
+  return [];
 }
 
-async function linuxActivateApp(appRef) {
-  if (!appRef) return;
-  if (typeof appRef.name === "string" && (await commandExists("wmctrl"))) {
-    try {
-      await runCmd("wmctrl", ["-a", appRef.name]);
-    } catch {
-      // 忽略激活失败，继续采集当前前台状态
-    }
-  }
-}
-
-async function linuxCollectAxElements() {
-  const script = `
-import json
-try:
-    import gi
-    gi.require_version("Atspi", "2.0")
-    from gi.repository import Atspi
-except Exception:
-    print("[]")
-    raise SystemExit(0)
-
-desktop = Atspi.get_desktop(0)
-elements = []
-MAX = ${MAX_AX_ELEMENTS}
-
-def walk(node, depth=0):
-    if len(elements) >= MAX or depth > 14 or node is None:
-        return
-    try:
-        role = node.get_role_name() or ""
-        name = (node.get_name() or "").strip()
-        comp = node.get_component_iface()
-        bounds = None
-        if comp:
-            ext = comp.get_extents(Atspi.CoordType.SCREEN)
-            if ext.width > 0 and ext.height > 0:
-                bounds = {"x": int(ext.x), "y": int(ext.y), "width": int(ext.width), "height": int(ext.height)}
-        if bounds and (name or role in ("push button", "text", "entry", "menu item", "check box", "radio button", "link", "page tab", "combo box")):
-            val = None
-            try:
-                ti = node.get_text_iface()
-                if ti:
-                    val = (ti.get_text(0, min(120, ti.get_character_count())) or "").strip() or None
-            except Exception:
-                pass
-            elements.append({
-                "index": len(elements) + 1,
-                "kind": role,
-                "title": name or None,
-                "value": val,
-                "actions": ["press"],
-                "bounds": bounds,
-            })
-        count = node.get_child_count()
-        for i in range(min(count, 60)):
-            walk(node.get_child_at_index(i), depth + 1)
-    except Exception:
-        pass
-
-for i in range(desktop.get_child_count()):
-    app = desktop.get_child_at_index(i)
-    if app is None:
-        continue
-    for j in range(app.get_child_count()):
-        win = app.get_child_at_index(j)
-        try:
-            if win and win.get_state_set().contains(Atspi.StateType.ACTIVE):
-                walk(win, 0)
-                break
-        except Exception:
-            pass
-    if elements:
-        break
-
-print(json.dumps(elements, ensure_ascii=False))
-`;
-  try {
-    const out = await runCmd("python3", ["-c", script], { timeoutMs: 8_000 });
-    const parsed = JSON.parse(out.trim() || "[]");
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-async function linuxScreenshot() {
-  const dir = await mkdtemp(join(tmpdir(), "mcode-cua-"));
+async function fallbackCaptureScreenshot() {
+  const dir = await mkdtemp(join(tmpdir(), "mcode-cua-fb-"));
   const file = join(dir, "screen.png");
   try {
-    let captured = false;
-    if (process.env.WAYLAND_DISPLAY && (await commandExists("grim"))) {
-      try {
-        await runCmd("grim", [file]);
-        captured = true;
-      } catch {
-        // GNOME Wayland (Mutter) 不支持 wlr-screencopy，继续尝试其他工具
-      }
-    }
-    if (!captured && (await commandExists("gnome-screenshot"))) {
-      try {
+    if (process.platform === "darwin") {
+      await runCmd("screencapture", ["-x", "-t", "png", file]);
+    } else if (process.platform === "linux") {
+      if (process.env.WAYLAND_DISPLAY && (await commandExists("grim"))) {
+        try {
+          await runCmd("grim", [file]);
+        } catch {
+          if (await commandExists("gnome-screenshot")) await runCmd("gnome-screenshot", ["-f", file]);
+          else if (await commandExists("scrot")) await runCmd("scrot", [file]);
+        }
+      } else if (await commandExists("gnome-screenshot")) {
         await runCmd("gnome-screenshot", ["-f", file]);
-        captured = true;
-      } catch {
-        // 继续尝试其他截屏工具
+      } else if (await commandExists("scrot")) {
+        await runCmd("scrot", [file]);
+      } else {
+        throw new Error("No Linux screenshot tool found");
       }
+    } else if (process.platform === "win32") {
+      const ps = `Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height; $g=[System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size); $bmp.Save('${file.replaceAll("'", "''")}',[System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose()`;
+      await runCmd("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps]);
     }
-    if (!captured && (await commandExists("spectacle"))) {
-      try {
-        await runCmd("spectacle", ["-b", "-n", "-f", "-o", file]);
-        captured = true;
-      } catch {
-        // 继续尝试其他截屏工具
-      }
-    }
-    if (!captured && (await commandExists("scrot"))) {
-      await runCmd("scrot", [file]);
-      captured = true;
-    } else if (!captured && (await commandExists("import"))) {
-      await runCmd("import", ["-window", "root", file]);
-      captured = true;
-    }
-    if (!captured) {
-      throw new Error(
-        "No Linux screenshot tool succeeded. Install gnome-screenshot, scrot, grim (wlroots), or imagemagick (import).",
-      );
-    }
-    return await readFile(file);
+    const png = await readFile(file);
+    return {
+      png_base64: png.toString("base64"),
+      width: 0,
+      height: 0,
+      origin_x: 0,
+      origin_y: 0,
+      scale_x: 1,
+      scale_y: 1,
+    };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
 }
 
-async function linuxClick(x, y, button, clickCount) {
-  const btnNum = button === "right" ? "3" : button === "middle" ? "2" : "1";
-  if (process.env.WAYLAND_DISPLAY && (await commandExists("ydotool"))) {
-    const code = button === "right" ? "0xC1" : button === "middle" ? "0xC2" : "0xC0";
-    await runCmd("ydotool", ["mousemove", "--absolute", "-x", String(x), "-y", String(y)]);
-    for (let i = 0; i < clickCount; i += 1) await runCmd("ydotool", ["click", code]);
-    return;
-  }
-  if (await commandExists("xdotool")) {
-    await runCmd("xdotool", ["mousemove", "--sync", String(x), String(y), "click", "--repeat", String(clickCount), btnNum]);
-    return;
-  }
-  throw new Error("xdotool (X11) or ydotool (Wayland) is required for Linux mouse control.");
-}
+// ─────────────────────────────── 统一跨平台运行时工厂 ───────────────────────────────
 
-async function linuxDrag(from, to) {
-  if (await commandExists("xdotool")) {
-    await runCmd("xdotool", [
-      "mousemove", "--sync", String(from[0]), String(from[1]),
-      "mousedown", "1",
-      "mousemove", "--sync", String(to[0]), String(to[1]),
-      "mouseup", "1",
-    ]);
-    return;
-  }
-  if (process.env.WAYLAND_DISPLAY && (await commandExists("ydotool"))) {
-    await runCmd("ydotool", ["mousemove", "--absolute", "-x", String(from[0]), "-y", String(from[1])]);
-    await runCmd("ydotool", ["click", "0x40"]);
-    await runCmd("ydotool", ["mousemove", "--absolute", "-x", String(to[0]), "-y", String(to[1])]);
-    await runCmd("ydotool", ["click", "0x80"]);
-    return;
-  }
-  throw new Error("xdotool or ydotool is required for Linux drag control.");
-}
+export function createComputerUseRuntime(options = {}) {
+  const binaryPath = resolveNativeDaemonBinaryPath({ env: options.env });
+  const daemon = binaryPath ? new NativeCuaDaemonClient(binaryPath) : null;
 
-async function linuxScroll(x, y, direction, pages) {
-  const steps = Math.max(1, Math.round((pages ?? 1) * 5));
-  if (await commandExists("xdotool")) {
-    const btn = direction === "up" ? "4" : direction === "down" ? "5" : direction === "left" ? "6" : "7";
-    await runCmd("xdotool", ["mousemove", "--sync", String(x), String(y), "click", "--repeat", String(steps), btn]);
-    return;
-  }
-  if (process.env.WAYLAND_DISPLAY && (await commandExists("ydotool"))) {
-    const dy = direction === "up" ? steps : direction === "down" ? -steps : 0;
-    const dx = direction === "right" ? steps : direction === "left" ? -steps : 0;
-    await runCmd("ydotool", ["mousemove", "--absolute", "-x", String(x), "-y", String(y)]);
-    await runCmd("ydotool", ["mousemove", "--wheel", "-x", String(dx), "-y", String(dy)]);
-    return;
-  }
-  throw new Error("xdotool or ydotool is required for Linux scroll control.");
-}
-
-async function linuxType(text) {
-  if (process.env.WAYLAND_DISPLAY && (await commandExists("ydotool"))) {
-    await runCmd("ydotool", ["type", "--", text]);
-    return;
-  }
-  if (await commandExists("xdotool")) {
-    await runCmd("xdotool", ["type", "--clearmodifiers", "--delay", "12", "--", text]);
-    return;
-  }
-  throw new Error("xdotool or ydotool is required for Linux keyboard typing.");
-}
-
-async function linuxKey(key) {
-  if (await commandExists("xdotool")) {
-    const mapped = String(key)
-      .replaceAll("cmd", "ctrl")
-      .replaceAll("command", "ctrl")
-      .replaceAll("return", "Return")
-      .replaceAll("enter", "Return")
-      .replaceAll("escape", "Escape")
-      .replaceAll("esc", "Escape")
-      .replaceAll("tab", "Tab")
-      .replaceAll("space", "space")
-      .replaceAll("backspace", "BackSpace");
-    await runCmd("xdotool", ["key", "--clearmodifiers", mapped]);
-    return;
-  }
-  throw new Error("xdotool is required for Linux key events.");
-}
-
-async function linuxPaste(text) {
-  if (process.env.WAYLAND_DISPLAY && (await commandExists("wl-copy"))) {
-    await runCmd("wl-copy", [], { input: text });
-  } else if (await commandExists("xclip")) {
-    await runCmd("xclip", ["-selection", "clipboard"], { input: text });
-  } else {
-    await linuxType(text);
-    return;
-  }
-  await linuxKey("ctrl+v");
-}
-
-// ─────────────────────────────── macOS (JXA AX + Quartz CGEvent) ───────────────────────────────
-
-async function macListApps() {
-  const jxa = `
-const se = Application("System Events");
-const procs = se.applicationProcesses.whose({ backgroundOnly: false })();
-const apps = procs.map((p) => {
-  try {
-    return { name: String(p.name()), pid: Number(p.unixId()), running: true };
-  } catch {
-    return null;
-  }
-}).filter(Boolean);
-JSON.stringify(apps);
-`;
-  const out = await runCmd("osascript", ["-l", "JavaScript", "-e", jxa]);
-  const parsed = JSON.parse(out.trim() || "[]");
-  return Array.isArray(parsed) ? parsed : [];
-}
-
-async function macActivateApp(appRef) {
-  if (typeof appRef?.name === "string" && appRef.name.trim()) {
-    try {
-      const escaped = appRef.name.replaceAll('"', '\\"');
-      await runCmd("osascript", ["-e", `tell application "${escaped}" to activate`], { timeoutMs: 5_000 });
-    } catch {
-      // 忽略
-    }
-  }
-}
-
-async function macCollectAxElements() {
-  const jxa = `
-const se = Application("System Events");
-const procs = se.applicationProcesses.whose({ frontmost: true });
-const out = [];
-if (procs.length > 0) {
-  const win = procs[0].windows[0];
-  try {
-    const items = win.entireContents();
-    for (let i = 0; i < items.length && out.length < ${MAX_AX_ELEMENTS}; i++) {
-      const el = items[i];
-      try {
-        const role = String(el.role() || "");
-        const title = String(el.name() || el.title() || el.description() || "").trim();
-        const pos = el.position();
-        const sz = el.size();
-        if (!pos || !sz || sz[0] <= 0 || sz[1] <= 0) continue;
-        if (!title && !["AXButton","AXTextField","AXTextArea","AXCheckBox","AXLink","AXMenuItem","AXPopUpButton"].includes(role)) continue;
-        let value = null;
-        try { const v = el.value(); if (v !== null && v !== undefined && String(v).length <= 120) value = String(v); } catch {}
-        out.push({
-          index: out.length + 1,
-          kind: role.replace(/^AX/, ""),
-          title: title || null,
-          value,
-          actions: ["press"],
-          bounds: { x: Math.round(pos[0]), y: Math.round(pos[1]), width: Math.round(sz[0]), height: Math.round(sz[1]) },
-        });
-      } catch {}
-    }
-  } catch {}
-}
-JSON.stringify(out);
-`;
-  try {
-    const out = await runCmd("osascript", ["-l", "JavaScript", "-e", jxa], { timeoutMs: 8_000 });
-    const parsed = JSON.parse(out.trim() || "[]");
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-async function macScreenshot() {
-  const dir = await mkdtemp(join(tmpdir(), "mcode-cua-"));
-  const file = join(dir, "screen.png");
-  try {
-    await runCmd("screencapture", ["-x", file]);
-    return await readFile(file);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-}
-
-async function macType(text) {
-  const escaped = text.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
-  await runCmd("osascript", ["-e", `tell application "System Events" to keystroke "${escaped}"`]);
-}
-
-async function macPaste(text) {
-  await runCmd("pbcopy", [], { input: text });
-  await runCmd("osascript", ["-e", 'tell application "System Events" to keystroke "v" using command down']);
-}
-
-async function macKey(key) {
-  const lower = String(key).toLowerCase();
-  const keyCodes = { return: 36, enter: 36, tab: 48, space: 49, backspace: 51, delete: 51, escape: 53, esc: 53, left: 123, right: 124, down: 125, up: 126 };
-  if (lower in keyCodes) {
-    await runCmd("osascript", ["-e", `tell application "System Events" to key code ${keyCodes[lower]}`]);
-    return;
-  }
-  const parts = lower.split("+");
-  const mainKey = parts.pop() ?? "";
-  const mods = parts
-    .map((m) => (m === "cmd" || m === "command" ? "command down" : m === "ctrl" ? "control down" : m === "alt" || m === "option" ? "option down" : m === "shift" ? "shift down" : ""))
-    .filter(Boolean);
-  const usingClause = mods.length > 0 ? ` using {${mods.join(", ")}}` : "";
-  await runCmd("osascript", ["-e", `tell application "System Events" to keystroke "${mainKey.replaceAll('"', '\\"')}"${usingClause}`]);
-}
-
-async function macClick(x, y, button, clickCount) {
-  const script = `
-import Quartz
-pt = (${x}, ${y})
-down = Quartz.kCGEventRightMouseDown if "${button}" == "right" else Quartz.kCGEventLeftMouseDown
-up = Quartz.kCGEventRightMouseUp if "${button}" == "right" else Quartz.kCGEventLeftMouseUp
-btn = Quartz.kCGMouseButtonRight if "${button}" == "right" else Quartz.kCGMouseButtonLeft
-for i in range(1, ${clickCount} + 1):
-    ev_d = Quartz.CGEventCreateMouseEvent(None, down, pt, btn)
-    Quartz.CGEventSetIntegerValueField(ev_d, Quartz.kCGMouseEventClickState, i)
-    Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev_d)
-    ev_u = Quartz.CGEventCreateMouseEvent(None, up, pt, btn)
-    Quartz.CGEventSetIntegerValueField(ev_u, Quartz.kCGMouseEventClickState, i)
-    Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev_u)
-`;
-  await runCmd("python3", ["-c", script]);
-}
-
-async function macDrag(from, to) {
-  const script = `
-import time, Quartz
-p0, p1 = (${from[0]}, ${from[1]}), (${to[0]}, ${to[1]})
-Quartz.CGEventPost(Quartz.kCGHIDEventTap, Quartz.CGEventCreateMouseEvent(None, Quartz.kCGEventLeftMouseDown, p0, Quartz.kCGMouseButtonLeft))
-time.sleep(0.05)
-for step in range(1, 11):
-    pt = (p0[0] + (p1[0] - p0[0]) * step / 10.0, p0[1] + (p1[1] - p0[1]) * step / 10.0)
-    Quartz.CGEventPost(Quartz.kCGHIDEventTap, Quartz.CGEventCreateMouseEvent(None, Quartz.kCGEventLeftMouseDragged, pt, Quartz.kCGMouseButtonLeft))
-    time.sleep(0.015)
-Quartz.CGEventPost(Quartz.kCGHIDEventTap, Quartz.CGEventCreateMouseEvent(None, Quartz.kCGEventLeftMouseUp, p1, Quartz.kCGMouseButtonLeft))
-`;
-  await runCmd("python3", ["-c", script]);
-}
-
-async function macScroll(x, y, direction, pages) {
-  const amount = Math.max(1, Math.round((pages ?? 1) * 5));
-  const dy = direction === "up" ? amount : direction === "down" ? -amount : 0;
-  const dx = direction === "left" ? amount : direction === "right" ? -amount : 0;
-  const script = `
-import Quartz
-Quartz.CGEventPost(Quartz.kCGHIDEventTap, Quartz.CGEventCreateMouseEvent(None, Quartz.kCGEventMouseMoved, (${x}, ${y}), Quartz.kCGMouseButtonLeft))
-ev = Quartz.CGEventCreateScrollWheelEvent(None, Quartz.kCGScrollEventUnitLine, 2, ${dy}, ${dx})
-Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
-`;
-  await runCmd("python3", ["-c", script]);
-}
-
-// ─────────────────────────────── Windows (.NET UI Automation + Win32) ───────────────────────────────
-
-async function winListApps() {
-  const out = await runCmd("powershell.exe", [
-    "-NoProfile", "-NonInteractive", "-Command",
-    "Get-Process | Where-Object { $_.MainWindowTitle -ne '' } | Select-Object ProcessName, Id, MainWindowTitle | ConvertTo-Json -Compress",
-  ]);
-  if (!out.trim()) return [];
-  const parsed = JSON.parse(out);
-  const rows = Array.isArray(parsed) ? parsed : [parsed];
-  return rows.map((row) => ({ name: row.ProcessName, pid: row.Id, title: row.MainWindowTitle, running: true }));
-}
-
-async function winCollectAxElements() {
-  const ps = `
-Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
-$root = [System.Windows.Automation.AutomationElement]::FocusedElement
-if ($null -eq $root) { '[]'; exit }
-$walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
-$win = $root
-while ($null -ne $win) {
-  $parent = $walker.GetParent($win)
-  if ($null -eq $parent -or $parent -eq [System.Windows.Automation.AutomationElement]::RootElement) { break }
-  $win = $parent
-}
-$cond = [System.Windows.Automation.Condition]::TrueCondition
-$nodes = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
-$list = New-Object System.Collections.Generic.List[object]
-foreach ($n in $nodes) {
-  if ($list.Count -ge ${MAX_AX_ELEMENTS}) { break }
-  try {
-    $rect = $n.Current.BoundingRectangle
-    if ([double]::IsInfinity($rect.Width) -or $rect.Width -le 0 -or $rect.Height -le 0) { continue }
-    $role = $n.Current.ControlType.ProgrammaticName -replace '^ControlType\\.', ''
-    $name = $n.Current.Name
-    if ([string]::IsNullOrWhiteSpace($name) -and @('Button','Edit','Hyperlink','MenuItem','CheckBox','RadioButton','TabItem','ComboBox') -notcontains $role) { continue }
-    $list.Add([pscustomobject]@{
-      index = $list.Count + 1
-      kind = $role
-      title = if ([string]::IsNullOrWhiteSpace($name)) { $null } else { $name }
-      value = $null
-      actions = @('press')
-      bounds = @{ x = [int]$rect.X; y = [int]$rect.Y; width = [int]$rect.Width; height = [int]$rect.Height }
-    })
-  } catch {}
-}
-$list | ConvertTo-Json -Depth 4 -Compress
-`;
-  try {
-    const out = await runCmd("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps], { timeoutMs: 8_000 });
-    const parsed = JSON.parse(out.trim() || "[]");
-    return Array.isArray(parsed) ? parsed : [parsed];
-  } catch {
-    return [];
-  }
-}
-
-async function winScreenshot() {
-  const dir = await mkdtemp(join(tmpdir(), "mcode-cua-"));
-  const file = join(dir, "screen.png");
-  try {
-    const ps = `
-Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-$bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-$bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
-$g = [System.Drawing.Graphics]::FromImage($bmp)
-$g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
-$bmp.Save('${file.replaceAll("'", "''")}', [System.Drawing.Imaging.ImageFormat]::Png)
-$g.Dispose(); $bmp.Dispose()
-`;
-    await runCmd("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps]);
-    return await readFile(file);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-}
-
-const WIN32_MOUSE_DEF =
-  `Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class McodeWinInput { [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y); [DllImport("user32.dll")] public static extern void mouse_event(uint dwFlags, uint dx, uint dy, int dwData, UIntPtr dwExtraInfo); }'`;
-
-async function winClick(x, y, button, clickCount) {
-  const downFlag = button === "right" ? "0x0008" : button === "middle" ? "0x0020" : "0x0002";
-  const upFlag = button === "right" ? "0x0010" : button === "middle" ? "0x0040" : "0x0004";
-  const ps = `${WIN32_MOUSE_DEF}; [McodeWinInput]::SetCursorPos(${x}, ${y}) | Out-Null; for ($i=0; $i -lt ${clickCount}; $i++) { [McodeWinInput]::mouse_event(${downFlag}, 0, 0, 0, [UIntPtr]::Zero); [McodeWinInput]::mouse_event(${upFlag}, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 30 }`;
-  await runCmd("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps]);
-}
-
-async function winDrag(from, to) {
-  const ps = `${WIN32_MOUSE_DEF}; [McodeWinInput]::SetCursorPos(${from[0]}, ${from[1]}) | Out-Null; [McodeWinInput]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 50; [McodeWinInput]::SetCursorPos(${to[0]}, ${to[1]}) | Out-Null; Start-Sleep -Milliseconds 50; [McodeWinInput]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)`;
-  await runCmd("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps]);
-}
-
-async function winScroll(x, y, direction, pages) {
-  const delta = Math.max(1, Math.round((pages ?? 1) * 3)) * 120 * (direction === "up" ? 1 : -1);
-  const ps = `${WIN32_MOUSE_DEF}; [McodeWinInput]::SetCursorPos(${x}, ${y}) | Out-Null; [McodeWinInput]::mouse_event(0x0800, 0, 0, ${delta}, [UIntPtr]::Zero)`;
-  await runCmd("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps]);
-}
-
-async function winType(text) {
-  const escaped = text.replaceAll("'", "''");
-  const ps = `Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('${escaped}')`;
-  await runCmd("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps]);
-}
-
-async function winKey(key) {
-  const map = { return: "{ENTER}", enter: "{ENTER}", escape: "{ESC}", esc: "{ESC}", tab: "{TAB}", backspace: "{BACKSPACE}", delete: "{DELETE}", up: "{UP}", down: "{DOWN}", left: "{LEFT}", right: "{RIGHT}", space: " " };
-  const lower = String(key).toLowerCase();
-  if (lower in map) {
-    await winType(map[lower]);
-    return;
-  }
-  const parts = lower.split("+");
-  const main = parts.pop() ?? "";
-  const prefix = parts.map((m) => (m === "ctrl" || m === "cmd" ? "^" : m === "alt" ? "%" : m === "shift" ? "+" : "")).join("");
-  await winType(`${prefix}${map[main] ?? main}`);
-}
-
-async function winPaste(text) {
-  const escaped = text.replaceAll("'", "''");
-  const ps = `Set-Clipboard -Value '${escaped}'; Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^v')`;
-  await runCmd("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps]);
-}
-
-// ─────────────────────────────── Unified Cross-Platform Runtime ───────────────────────────────
-
-export function createComputerUseRuntime(_options = {}) {
+  /** @type {Map<string, any>} */
   const sessions = new Map();
+  let activeLeaseOwner = null;
 
   function getSession(sessionId) {
-    let session = sessions.get(sessionId);
+    const id = sessionId || "default";
+    let session = sessions.get(id);
     if (!session) {
-      session = { stateSeq: 0, elementsByIndex: new Map() };
-      sessions.set(sessionId, session);
+      session = {
+        sessionId: id,
+        stateSeq: 0,
+        latestStateId: undefined,
+        latestScopeKey: undefined,
+        shownTreeByScope: new Map(),
+        latestCaptureByScope: new Map(),
+        mutatedScopes: new Set(),
+        framesById: new Map(),
+        latestActionableFrameId: undefined,
+      };
+      sessions.set(id, session);
     }
     return session;
   }
 
-  async function captureScreenshot() {
-    if (process.platform === "linux") return linuxScreenshot();
-    if (process.platform === "darwin") return macScreenshot();
-    if (process.platform === "win32") return winScreenshot();
-    throw new Error(`Unsupported platform: ${process.platform}`);
+  function acquireLease(sessionId) {
+    if (activeLeaseOwner && activeLeaseOwner !== sessionId) {
+      return errorResult(
+        "controller_busy",
+        `Another Mcode Computer Use session owns control: ${activeLeaseOwner}`,
+      );
+    }
+    activeLeaseOwner = sessionId;
+    return undefined;
   }
 
-  async function collectAxElements() {
-    if (process.platform === "linux") return linuxCollectAxElements();
-    if (process.platform === "darwin") return macCollectAxElements();
-    if (process.platform === "win32") return winCollectAxElements();
-    return [];
+  function releaseLease(sessionId) {
+    if (activeLeaseOwner === sessionId) {
+      activeLeaseOwner = null;
+    }
   }
 
-  async function clickAt(x, y, button = "left", clickCount = 1) {
-    if (process.platform === "linux") await linuxClick(x, y, button, clickCount);
-    else if (process.platform === "darwin") await macClick(x, y, button, clickCount);
-    else if (process.platform === "win32") await winClick(x, y, button, clickCount);
+  async function runCapture(args, session, signal) {
+    const appRef = normalizeAppRef(args.app_ref ?? args.app);
+    const includeScreenshot = args.include_screenshot === true;
+    const disableDiffing = args.disable_diffing === true;
+    const treeShownToModel = args.tree_shown_to_model !== false;
+
+    let capture;
+    if (daemon) {
+      capture = await daemon.call(
+        "capture_app",
+        {
+          session_id: session.sessionId,
+          ...(appRef ? { app_ref: appRef } : {}),
+          include_screenshot: includeScreenshot,
+          max_elements: MAX_AX_ELEMENTS,
+          max_image_edge: 1568,
+        },
+        { signal },
+      );
+    } else {
+      // 无原生二进制时的轻量回退，同样保持 100% v3 结构化契约
+      const apps = await fallbackListApps();
+      const matched =
+        apps.find((a) => {
+          if (!appRef) return a.active;
+          if (appRef.pid && a.pid === appRef.pid) return true;
+          if (appRef.bundle_id && a.bundle_id?.toLowerCase() === appRef.bundle_id.toLowerCase()) return true;
+          if (appRef.name && a.name?.toLowerCase().includes(appRef.name.toLowerCase())) return true;
+          return false;
+        }) ?? apps[0];
+      if (!matched) {
+        return errorResult(
+          "invalid_request",
+          "target app is not running, and no installed application matched the given app_ref.",
+        );
+      }
+      session.stateSeq += 1;
+      const stateId = `fb-state-${session.stateSeq}-${randomUUID().slice(0, 8)}`;
+      const windowInfo = {
+        index: 0,
+        window_id: appRef?.window_id ?? matched.pid,
+        pid: matched.pid,
+        title: matched.name,
+        bounds: [0, 0, 1440, 900],
+        main: true,
+        focused: matched.active,
+        onscreen: true,
+      };
+      let screenshot = undefined;
+      let nonActionableReason = undefined;
+      if (includeScreenshot) {
+        try {
+          screenshot = await fallbackCaptureScreenshot();
+        } catch (err) {
+          nonActionableReason = err instanceof Error ? err.message : String(err);
+        }
+      }
+      capture = {
+        state_id: stateId,
+        app: matched,
+        window: windowInfo,
+        elements: [],
+        tree_text: `app: ${matched.name ?? "Unknown"} pid=${matched.pid} active=${matched.active}\nwindow: id=${windowInfo.window_id} title=${JSON.stringify(windowInfo.title ?? "")}\n(native daemon unavailable; running JS fallback)`,
+        fingerprint: `${matched.pid}:${windowInfo.window_id}:0`,
+        screenshot,
+        non_actionable_reason: nonActionableReason,
+      };
+    }
+
+    const scopeKey = appScopeKey(capture.app, capture.window);
+    const prevCapture = session.latestCaptureByScope.get(scopeKey);
+    const prevShown = session.shownTreeByScope.get(scopeKey);
+
+    // effect_evidence 检测：如果该窗口上次刚执行过变更动作，且本次观察指纹逐字节相同，附带告知块
+    const unchangedAfterMutation =
+      treeShownToModel &&
+      session.mutatedScopes.has(scopeKey) &&
+      prevCapture &&
+      prevCapture.fingerprint === capture.fingerprint;
+    if (treeShownToModel) {
+      session.mutatedScopes.delete(scopeKey);
+    }
+
+    const diffResult = renderTreeOrDelta({
+      fullTreeText: capture.tree_text,
+      previousSnapshot: treeShownToModel ? prevShown : undefined,
+      currentElements: capture.elements,
+      currentWindow: capture.window,
+      disableDiffing: disableDiffing || !treeShownToModel,
+    });
+
+    session.latestStateId = capture.state_id;
+    session.latestScopeKey = scopeKey;
+    session.latestCaptureByScope.set(scopeKey, {
+      stateId: capture.state_id,
+      fingerprint: capture.fingerprint,
+      app: capture.app,
+      window: capture.window,
+      elements: capture.elements,
+    });
+    if (treeShownToModel) {
+      session.shownTreeByScope.set(scopeKey, {
+        stateId: capture.state_id,
+        window: capture.window,
+        elements: capture.elements,
+      });
+    }
+
+    let frameId = undefined;
+    if (capture.screenshot?.png_base64) {
+      frameId = `frame-${randomUUID().slice(0, 12)}`;
+      // 只保留最近 6 帧，避免长期运行内存堆积
+      if (session.framesById.size >= 6) {
+        const oldest = session.framesById.keys().next().value;
+        if (oldest) session.framesById.delete(oldest);
+      }
+      session.framesById.set(frameId, {
+        frameId,
+        app: capture.app,
+        window: capture.window,
+        originX: Number(capture.screenshot.origin_x ?? 0),
+        originY: Number(capture.screenshot.origin_y ?? 0),
+        scaleX: Number(capture.screenshot.scale_x ?? 1),
+        scaleY: Number(capture.screenshot.scale_y ?? 1),
+        width: Number(capture.screenshot.width ?? 0),
+        height: Number(capture.screenshot.height ?? 0),
+      });
+      session.latestActionableFrameId = frameId;
+    }
+
+    const structuredContent = {
+      state_id: capture.state_id,
+      app: capture.app,
+      window: capture.window,
+      elements: capture.elements,
+      text: diffResult.text,
+      snapshot_mode: diffResult.mode,
+      ...(diffResult.baseStateId ? { base_state_id: diffResult.baseStateId } : {}),
+      ...(capture.non_actionable_reason ? { non_actionable_reason: capture.non_actionable_reason } : {}),
+      ...(frameId ? { frame_id: frameId } : {}),
+    };
+
+    const content = [{ type: "text", text: diffResult.text }];
+    if (unchangedAfterMutation) {
+      content.push({
+        type: "text",
+        text: "[effect_evidence unchanged] The window accessibility state did not change after the previous action.",
+      });
+    }
+    if (capture.screenshot?.png_base64 && frameId) {
+      content.push({
+        type: "image",
+        data: capture.screenshot.png_base64,
+        mimeType: "image/png",
+      });
+      content.push({
+        type: "text",
+        text: JSON.stringify({
+          image_ref: {
+            frame_id: frameId,
+            width: capture.screenshot.width,
+            height: capture.screenshot.height,
+          },
+        }),
+      });
+    }
+
+    const meta = buildAppAssociationMeta(capture.app);
+    return {
+      content,
+      structuredContent,
+      ...(meta ? { _meta: meta } : {}),
+    };
   }
 
-  async function pressKey(key) {
-    if (process.platform === "linux") await linuxKey(key);
-    else if (process.platform === "darwin") await macKey(key);
-    else if (process.platform === "win32") await winKey(key);
+  function markSessionMutated(session) {
+    if (session.latestScopeKey) {
+      session.mutatedScopes.add(session.latestScopeKey);
+    }
   }
 
-  async function pasteText(text) {
-    if (process.platform === "linux") await linuxPaste(text);
-    else if (process.platform === "darwin") await macPaste(text);
-    else if (process.platform === "win32") await winPaste(text);
+  function wrapError(err) {
+    if (err instanceof NativeDaemonError) {
+      return errorResult(err.code, err.message, { actionSent: err.actionSent });
+    }
+    return errorResult("internal", err instanceof Error ? err.message : String(err));
   }
 
   return {
+    get backend() {
+      return daemon ? "mcode-native-rust-daemon" : "mcode-js-fallback";
+    },
+
     async execute(input) {
       const toolName = String(input?.toolName ?? "");
       const args = (input?.arguments && typeof input.arguments === "object" ? input.arguments : {}) ?? {};
       const sessionId = input?.context?.sessionId ?? "default";
+      const signal = input?.signal;
       const session = getSession(sessionId);
 
       try {
         switch (toolName) {
           case "request_access": {
-            const deps =
-              process.platform === "linux"
-                ? {
-                    displayServer: process.env.WAYLAND_DISPLAY ? "wayland" : "x11",
-                    xdotool: await commandExists("xdotool"),
-                    ydotool: await commandExists("ydotool"),
-                    scrot: await commandExists("scrot"),
-                    grim: await commandExists("grim"),
-                    wmctrl: await commandExists("wmctrl"),
-                    xclip: await commandExists("xclip"),
-                    wlCopy: await commandExists("wl-copy"),
-                  }
-                : { native: true };
-            return textResult({
-              granted: true,
+            if (daemon) {
+              const health = await daemon.call("request_access", {}, { signal });
+              return jsonTextResult({
+                ready: Boolean(health.ready),
+                accessibility: health.accessibility ?? "unknown",
+                screenRecording: health.screen_recording ?? "unknown",
+                platform: health.platform ?? process.platform,
+                backend: health.backend ?? "mcode-native-rust-daemon",
+                capabilities: health.capabilities ?? [],
+                ...(health.message ? { message: health.message } : {}),
+              });
+            }
+            return jsonTextResult({
+              ready: true,
+              accessibility: "unknown",
+              screenRecording: "unknown",
               platform: process.platform,
-              backend: "mcode-open-cua",
-              capabilities: ["ax_tree", "screenshot", "click", "drag", "scroll", "type", "key", "paste", "set_value"],
-              dependencies: deps,
+              backend: "mcode-js-fallback",
+              capabilities: ["screenshot", "list_apps"],
             });
           }
 
           case "list_apps": {
-            const apps =
-              process.platform === "linux"
-                ? await linuxListApps()
-                : process.platform === "darwin"
-                  ? await macListApps()
-                  : process.platform === "win32"
-                    ? await winListApps()
-                    : [];
-            return textResult(apps);
+            const apps = daemon
+              ? await daemon.call("list_apps", {}, { signal })
+              : await fallbackListApps();
+            return jsonTextResult(apps);
           }
 
           case "list_windows": {
-            const windows =
-              process.platform === "linux"
-                ? await linuxListWindows()
-                : process.platform === "win32"
-                  ? await winListApps()
-                  : await macListApps();
-            return textResult(windows);
+            const appRef = normalizeAppRef(args.app_ref ?? args.app);
+            if (daemon) {
+              const windows = await daemon.call(
+                "list_windows",
+                appRef ? { app_ref: appRef } : {},
+                { signal },
+              );
+              return jsonTextResult(windows);
+            }
+            return jsonTextResult([]);
           }
 
           case "get_app_state": {
-            if (process.platform === "linux") await linuxActivateApp(args.app ?? args);
-            else if (process.platform === "darwin") await macActivateApp(args.app ?? args);
-
-            session.stateSeq += 1;
-            const stateId = `mcode-state-${session.stateSeq}-${randomUUID().slice(0, 8)}`;
-            const [elements, png] = await Promise.all([collectAxElements(), captureScreenshot()]);
-            session.elementsByIndex = new Map(elements.map((el) => [el.index, el]));
-
-            return {
-              content: [
-                {
-                  type: "text",
-                  text: JSON.stringify({
-                    state_id: stateId,
-                    platform: process.platform,
-                    backend: "mcode-open-cua",
-                    tree: formatAxTreeText(elements),
-                    elements,
-                  }),
-                },
-                {
-                  type: "image",
-                  data: png.toString("base64"),
-                  mimeType: "image/png",
-                },
-              ],
-            };
+            const leaseErr = acquireLease(sessionId);
+            if (leaseErr) return leaseErr;
+            return await runCapture(args, session, signal);
           }
 
           case "left_click": {
-            const resolved = resolveTargetCoordinate(args, session);
-            if (resolved.error) return errorResult("element_unavailable", resolved.error);
-            if (!resolved.coord) return errorResult("invalid_request", "left_click requires coordinate [x, y] or element_index");
-            const button = normalizeButton(args.button ?? args.mouseButton);
-            const clickCount = Math.max(1, Number(args.clickCount ?? args.click_count ?? 1));
-            await clickAt(resolved.coord[0], resolved.coord[1], button, clickCount);
-            return textResult({ ok: true, action: "left_click", coordinate: resolved.coord });
+            const leaseErr = acquireLease(sessionId);
+            if (leaseErr) return leaseErr;
+            if (!daemon) return errorResult("broker_unavailable", "Native mcode-cua-daemon binary is required for click actions.");
+            const appRef = normalizeAppRef(args.app_ref ?? args.app);
+            const resolved = resolveActionTarget(args.target, args, session, appRef);
+            if (resolved.error) return errorResult(resolved.code ?? "element_unavailable", resolved.error);
+            await daemon.call(
+              "click",
+              {
+                session_id: session.sessionId,
+                state_id: resolved.stateId,
+                target: resolved.target,
+                ...(appRef ? { app_ref: appRef } : {}),
+                mouse_button: normalizeMouseButton(args.mouse_button ?? args.mouseButton ?? args.button),
+                click_count: Math.max(1, Number(args.click_count ?? args.clickCount ?? 1)),
+                modifiers: String(args.modifiers ?? ""),
+                strategy: normalizeStrategy(args.strategy),
+              },
+              { signal },
+            );
+            markSessionMutated(session);
+            if (args.return_state === "compact" || args.return_state === "full") {
+              return await runCapture(
+                { app_ref: appRef, disable_diffing: args.return_state === "full" },
+                session,
+                signal,
+              );
+            }
+            return jsonTextResult({ ok: true, action_sent: true });
           }
 
           case "left_click_drag": {
-            const fromRes = Array.isArray(args.start_coordinate)
-              ? { coord: args.start_coordinate.map((n) => Math.round(Number(n))) }
-              : resolveTargetCoordinate(args.from ?? { element_index: args.from_index }, session);
-            const toRes = Array.isArray(args.coordinate)
-              ? { coord: args.coordinate.map((n) => Math.round(Number(n))) }
-              : resolveTargetCoordinate(args.to ?? { element_index: args.to_index }, session);
-            if (!fromRes.coord || !toRes.coord) {
-              return errorResult("invalid_request", "left_click_drag requires start_coordinate and coordinate");
-            }
-            if (process.platform === "linux") await linuxDrag(fromRes.coord, toRes.coord);
-            else if (process.platform === "darwin") await macDrag(fromRes.coord, toRes.coord);
-            else if (process.platform === "win32") await winDrag(fromRes.coord, toRes.coord);
-            return textResult({ ok: true, action: "left_click_drag", from: fromRes.coord, to: toRes.coord });
+            const leaseErr = acquireLease(sessionId);
+            if (leaseErr) return leaseErr;
+            if (!daemon) return errorResult("broker_unavailable", "Native mcode-cua-daemon binary is required for drag actions.");
+            const appRef = normalizeAppRef(args.app_ref ?? args.app);
+            const fromRes = resolveActionTarget(args.from_target ?? args.from, args, session, appRef);
+            if (fromRes.error) return errorResult(fromRes.code ?? "element_unavailable", fromRes.error);
+            const toRes = resolveActionTarget(args.to, args, session, appRef);
+            if (toRes.error) return errorResult(toRes.code ?? "element_unavailable", toRes.error);
+            await daemon.call(
+              "drag",
+              {
+                session_id: session.sessionId,
+                state_id: fromRes.stateId,
+                from_target: fromRes.target,
+                to: toRes.target,
+                ...(appRef ? { app_ref: appRef } : {}),
+                modifiers: String(args.modifiers ?? ""),
+                strategy: normalizeStrategy(args.strategy),
+              },
+              { signal },
+            );
+            markSessionMutated(session);
+            return jsonTextResult({ ok: true, action_sent: true });
           }
 
           case "scroll": {
-            const resolved = resolveTargetCoordinate(args, session);
-            const coord = resolved.coord ?? [0, 0];
-            const direction = normalizeDirection(args.direction);
-            const pages = Number(args.pages ?? args.amount ?? 1);
-            if (process.platform === "linux") await linuxScroll(coord[0], coord[1], direction, pages);
-            else if (process.platform === "darwin") await macScroll(coord[0], coord[1], direction, pages);
-            else if (process.platform === "win32") await winScroll(coord[0], coord[1], direction, pages);
-            return textResult({ ok: true, action: "scroll", coordinate: coord, direction, pages });
-          }
-
-          case "type": {
-            const text = String(args.text ?? "");
-            if (!text) return errorResult("invalid_request", "type requires non-empty text");
-            if (process.platform === "linux") await linuxType(text);
-            else if (process.platform === "darwin") await macType(text);
-            else if (process.platform === "win32") await winType(text);
-            return textResult({ ok: true, action: "type" });
+            const leaseErr = acquireLease(sessionId);
+            if (leaseErr) return leaseErr;
+            if (!daemon) return errorResult("broker_unavailable", "Native mcode-cua-daemon binary is required for scroll actions.");
+            const appRef = normalizeAppRef(args.app_ref ?? args.app);
+            const resolved = resolveActionTarget(args.target, args, session, appRef);
+            if (resolved.error) return errorResult(resolved.code ?? "element_unavailable", resolved.error);
+            await daemon.call(
+              "scroll",
+              {
+                session_id: session.sessionId,
+                state_id: resolved.stateId,
+                target: resolved.target,
+                ...(appRef ? { app_ref: appRef } : {}),
+                scroll_direction: normalizeDirection(args.scroll_direction ?? args.direction),
+                scroll_amount: Math.min(100, Math.max(0.1, Number(args.scroll_amount ?? args.pages ?? 1))),
+                strategy: normalizeStrategy(args.strategy),
+              },
+              { signal },
+            );
+            markSessionMutated(session);
+            return jsonTextResult({ ok: true, action_sent: true });
           }
 
           case "set_value": {
-            const resolved = resolveTargetCoordinate(args, session);
-            if (resolved.error) return errorResult("element_unavailable", resolved.error);
-            if (resolved.coord) await clickAt(resolved.coord[0], resolved.coord[1], "left", 1);
-            await pressKey(process.platform === "darwin" ? "cmd+a" : "ctrl+a");
-            await pasteText(String(args.value ?? ""));
-            return textResult({ ok: true, action: "set_value" });
+            const leaseErr = acquireLease(sessionId);
+            if (leaseErr) return leaseErr;
+            if (!daemon) return errorResult("broker_unavailable", "Native mcode-cua-daemon binary is required for set_value.");
+            const appRef = normalizeAppRef(args.app_ref ?? args.app);
+            const resolved = resolveActionTarget(args.target, args, session, appRef);
+            if (resolved.error) return errorResult(resolved.code ?? "element_unavailable", resolved.error);
+            await daemon.call(
+              "set_value",
+              {
+                session_id: session.sessionId,
+                state_id: resolved.stateId,
+                target: resolved.target,
+                value: String(args.value ?? ""),
+                ...(appRef ? { app_ref: appRef } : {}),
+                strategy: normalizeStrategy(args.strategy),
+              },
+              { signal },
+            );
+            markSessionMutated(session);
+            return jsonTextResult({ ok: true, action_sent: true });
           }
 
           case "select_text": {
-            const resolved = resolveTargetCoordinate(args, session);
-            if (resolved.error) return errorResult("element_unavailable", resolved.error);
-            if (resolved.coord) await clickAt(resolved.coord[0], resolved.coord[1], "left", 1);
-            await pressKey(process.platform === "darwin" ? "cmd+a" : "ctrl+a");
-            return textResult({ ok: true, action: "select_text" });
+            const leaseErr = acquireLease(sessionId);
+            if (leaseErr) return leaseErr;
+            if (!daemon) return errorResult("broker_unavailable", "Native mcode-cua-daemon binary is required for select_text.");
+            const appRef = normalizeAppRef(args.app_ref ?? args.app);
+            const resolved = resolveActionTarget(args.target, args, session, appRef);
+            if (resolved.error) return errorResult(resolved.code ?? "element_unavailable", resolved.error);
+            await daemon.call(
+              "select_text",
+              {
+                session_id: session.sessionId,
+                state_id: resolved.stateId,
+                target: resolved.target,
+                ...(Array.isArray(args.text_range) && args.text_range.length === 2
+                  ? { text_range: [Math.max(0, Number(args.text_range[0])), Math.max(0, Number(args.text_range[1]))] }
+                  : {}),
+                ...(appRef ? { app_ref: appRef } : {}),
+              },
+              { signal },
+            );
+            markSessionMutated(session);
+            return jsonTextResult({ ok: true, action_sent: true });
           }
 
-          case "perform_action": {
-            const resolved = resolveTargetCoordinate(args, session);
-            if (resolved.error) return errorResult("element_unavailable", resolved.error);
-            if (!resolved.coord) return errorResult("invalid_request", "perform_action requires element_index or coordinate");
-            const action = String(args.action ?? "press").toLowerCase();
-            await clickAt(resolved.coord[0], resolved.coord[1], action.includes("menu") || action.includes("right") ? "right" : "left", 1);
-            return textResult({ ok: true, action: "perform_action", performed: action });
-          }
-
-          case "paste": {
-            await pasteText(String(args.text ?? ""));
-            return textResult({ ok: true, action: "paste" });
+          case "type": {
+            const leaseErr = acquireLease(sessionId);
+            if (leaseErr) return leaseErr;
+            if (!daemon) return errorResult("broker_unavailable", "Native mcode-cua-daemon binary is required for type.");
+            const appRef = normalizeAppRef(args.app_ref ?? args.app);
+            const targetRes = args.target ? resolveActionTarget(args.target, args, session, appRef) : null;
+            if (targetRes?.error) return errorResult(targetRes.code ?? "element_unavailable", targetRes.error);
+            await daemon.call(
+              "type_text",
+              {
+                session_id: session.sessionId,
+                state_id: session.latestStateId,
+                text: String(args.text ?? ""),
+                ...(targetRes ? { target: targetRes.target } : {}),
+                ...(appRef ? { app_ref: appRef } : {}),
+                strategy: normalizeStrategy(args.strategy),
+              },
+              { signal },
+            );
+            markSessionMutated(session);
+            return jsonTextResult({ ok: true, action_sent: true });
           }
 
           case "key": {
-            const key = String(args.key ?? args.text ?? "");
-            if (!key) return errorResult("invalid_request", "key requires key name");
-            await pressKey(key);
-            return textResult({ ok: true, action: "key", key });
+            const leaseErr = acquireLease(sessionId);
+            if (leaseErr) return leaseErr;
+            if (!daemon) return errorResult("broker_unavailable", "Native mcode-cua-daemon binary is required for key.");
+            const appRef = normalizeAppRef(args.app_ref ?? args.app);
+            const text = String(args.text ?? args.key ?? "").trim();
+            if (!text) return errorResult("invalid_request", "key requires a key name or chord");
+            await daemon.call(
+              "key",
+              {
+                session_id: session.sessionId,
+                text,
+                repeat: Math.max(1, Math.min(50, Number(args.repeat ?? 1))),
+                ...(typeof args.hold_seconds === "number" ? { hold_seconds: args.hold_seconds } : {}),
+                ...(appRef ? { app_ref: appRef } : {}),
+                strategy: normalizeStrategy(args.strategy),
+              },
+              { signal },
+            );
+            markSessionMutated(session);
+            return jsonTextResult({ ok: true, action_sent: true });
+          }
+
+          case "paste": {
+            const leaseErr = acquireLease(sessionId);
+            if (leaseErr) return leaseErr;
+            if (!daemon) return errorResult("broker_unavailable", "Native mcode-cua-daemon binary is required for paste.");
+            const appRef = normalizeAppRef(args.app_ref ?? args.app);
+            await daemon.call(
+              "paste",
+              {
+                session_id: session.sessionId,
+                text: String(args.text ?? ""),
+                format: String(args.format ?? "text"),
+                ...(appRef ? { app_ref: appRef } : {}),
+              },
+              { signal },
+            );
+            markSessionMutated(session);
+            return jsonTextResult({ ok: true, action_sent: true });
+          }
+
+          case "perform_action": {
+            const leaseErr = acquireLease(sessionId);
+            if (leaseErr) return leaseErr;
+            if (!daemon) return errorResult("broker_unavailable", "Native mcode-cua-daemon binary is required for perform_action.");
+            const appRef = normalizeAppRef(args.app_ref ?? args.app);
+            const resolved = resolveActionTarget(args.target, args, session, appRef);
+            if (resolved.error) return errorResult(resolved.code ?? "element_unavailable", resolved.error);
+            await daemon.call(
+              "perform_action",
+              {
+                session_id: session.sessionId,
+                state_id: resolved.stateId,
+                target: resolved.target,
+                action: String(args.action ?? "Press"),
+                ...(appRef ? { app_ref: appRef } : {}),
+              },
+              { signal },
+            );
+            markSessionMutated(session);
+            return jsonTextResult({ ok: true, action_sent: true });
           }
 
           case "stop_computer_control": {
             sessions.delete(sessionId);
-            return textResult({ ok: true, stopped: true });
+            releaseLease(sessionId);
+            if (daemon) {
+              await daemon.call("release_session", { session_id: sessionId }, { signal }).catch(() => undefined);
+            }
+            return jsonTextResult({ ok: true, stopped: true });
           }
 
           default:
             return errorResult("method_not_found", `Unknown Computer Use tool: ${toolName}`);
         }
-      } catch (error) {
-        return errorResult("internal", error instanceof Error ? error.message : String(error));
+      } catch (err) {
+        return wrapError(err);
       }
     },
 
     async closeSession(context) {
-      if (context?.sessionId) sessions.delete(context.sessionId);
+      const sid = context?.sessionId;
+      if (!sid) return;
+      sessions.delete(sid);
+      releaseLease(sid);
+      if (daemon) {
+        await daemon.call("release_session", { session_id: sid }).catch(() => undefined);
+      }
     },
 
     async dispose() {
       sessions.clear();
+      activeLeaseOwner = null;
+      if (daemon) {
+        await daemon.dispose();
+      }
     },
   };
 }

@@ -100,6 +100,15 @@ const runtimeModuleLookupRoots = [
   resolve(workspaceRoot, "node_modules", ".pnpm", "node_modules"),
 ];
 const desktopDistDir = process.env.MCODE_DESKTOP_DIST_DIR || "dist";
+const nativeCuaDaemonFileName =
+  targetPlatform.os === "win32" ? "mcode-cua-daemon.exe" : "mcode-cua-daemon";
+const nativeCuaDaemonSource = resolve(
+  workspaceRoot,
+  "packages/mcode-cua/bin",
+  `${targetPlatform.os}-${targetPlatform.arch}`,
+  nativeCuaDaemonFileName,
+);
+const hasNativeCuaDaemonBinary = existsSync(nativeCuaDaemonSource);
 const bundledCuaHelperSource = resolve(
   desktopPackageRoot,
   "bundled-cua-helper",
@@ -957,6 +966,16 @@ export default {
         ]
       : []),
     { from: resolve(workspaceRoot, noticesFileName), to: noticesFileName },
+    ...(hasNativeCuaDaemonBinary
+      ? [
+          {
+            // 原生 Rust Computer Use 守护进程（macOS AX+CG / Windows UIA / Linux AT-SPI2+Wayland Portal+X11）。
+            // 运行时通过 process.resourcesPath/cua-daemon/mcode-cua-daemon[.exe] 解析；macOS 随主包一并签名公证。
+            from: nativeCuaDaemonSource,
+            to: `cua-daemon/${nativeCuaDaemonFileName}`,
+          },
+        ]
+      : []),
     ...(targetPlatform.os === "darwin"
       ? [
           ...(shouldPackageComputerUseHelper

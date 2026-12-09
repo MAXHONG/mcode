@@ -21,6 +21,7 @@ export interface ComputerUseRuntimeExecuteInput {
 }
 
 export interface ComputerUseRuntime {
+  readonly backend?: string;
   // 公共 broker 读取 MCP 元数据；占位返回同一结果类型，避免导出后丢失契约。
   execute(input: ComputerUseRuntimeExecuteInput): Promise<CallToolResult>;
   closeSession(context: ComputerUseRuntimeContext): Promise<void>;
