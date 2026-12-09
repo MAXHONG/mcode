@@ -6,6 +6,7 @@ import {
   sessionCreateTelemetrySchema,
   type IPlatformService,
   type RemoteTarget,
+  type UpdateStatePayload,
   type WebRemoteControlStatus,
 } from "@mcode/shared";
 import { playTaskNotificationSound } from "@mcode/ui";
@@ -38,6 +39,149 @@ async function requestServerWebRemoteControl<T>(
   return payload as T;
 }
 
+const WEB_UPDATE_POLL_INTERVAL_MS = 3 * 60 * 1000;
+const WEB_UPDATE_PROGRESS_POLL_MS = 1000;
+
+function createWebSelfUpdateBridge(enabledByEnvironment: boolean) {
+  let latestState: UpdateStatePayload = { kind: "idle", enabled: false };
+  const stateListeners = new Set<(state: UpdateStatePayload) => void>();
+  const readyListeners = new Set<(version: string) => void>();
+  let pollTimer: number | null = null;
+  let progressTimer: number | null = null;
+  let supported = enabledByEnvironment;
+
+  const notify = (next: UpdateStatePayload) => {
+    const prevKind = latestState.kind;
+    latestState = next;
+    for (const listener of stateListeners) {
+      listener(next);
+    }
+    if (next.kind === "update-downloaded" && prevKind !== "update-downloaded") {
+      for (const listener of readyListeners) {
+        listener(next.version);
+      }
+    }
+  };
+
+  const stopProgressPoll = () => {
+    if (progressTimer !== null) {
+      window.clearInterval(progressTimer);
+      progressTimer = null;
+    }
+  };
+
+  const fetchStatus = async (forceCheck = false): Promise<UpdateStatePayload> => {
+    if (!supported) return latestState;
+    try {
+      const response = await fetch(`/api/web-update/status${forceCheck ? "?check=1" : ""}`, {
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+      if (!response.ok) {
+        if (response.status === 404) supported = false;
+        return latestState;
+      }
+      const data = (await response.json()) as { state?: UpdateStatePayload };
+      if (data.state) {
+        if (!data.state.enabled) supported = false;
+        notify(data.state);
+        if (data.state.kind !== "download-progress") {
+          stopProgressPoll();
+        }
+      }
+      return latestState;
+    } catch {
+      return latestState;
+    }
+  };
+
+  const ensurePolling = () => {
+    if (!supported || pollTimer !== null || typeof window === "undefined") return;
+    void fetchStatus(false);
+    pollTimer = window.setInterval(() => {
+      void fetchStatus(false);
+    }, WEB_UPDATE_POLL_INTERVAL_MS);
+  };
+
+  const startDownload = async (): Promise<void> => {
+    if (!supported) return;
+    try {
+      const response = await fetch("/api/web-update/apply", {
+        method: "POST",
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+      if (!response.ok) return;
+      const data = (await response.json().catch(() => ({}))) as { state?: UpdateStatePayload };
+      if (data.state) notify(data.state);
+      stopProgressPoll();
+      progressTimer = window.setInterval(() => {
+        void fetchStatus(false);
+      }, WEB_UPDATE_PROGRESS_POLL_MS);
+    } catch {
+      // 网络失败时等待下次轮询重试
+    }
+  };
+
+  const restartAndReload = async (): Promise<void> => {
+    if (!supported) return;
+    try {
+      const response = await fetch("/api/web-update/restart", {
+        method: "POST",
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+      if (!response.ok) return;
+      // 等待父进程 runner.mjs 拉起新版服务并重新监听同一端口，就绪后自动刷新页面。
+      const deadline = Date.now() + 30_000;
+      const waitReload = async () => {
+        while (Date.now() < deadline) {
+          await new Promise((r) => window.setTimeout(r, 800));
+          try {
+            const ping = await fetch("/api/server-info", {
+              cache: "no-store",
+              credentials: "same-origin",
+            });
+            if (ping.ok) {
+              window.location.reload();
+              return;
+            }
+          } catch {
+            // 重启窗口期内连接被拒属正常现象，继续等待
+          }
+        }
+        window.location.reload();
+      };
+      void waitReload();
+    } catch {
+      // ignore
+    }
+  };
+
+  return {
+    onUpdateReady: (callback: (version: string) => void) => {
+      readyListeners.add(callback);
+      ensurePolling();
+      return () => {
+        readyListeners.delete(callback);
+      };
+    },
+    onUpdateStateChanged: (callback: (state: UpdateStatePayload) => void) => {
+      stateListeners.add(callback);
+      ensurePolling();
+      return () => {
+        stateListeners.delete(callback);
+      };
+    },
+    getUpdateState: () => {
+      ensurePolling();
+      return fetchStatus(false);
+    },
+    downloadUpdate: () => startDownload(),
+    quitAndInstallUpdate: () => restartAndReload(),
+  };
+}
+
 export function createWebPlatform(options?: {
   externalWebRemoteControlProxy?: WebRemoteControlPlatformProxy;
   /** Mcode：Linux Web 发行版由服务端发起手机扫码远控（/api/server-info 声明 webRemoteControl）。 */
@@ -47,6 +191,7 @@ export function createWebPlatform(options?: {
 }): IPlatformService {
   const platformProxy = options?.externalWebRemoteControlProxy;
   const serverWebRemoteControl = options?.serverWebRemoteControl === true && !platformProxy;
+  const webUpdateBridge = createWebSelfUpdateBridge(!platformProxy);
 
   return {
     ...(options?.webAccount ? { webAccount: options.webAccount } : {}),
@@ -241,14 +386,12 @@ export function createWebPlatform(options?: {
       }),
     clearEmbeddedBrowserData: () =>
       Promise.resolve({ success: false, error: "Not supported in web mode" }),
-    // IPlatformService 新增更新提示能力后，Web fallback 没有同步补齐空实现，
-    // 根级 typecheck 会直接失败，连与桌面端无关的改动都没法完成校验。
-    // Web 端当前没有桌面更新器，先显式 no-op，保持接口完整且不改变现有行为。
-    onUpdateReady: () => () => {},
+    // Linux Web 发行版通过 /api/web-update/* 支持每 3 分钟自动检测与点击在线升级重启。
+    onUpdateReady: webUpdateBridge.onUpdateReady,
     onUpdateCheckResult: () => () => {},
-    onUpdateStateChanged: () => () => {},
-    getUpdateState: () => Promise.resolve({ kind: "idle", enabled: true }),
-    downloadUpdate: () => Promise.resolve(),
+    onUpdateStateChanged: webUpdateBridge.onUpdateStateChanged,
+    getUpdateState: webUpdateBridge.getUpdateState,
+    downloadUpdate: webUpdateBridge.downloadUpdate,
     cancelUpdateDownload: () => Promise.resolve(),
     getDesktopSessionActivity: () => Promise.resolve({ runningAgentSessionCount: 0 }),
     getDesktopZoomLevel: () => Promise.resolve({ zoomLevel: 0 }),
@@ -256,7 +399,7 @@ export function createWebPlatform(options?: {
     onPostUpdateReleaseNotes: () => () => {},
     acknowledgePostUpdateReleaseNotes: () => Promise.resolve(),
     skipUpdateVersion: () => Promise.resolve(),
-    quitAndInstallUpdate: () => Promise.resolve(),
+    quitAndInstallUpdate: webUpdateBridge.quitAndInstallUpdate,
     getInstalledEditors: () => Promise.resolve([]),
     getFileApplications: () => Promise.resolve([]),
     openFileWithApplication: () => Promise.resolve({ success: false, error: "not_supported" }),

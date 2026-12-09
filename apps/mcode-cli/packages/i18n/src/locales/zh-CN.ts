@@ -104,9 +104,9 @@ Slash Commands:
       typePrompt: "输入问题后按 Enter。",
     },
     loginRequired: {
-      help: "输入 /model 查看模型，或输入 /login 连接 Coding Plan 账号。",
-      message: "没有可用模型，请配置 Provider 或输入 /login 登录。",
-      status: "没有可用模型，请配置 Provider 或输入 /login 登录。",
+      help: "输入 /login 粘贴 API Key 或连接账号，或运行 `mcode --web` 在图形界面配置 OpenAI/Anthropic/Gemini/自定义模型；升级请运行 `mcode update`。",
+      message: "还没有配置可用模型。输入 /login 配置 API Key，或运行 `mcode --web` 在网页设置中配置任意模型。",
+      status: "还没有配置可用模型：输入 /login 配置 API Key，或运行 `mcode --web` 配置任意模型。",
       title: "需要配置模型",
     },
     loginSetup: {

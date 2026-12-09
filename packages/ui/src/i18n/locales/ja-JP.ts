@@ -804,7 +804,7 @@ const jaJP: Record<string, string> = {
   "manualClaimPlan.claim.share.copyImageSucceeded": "画像をコピーしました",
   "manualClaimPlan.claim.share.actionFailed": "共有操作に失敗しました。もう一度お試しください。",
   "manualClaimPlan.claim.share.twitterText":
-    "Mcode で {subtitle}を受け取りました。Mcode をダウンロード・インストールして、あなたも受け取りましょう。https://zcode.z.ai",
+    "Mcode で {subtitle}を受け取りました。Mcode をダウンロード・インストールして、あなたも受け取りましょう。https://mcode.hjh.im",
   "manualClaimPlan.claim.share.twitterTextLabel": "Twitter/X 投稿テキスト",
   // Common
   "common.loading": "読み込み中...",
@@ -8703,7 +8703,7 @@ const jaJP: Record<string, string> = {
   "globalNotice.highspeed.speedSummary": "HighSpeed · {duration}",
   "globalNotice.highspeed.lessWaiting": "待ち時間を {percent}% 短縮",
   "globalNotice.highspeed.copySummary":
-    "Mcode の Highspeed カードを使って {duration} 秒短縮しました。ぜひ試してみてください。Mcode のダウンロード: https://zcode.z.ai",
+    "Mcode の Highspeed カードを使って {duration} 秒短縮しました。ぜひ試してみてください。Mcode のダウンロード: https://mcode.hjh.im",
   "globalNotice.highspeed.imageSummary": "{tokens} トークン · {duration}秒 短縮",
   "globalNotice.highspeed.close": "Highspeed の共有カードを閉じる",
   "remoteSync.title": "データ同期",

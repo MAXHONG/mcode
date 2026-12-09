@@ -772,7 +772,7 @@ const koKR: Record<string, string> = {
   "manualClaimPlan.claim.share.copyImageSucceeded": "이미지가 복사되었습니다",
   "manualClaimPlan.claim.share.actionFailed": "공유 작업에 실패했습니다. 다시 시도하세요.",
   "manualClaimPlan.claim.share.twitterText":
-    "Mcode에서 {subtitle}을(를) 받았어요. Mcode를 다운로드하고 설치해서 받아 보세요. https://zcode.z.ai",
+    "Mcode에서 {subtitle}을(를) 받았어요. Mcode를 다운로드하고 설치해서 받아 보세요. https://mcode.hjh.im",
   "manualClaimPlan.claim.share.twitterTextLabel": "Twitter/X 게시물 텍스트",
   // Common
   "common.loading": "로드 중...",
@@ -8497,7 +8497,7 @@ const koKR: Record<string, string> = {
   "globalNotice.highspeed.speedSummary": "HighSpeed · {duration}",
   "globalNotice.highspeed.lessWaiting": "대기 시간 {percent}% 단축",
   "globalNotice.highspeed.copySummary":
-    "Mcode Highspeed 카드로 {duration}초를 절약했습니다. 한번 사용해 보세요. Mcode 다운로드 https://zcode.z.ai",
+    "Mcode Highspeed 카드로 {duration}초를 절약했습니다. 한번 사용해 보세요. Mcode 다운로드 https://mcode.hjh.im",
   "globalNotice.highspeed.imageSummary": "{tokens} 토큰 · {duration}초 절약",
   "globalNotice.highspeed.close": "Highspeed 공유 카드 닫기",
   "remoteSync.title": "데이터 동기화",
