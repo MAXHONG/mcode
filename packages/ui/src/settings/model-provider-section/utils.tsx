@@ -1,5 +1,9 @@
 import type { ReactNode } from "react";
-import { type BuiltinModelProviderId, type OAuthProviderId } from "@mcode/shared";
+import {
+  BUILTIN_MODEL_PROVIDER_IDS,
+  type BuiltinModelProviderId,
+  type OAuthProviderId,
+} from "@mcode/shared";
 import { PackageIcon } from "lucide-react";
 import { ProviderLogo } from "./ProviderLogo.js";
 import {
@@ -33,6 +37,14 @@ export function resolveOAuthProviderIdByPreset(
 export function resolveModelProviderNavLogo(item: ModelProviderNavItem) {
   // 品牌主入口沿用 Start 导航 ID，但不能因此显示体验套餐图标。
   if (item.type === "preset") return item.logo;
+  // 修复原因：account:bigmodel-start-plan 与 account:zai-start-plan 在内置配置中可能共用 Z 图标，
+  // 导致两个 Start Plan 在侧栏难以区分。按所属品牌显式指定 builtin 图标。
+  if (item.type === "codingPlan" && item.presetId === BUILTIN_MODEL_PROVIDER_IDS.bigmodelStartPlan) {
+    return { type: "builtin" as const, key: "bigmodel" };
+  }
+  if (item.type === "codingPlan" && item.presetId === BUILTIN_MODEL_PROVIDER_IDS.zaiStartPlan) {
+    return { type: "builtin" as const, key: "zai" };
+  }
   return "provider" in item ? item.provider?.config.logo : undefined;
 }
 

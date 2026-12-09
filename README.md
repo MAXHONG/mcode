@@ -56,6 +56,7 @@ v3.15.6 起从官网检查更新。v3.15.2 – v3.15.5 仍读取 GitHub Releases
 
 ## 更新
 
+- 2026-12-08：v4.0.13 — ① 修复「模型设置 → 智谱」登录后侧栏同时出现两个同名 `Start Plan` 导致混淆的问题：登录后仅展示当前登录账号对应区域的唯一 Start Plan，并将名称与图标明确区分为 `Z.ai Start Plan`（Z.ai 图标）与 `BigModel Start Plan`（BigModel 图标），同时保留上方 `Z.ai` / `BigModel` 双主入口二选一登录；② 彻底打通 Ubuntu / Linux 桌面版「电脑控制（Computer Use）」全链路：放开设置页、插件页与输入框入口的 Linux 桌面门控，将开源 `@mcode/mcode-cua` 进程内运行时接入桌面 Host 与 `node-repl-host`，并增强 Ubuntu GNOME Wayland 下的 AT-SPI2 窗口枚举与截屏回退。
 - 2026-12-08：v4.0.12 — 优化 Anthropic 协议「发现模型」体验：当 Base URL 带 `/v1` 且 `/v1/models` 返回 404 时自动回退尝试无 `/v1` 的 `/models` 路径；若所有候选地址均返回 404（服务端未开放 `/models` 列表接口），展示清晰指引提示用户通过「添加模型」手动输入模型 ID 并自动套用智能配置。
 - 2026-12-08：v4.0.11 — 修复 Gemini 与新版 Claude 模型在智能配置下不显示思考过程的问题：① 为原生 Google Gemini 协议（Gemini 3/4 与 Gemini 2.5）在 `generationConfig.thinkingConfig` 中显式开启 `"includeThoughts": true`；② 为 `anthropic-messages` 协议下的 Claude 4.6/4.7/4.8/5/5.5（含 `claude-opus-5-5`、`claude-sonnet-5-5` 等）在 `thinking` 中显式开启 `"display": "summarized"`（解决 Anthropic adaptive thinking 默认省略思考文本的问题）；③ 修复内置规则合成时 `modelApiRules` 错插到上游 `.*` catch-all 之前导致 Mcode 协议规则被覆盖的问题。
 - 2026-12-08：v4.0.10 — ① 修复 Windows 应用内下载更新后点击「重启以更新」无反应且不重启的问题：社区未签名 Windows 构建不再执行强 Authenticode 签名校验（仍完整保留 HTTPS + `latest.yml` SHA-512 校验），并在更新启动失败时弹出明确错误提示（注：4.0.0–4.0.9 的旧版 Windows 用户需从官网下载覆盖安装一次 `v4.0.10`，此后即可正常应用内一键重启更新）；② 将对话「工作中」加载动效中的残留 ZCode 点阵 `Z` 图标替换为 Mcode 点阵 `M` 图标。

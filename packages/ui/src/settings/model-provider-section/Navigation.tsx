@@ -75,7 +75,8 @@ export function resolveModelProviderSideNavLabel(item: ModelProviderNavItem): st
     return resolveModelProviderFamilySpecByProviderId(item.presetId)?.label ?? item.label;
   }
   if (item.type === "codingPlan" && isStartPlanModelProviderId(item.presetId)) {
-    return "Start Plan";
+    const familyLabel = resolveModelProviderFamilySpecByProviderId(item.presetId)?.label;
+    return familyLabel ? `${familyLabel} Start Plan` : "Start Plan";
   }
   return item.label;
 }

@@ -50,6 +50,7 @@ interface ComputerUseSectionProps {
   isDesktop?: boolean;
   isMacDesktop?: boolean;
   isWindowsDesktop?: boolean;
+  isLinuxDesktop?: boolean;
   workspacePath?: string | null;
   workspaceIdentity?: string;
   remoteSessionId?: string | null;
@@ -62,6 +63,7 @@ export function ComputerUseSection({
   isDesktop = false,
   isMacDesktop,
   isWindowsDesktop = false,
+  isLinuxDesktop = false,
   workspacePath,
   workspaceIdentity,
   remoteSessionId,
@@ -78,15 +80,19 @@ export function ComputerUseSection({
     !remoteSessionId &&
     !remoteTarget &&
     !(workspaceIdentity?.trim() && isRemoteWorkspaceIdentity(workspaceIdentity.trim()));
-  // Windows 只复用插件总开关；macOS 才具备 TCC 权限、Helper 状态和附加设置能力。
+  // Windows 与 Linux 只复用插件总开关；macOS 才具备 TCC 权限、Helper 状态和附加设置能力。
   const supportsLocalMacWorkspace =
     !isWindowsDesktop &&
+    !isLinuxDesktop &&
     (isMacDesktop ?? supportsLocalMacCuaPermissionOnboarding(platform)) &&
     isLocalWorkspace;
   const supportsLocalWindowsWorkspace = isWindowsDesktop && isLocalWorkspace;
-  const supportsComputerUseSettings = supportsLocalMacWorkspace || supportsLocalWindowsWorkspace;
+  const supportsLocalLinuxWorkspace =
+    (isLinuxDesktop || (isDesktop && !isMacDesktop && !isWindowsDesktop)) && isLocalWorkspace;
+  const supportsComputerUseSettings =
+    supportsLocalMacWorkspace || supportsLocalWindowsWorkspace || supportsLocalLinuxWorkspace;
   const availability = resolveComputerUseAvailability({
-    isDesktop: isDesktop || isWindowsDesktop || supportsLocalMacWorkspace,
+    isDesktop: isDesktop || isWindowsDesktop || isLinuxDesktop || supportsLocalMacWorkspace,
     isMacDesktop: isMacDesktop || supportsLocalMacWorkspace,
     isWindowsDesktop,
     remoteSessionId,
