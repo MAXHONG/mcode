@@ -36,7 +36,7 @@
 ## 回归验证
 
 - 预期行为：普通退出在 macOS/Linux/Windows 的 ready 状态下不执行安装准备、不调用安装器、不安排 relaunch。安装失败后的新进程即使重新发现同一 pending 包，普通退出也应正常结束；这一恢复路径须经过真实启动恢复入口单独验收，不能用下面的 ready 状态注入场景替代。
-- deb 回归复用锁定依赖的 `DebUpdater`，通过隔离命令执行边界验证安装成功、提权失败和恢复；不在开发机执行真实包管理器。真实 Ubuntu deb 的提权 UI、文件替换与版本升级需要独立实机验收。
+- Linux 打包态自 v4.2.1 起改为「先安装校验、再退出重启」（`docs/desktop/linux-update-install-first.md`），不再经由 `DebUpdater.quitAndInstall()` 在退出阶段同步提权。smoke 替换 `linux-update-installer` 边界，验证安装成功后才执行退出准备、授权失败时应用不退出且可在原窗口重试；安装器自身的命令构造、失败映射与版本校验由 `packages/desktop/test/linuxUpdateInstaller.test.ts` 覆盖。不在开发机执行真实包管理器，真实 Ubuntu deb 的提权 UI、文件替换与版本升级需要独立实机验收。
 - 现行 Electron smoke 覆盖挂起检查不阻塞 ready 安装、准备期间新版本事件与重复 IPC，以及原生错误恢复。安装与 Host/Agent 清理均只交接一次；历史 App 单测已退役，不作为现行覆盖。
 - Electron 进程级 smoke 使用真实 `MacUpdater.quitAndInstall()`、renderer IPC 与 `app.before-quit`，控制原生 staging 回调在安装调用返回后到达；断言安装仅发起一次且进程正常退出。原生更新器使用夹具，不替换用户应用或执行真实 ShipIt 安装。
 - 签名发布包的 ShipIt 文件替换和自动重启仍需发布前验证，不以 smoke 代替。
@@ -48,8 +48,8 @@
 - 默认 / `--pending-check` / `--preparing-download-failure`：Mac 异步安装交接、挂起检查及准备期重复命令。
 - `--native-install-error`：Mac staging 失败只恢复重启一次。
 - `--ordinary-quit`：Mac 已下载包不拦截普通退出。
-- `--linux-deb`：真实 DebUpdater 在非 root、`isAdminRightsRequired=false` 时仍调用 pkexec；仅命令执行边界被替换。
-- `--linux-deb --native-install-error`：模拟提权失败，服务清理后只恢复重启一次。
+- `--linux-deb`：顺序为「授权说明 → 安装并校验 → 退出准备 → 保留提权能力的重启 → exit(0)」；不调用 electron-updater `quitAndInstall()`，DebUpdater 的命令边界一旦被调用即判失败。
+- `--linux-deb --native-install-error`：首次安装返回授权取消，应用保持运行、不执行退出准备，ready 状态带 `install-failed{reason: cancelled, manualCommand}`；同一窗口再次点击后安装成功才退出重启。
 - `--linux-deb --ordinary-quit`：更新器初始化后，通过 `update-downloaded` 事件注入 ready 状态，再验证普通退出不安装也不 relaunch。夹具不准备持久化 pending 数据，也不经过 `hydratePendingPostUpdateReleaseNotes()`，因此不覆盖新进程从 pending 包恢复状态的路径。
 
 本机使用 macOS Electron 执行 Linux updater 分支，不代表已经验证真实 Linux 的授权对话框、包管理器或安装版本变化。

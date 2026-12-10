@@ -1,7 +1,13 @@
 use crate::image_util::{encode_png_bytes, encode_rgba_screenshot};
-use crate::platform::{find_matching_app, is_interactive_kind, with_preserved_clipboard, NativePlatform};
+use crate::platform::linux_support::{
+    decode_atspi_states, file_uri_to_path, find_executable_in_path, normalize_hold_seconds, AtspiStates,
+};
+use crate::platform::snapshot_store::SnapshotStore;
+use crate::platform::{
+    find_matching_app, is_app_frontmost, is_interactive_kind, with_preserved_clipboard, NativePlatform,
+};
 use crate::protocol::{
-    compute_fingerprint, parse_key_chord, render_ax_tree, ActionStrategy, ActionTarget, AppInfo,
+    append_truncation_note, compute_fingerprint, parse_key_chord, render_ax_tree, ActionStrategy, ActionTarget, AppInfo,
     AppRef, AxElement, Bounds, CaptureAppParams, CaptureResult, ClickParams, DaemonError,
     DragParams, HealthResult, KeyParams, MouseButton, PasteParams, PerformActionParams,
     ScreenshotPayload, ScrollDirection, ScrollParams, SelectTextParams, SetValueParams, TypeParams,
@@ -13,7 +19,19 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::mpsc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// AT-SPI / 会话总线单次 D-Bus 方法调用超时（spec §4.12）。
+const DBUS_METHOD_TIMEOUT: Duration = Duration::from_secs(1);
+/// 单次 capture_app 的 AT-SPI 遍历总 deadline；超时返回部分树并标记 truncated。
+const CAPTURE_TRAVERSAL_DEADLINE: Duration = Duration::from_secs(6);
+/// list_apps / list_windows 遍历的总 deadline。
+const LIST_TRAVERSAL_DEADLINE: Duration = Duration::from_secs(4);
+/// 单节点子元素上限；超出部分不遍历并标记 truncated。
+const MAX_CHILDREN_PER_NODE: i32 = 200;
+/// Wayland portal 截图等待 Response 信号的上限。
+const PORTAL_RESPONSE_TIMEOUT: Duration = Duration::from_secs(5);
 use x11rb::connection::Connection as X11Connection;
 use x11rb::protocol::xproto::{ConnectionExt as XprotoExt, ImageFormat};
 use x11rb::protocol::xtest::ConnectionExt as XtestExt;
@@ -44,22 +62,50 @@ pub struct LinuxPlatform {
     atspi_conn: Option<DbusConnection>,
     session_bus: Option<DbusConnection>,
     x11: Option<(RustConnection, usize)>,
-    snapshots: HashMap<String, FrozenSnapshot>,
-    latest_state_by_session: HashMap<String, String>,
+    snapshots: SnapshotStore<FrozenSnapshot>,
     seq: u64,
+}
+
+/// 一次 AT-SPI 遍历的预算：总 deadline + 是否发生截断（及原因）。
+struct Traversal {
+    deadline: Instant,
+    truncated: Option<&'static str>,
+}
+
+impl Traversal {
+    fn new(budget: Duration) -> Self {
+        Self {
+            deadline: Instant::now() + budget,
+            truncated: None,
+        }
+    }
+
+    /// deadline 已过时记录截断原因并返回 true。
+    fn expired(&mut self) -> bool {
+        if Instant::now() >= self.deadline {
+            self.truncated
+                .get_or_insert("accessibility traversal deadline exceeded");
+            true
+        } else {
+            false
+        }
+    }
+
+    fn mark(&mut self, reason: &'static str) {
+        self.truncated.get_or_insert(reason);
+    }
 }
 
 impl LinuxPlatform {
     pub fn new() -> Self {
-        let session_bus = DbusConnection::session().ok();
+        let session_bus = connect_session_bus();
         let atspi_conn = connect_atspi(session_bus.as_ref());
         let x11 = x11rb::connect(None).ok();
         Self {
             atspi_conn,
             session_bus,
             x11,
-            snapshots: HashMap::new(),
-            latest_state_by_session: HashMap::new(),
+            snapshots: SnapshotStore::new(),
             seq: 0,
         }
     }
@@ -67,7 +113,7 @@ impl LinuxPlatform {
     fn ensure_atspi(&mut self) -> Option<&DbusConnection> {
         if self.atspi_conn.is_none() {
             if self.session_bus.is_none() {
-                self.session_bus = DbusConnection::session().ok();
+                self.session_bus = connect_session_bus();
             }
             self.atspi_conn = connect_atspi(self.session_bus.as_ref());
         }
@@ -89,21 +135,10 @@ impl LinuxPlatform {
         state_id: Option<&str>,
         index: usize,
     ) -> Result<&FrozenElement, DaemonError> {
-        let key = state_id
-            .map(str::to_string)
-            .or_else(|| self.latest_state_by_session.get(session_id).cloned())
-            .ok_or_else(|| {
-                DaemonError::new(
-                    "element_unavailable",
-                    "No active accessibility snapshot for this session. Observe with getAXState() first.",
-                )
-            })?;
-        let snap = self.snapshots.get(&key).ok_or_else(|| {
-            DaemonError::new(
-                "element_unavailable",
-                format!("Accessibility snapshot {key} has expired; call getAXState() again."),
-            )
-        })?;
+        let (_, snap) = self
+            .snapshots
+            .resolve(session_id, state_id)
+            .map_err(|e| e.into_daemon_error())?;
         snap.elements.get(index).ok_or_else(|| {
             DaemonError::new(
                 "element_unavailable",
@@ -141,6 +176,35 @@ impl LinuxPlatform {
                     b.y as f64 + b.height as f64 / 2.0,
                 ))
             }
+        }
+    }
+
+    /// 全局按键回退前确认目标 App 在前台（spec §4.11）。
+    /// 修复原因（v4.2.1）：set_value 在 EditableText 不可用时回退为「点击 + ctrl+a + ctrl+v」，
+    /// 旧实现不校验前台：目标窗口在后台时，全选 + 粘贴会落到用户当前前台窗口并覆盖其内容。
+    /// 目标 pid 优先取冻结快照所属 App，其次 app_ref；无法确认前台（无 AT-SPI 激活信息）时 fail-closed。
+    fn assert_target_frontmost_for_keyboard_fallback(
+        &mut self,
+        session_id: &str,
+        state_id: Option<&str>,
+        app_ref: Option<&AppRef>,
+        action: &str,
+    ) -> Result<(), DaemonError> {
+        let snapshot_pid = self
+            .snapshots
+            .resolve(session_id, state_id)
+            .ok()
+            .map(|(_, snap)| snap.app.pid);
+        let apps = self.list_apps()?;
+        let pid = snapshot_pid.or_else(|| app_ref.and_then(|r| find_matching_app(&apps, Some(r)).map(|a| a.pid)));
+        match pid {
+            Some(p) if is_app_frontmost(&apps, p) => Ok(()),
+            _ => Err(DaemonError::new(
+                "foreground_required",
+                format!(
+                    "{action} keyboard fallback refused: the target app is not confirmed frontmost, so ctrl+a / ctrl+v would edit the user's foreground window. Bring the app to front, or use an element that implements AT-SPI2 EditableText (strategy='a11y')."
+                ),
+            )),
         }
     }
 
@@ -242,9 +306,11 @@ impl LinuxPlatform {
             MouseButton::Middle => "2",
             MouseButton::Right => "3",
         };
+        let mut failures: Vec<String> = Vec::new();
         if command_exists("xdotool") {
-            let status = Command::new("xdotool")
-                .args([
+            match run_input_tool(
+                "xdotool",
+                &[
                     "mousemove",
                     "--sync",
                     &xi.to_string(),
@@ -253,10 +319,10 @@ impl LinuxPlatform {
                     "--repeat",
                     &click_count.to_string(),
                     btn_code,
-                ])
-                .status();
-            if status.map(|s| s.success()).unwrap_or(false) {
-                return Ok(());
+                ],
+            ) {
+                Ok(()) => return Ok(()),
+                Err(reason) => failures.push(reason),
             }
         }
         if command_exists("ydotool") {
@@ -265,18 +331,27 @@ impl LinuxPlatform {
                 MouseButton::Right => "0xC1",
                 MouseButton::Middle => "0xC2",
             };
-            let _ = Command::new("ydotool")
-                .args(["mousemove", "--absolute", "-x", &xi.to_string(), "-y", &yi.to_string()])
-                .status();
-            for _ in 0..click_count {
-                let _ = Command::new("ydotool").args(["click", ybtn]).status();
+            // 修复原因：旧实现不检查 ydotool 退出码，ydotoold 未运行时也返回成功（假成功）。
+            run_input_tool(
+                "ydotool",
+                &["mousemove", "--absolute", "-x", &xi.to_string(), "-y", &yi.to_string()],
+            )
+            .map_err(|reason| linux_input_error(&format!("pointer move failed: {reason}"), false))?;
+            for i in 0..click_count {
+                if let Err(reason) = run_input_tool("ydotool", &["click", ybtn]) {
+                    return Err(linux_input_error(&format!("click failed: {reason}"), i > 0));
+                }
             }
             return Ok(());
         }
 
-        Err(DaemonError::new(
-            "action_unavailable",
-            "No Linux pointer input backend available. On Wayland, prefer accessibility element actions or enable xdotool/ydotool.",
+        Err(linux_input_error(
+            &if failures.is_empty() {
+                "no pointer input backend available (XTest connection failed and xdotool/ydotool are not installed)".to_string()
+            } else {
+                failures.join("; ")
+            },
+            false,
         ))
     }
 
@@ -289,21 +364,20 @@ impl LinuxPlatform {
             }
         }
         if command_exists("xdotool") {
-            let status = Command::new("xdotool")
-                .args([
+            return run_input_tool(
+                "xdotool",
+                &[
                     "mousemove", "--sync", &x0.to_string(), &y0.to_string(),
                     "mousedown", "1",
                     "mousemove", "--sync", &x1.to_string(), &y1.to_string(),
                     "mouseup", "1",
-                ])
-                .status();
-            if status.map(|s| s.success()).unwrap_or(false) {
-                return Ok(());
-            }
+                ],
+            )
+            .map_err(|reason| linux_input_error(&format!("drag failed: {reason}"), false));
         }
-        Err(DaemonError::new(
-            "action_unavailable",
-            "No Linux drag backend available.",
+        Err(linux_input_error(
+            "no drag backend available (XTest connection failed and xdotool is not installed)",
+            false,
         ))
     }
 
@@ -328,19 +402,18 @@ impl LinuxPlatform {
             }
         }
         if command_exists("xdotool") {
-            let status = Command::new("xdotool")
-                .args([
+            return run_input_tool(
+                "xdotool",
+                &[
                     "mousemove", "--sync", &xi.to_string(), &yi.to_string(),
                     "click", "--repeat", &clicks.to_string(), &btn.to_string(),
-                ])
-                .status();
-            if status.map(|s| s.success()).unwrap_or(false) {
-                return Ok(());
-            }
+                ],
+            )
+            .map_err(|reason| linux_input_error(&format!("scroll failed: {reason}"), false));
         }
-        Err(DaemonError::new(
-            "action_unavailable",
-            "No Linux scroll backend available.",
+        Err(linux_input_error(
+            "no scroll backend available (XTest connection failed and xdotool is not installed)",
+            false,
         ))
     }
 
@@ -348,8 +421,10 @@ impl LinuxPlatform {
         &self,
         chord: &str,
         repeat: u32,
-        _hold_seconds: Option<f64>,
+        hold_seconds: Option<f64>,
     ) -> Result<(), DaemonError> {
+        let hold = normalize_hold_seconds(hold_seconds)
+            .map_err(|msg| DaemonError::new("invalid_request", msg))?;
         let (mods, main) = parse_key_chord(chord);
         let mapped_main = map_x11_key_name(&main);
         let mut tokens: Vec<String> = mods
@@ -366,13 +441,29 @@ impl LinuxPlatform {
         let xdo_chord = tokens.join("+");
 
         if command_exists("xdotool") {
-            for _ in 0..repeat.max(1) {
-                let status = Command::new("xdotool").args(["key", "--clearmodifiers", &xdo_chord]).status();
-                if !status.map(|s| s.success()).unwrap_or(false) {
-                    break;
+            for i in 0..repeat.max(1) {
+                // 修复原因：旧实现 xdotool 失败只 break 仍返回 Ok（假成功），且忽略 hold_seconds。
+                let res = match hold {
+                    Some(d) => run_input_tool("xdotool", &["keydown", "--clearmodifiers", &xdo_chord]).and_then(|()| {
+                        thread::sleep(d);
+                        run_input_tool("xdotool", &["keyup", "--clearmodifiers", &xdo_chord])
+                    }),
+                    None => run_input_tool("xdotool", &["key", "--clearmodifiers", &xdo_chord]),
+                };
+                if let Err(reason) = res {
+                    return Err(linux_input_error(
+                        &format!("key '{chord}' failed: {reason}"),
+                        i > 0,
+                    ));
                 }
             }
             return Ok(());
+        }
+        if hold.is_some() {
+            return Err(DaemonError::new(
+                "invalid_request",
+                "hold_seconds requires xdotool on Linux; install xdotool or omit hold_seconds.",
+            ));
         }
         if command_exists("wtype") && mods.len() <= 2 {
             let mut cmd = Command::new("wtype");
@@ -383,29 +474,36 @@ impl LinuxPlatform {
             for m in mods.iter().rev() {
                 cmd.arg("-m").arg(m);
             }
-            if cmd.status().map(|s| s.success()).unwrap_or(false) {
-                return Ok(());
+            let mut sent = 0u32;
+            for _ in 0..repeat.max(1) {
+                match command_status_detail(&mut cmd) {
+                    Ok(()) => sent += 1,
+                    Err(reason) => {
+                        return Err(linux_input_error(
+                            &format!("wtype key '{chord}' failed: {reason}"),
+                            sent > 0,
+                        ))
+                    }
+                }
             }
+            return Ok(());
         }
-        Err(DaemonError::new(
-            "action_unavailable",
-            format!("Failed to send key chord '{chord}' on Linux; install xdotool or wtype."),
+        Err(linux_input_error(
+            &format!("no key input backend for '{chord}' (install xdotool, or wtype for chords with at most 2 modifiers)"),
+            false,
         ))
     }
 
     fn send_type_text(&self, text: &str) -> Result<(), DaemonError> {
+        // wtype / xdotool 失败时不会已经输入一部分字符（单次调用要么启动失败、要么整体完成），
+        // 因此可以安全回退到剪贴板粘贴；剪贴板粘贴本身的失败会如实向上返回（send_key_chord 已检查退出码）。
         if command_exists("wtype") && env::var_os("WAYLAND_DISPLAY").is_some() {
-            if Command::new("wtype").arg(text).status().map(|s| s.success()).unwrap_or(false) {
+            if run_input_tool("wtype", &[text]).is_ok() {
                 return Ok(());
             }
         }
         if command_exists("xdotool") && text.is_ascii() {
-            if Command::new("xdotool")
-                .args(["type", "--clearmodifiers", "--delay", "8", text])
-                .status()
-                .map(|s| s.success())
-                .unwrap_or(false)
-            {
+            if run_input_tool("xdotool", &["type", "--clearmodifiers", "--delay", "8", text]).is_ok() {
                 return Ok(());
             }
         }
@@ -479,7 +577,7 @@ impl NativePlatform for LinuxPlatform {
     fn list_apps(&mut self) -> Result<Vec<AppInfo>, DaemonError> {
         let mut apps = Vec::new();
         if let Some(conn) = self.ensure_atspi() {
-            apps = atspi_list_apps(conn);
+            apps = atspi_list_apps(conn, &mut Traversal::new(LIST_TRAVERSAL_DEADLINE));
         }
         if apps.is_empty() {
             apps = fallback_wmctrl_apps();
@@ -491,7 +589,7 @@ impl NativePlatform for LinuxPlatform {
         let apps = self.list_apps()?;
         let target_pid = app_ref.and_then(|r| find_matching_app(&apps, Some(r)).map(|a| a.pid));
         if let Some(conn) = self.ensure_atspi() {
-            let wins = atspi_list_windows(conn, target_pid);
+            let wins = atspi_list_windows(conn, target_pid, &mut Traversal::new(LIST_TRAVERSAL_DEADLINE));
             if !wins.is_empty() {
                 return Ok(wins);
             }
@@ -511,8 +609,9 @@ impl NativePlatform for LinuxPlatform {
         let requested_wid = params.app_ref.as_ref().and_then(|r| r.window_id);
         let max_elements = params.max_elements.clamp(20, 1200);
 
+        let mut traversal = Traversal::new(CAPTURE_TRAVERSAL_DEADLINE);
         let (window_info, frozen) = if let Some(conn) = self.ensure_atspi() {
-            atspi_capture_app_window(conn, &target_app, requested_wid, max_elements)
+            atspi_capture_app_window(conn, &target_app, requested_wid, max_elements, &mut traversal)
         } else {
             let win = fallback_wmctrl_windows(Some(target_app.pid))
                 .into_iter()
@@ -533,8 +632,13 @@ impl NativePlatform for LinuxPlatform {
             (win, Vec::new())
         };
 
+        if frozen.len() >= max_elements {
+            traversal.mark("element limit reached; narrow the window or use a screenshot");
+        }
+        let truncated = traversal.truncated.is_some();
         let elements: Vec<AxElement> = frozen.iter().map(|f| f.meta.clone()).collect();
-        let tree_text = render_ax_tree(&target_app, &window_info, &elements);
+        let mut tree_text = render_ax_tree(&target_app, &window_info, &elements);
+        append_truncation_note(&mut tree_text, traversal.truncated);
         let fingerprint = compute_fingerprint(&window_info, &elements);
 
         let mut screenshot = None;
@@ -553,20 +657,11 @@ impl NativePlatform for LinuxPlatform {
             params.session_id
         };
 
-        let old_keys: Vec<String> = self
-            .snapshots
-            .iter()
-            .filter(|(_, s)| s.session_id == session_id)
-            .map(|(k, _)| k.clone())
-            .collect();
-        if old_keys.len() >= 4 {
-            for k in old_keys.into_iter().take(2) {
-                self.snapshots.remove(&k);
-            }
-        }
-
+        // 确定性淘汰：按序号淘汰最旧，并保留会话内每个 App 的最新快照（spec §4.8）
         self.snapshots.insert(
             state_id.clone(),
+            &session_id,
+            target_app.pid,
             FrozenSnapshot {
                 session_id: session_id.clone(),
                 app: target_app.clone(),
@@ -574,7 +669,6 @@ impl NativePlatform for LinuxPlatform {
                 elements: frozen,
             },
         );
-        self.latest_state_by_session.insert(session_id, state_id.clone());
 
         Ok(CaptureResult {
             state_id,
@@ -585,6 +679,7 @@ impl NativePlatform for LinuxPlatform {
             fingerprint,
             screenshot,
             non_actionable_reason,
+            truncated,
         })
     }
 
@@ -674,9 +769,17 @@ impl NativePlatform for LinuxPlatform {
             params.state_id.as_deref(),
             &params.target,
         )?;
-        let _ = self.send_pointer_click(x, y, MouseButton::Left, 1);
+        self.assert_target_frontmost_for_keyboard_fallback(
+            &params.session_id,
+            params.state_id.as_deref(),
+            params.app_ref.as_ref(),
+            "set_value",
+        )?;
+        // 点击失败时不能继续发送全选 / 粘贴（焦点未落到目标控件），如实返回
+        self.send_pointer_click(x, y, MouseButton::Left, 1)?;
         thread::sleep(Duration::from_millis(30));
-        self.send_key_chord("ctrl+a", 1, None)?;
+        self.send_key_chord("ctrl+a", 1, None)
+            .map_err(|e| e.with_action_sent(true))?;
         thread::sleep(Duration::from_millis(20));
         with_preserved_clipboard(&params.value, || self.send_key_chord("ctrl+v", 1, None))
     }
@@ -778,17 +881,28 @@ impl NativePlatform for LinuxPlatform {
     }
 
     fn release_session(&mut self, session_id: &str) {
-        self.latest_state_by_session.remove(session_id);
-        self.snapshots.retain(|_, snap| snap.session_id != session_id);
+        self.snapshots.release_session(session_id);
     }
 }
 
 // ─────────────────────────── AT-SPI2 纯 Rust D-Bus 客户端 ───────────────────────────
 
+/// 会话总线连接：设置 D-Bus method timeout，防止无响应的服务让 daemon 永久阻塞。
+fn connect_session_bus() -> Option<DbusConnection> {
+    zbus::blocking::connection::Builder::session()
+        .ok()?
+        .method_timeout(DBUS_METHOD_TIMEOUT)
+        .build()
+        .ok()
+}
+
+/// AT-SPI 总线连接。修复原因（v4.2.1）：旧实现未设置 method timeout，任意一个卡死的
+/// 应用（Accessible 接口不回复）都会让整次遍历永久阻塞，最终被 JS 层 25s 超时杀掉 daemon。
 fn connect_atspi(session_bus: Option<&DbusConnection>) -> Option<DbusConnection> {
     if let Ok(addr) = env::var("AT_SPI_BUS_ADDRESS") {
         if !addr.trim().is_empty() {
             if let Ok(conn) = zbus::blocking::connection::Builder::address(addr.as_str())
+                .map(|b| b.method_timeout(DBUS_METHOD_TIMEOUT))
                 .and_then(|b| b.build())
             {
                 return Some(conn);
@@ -803,11 +917,22 @@ fn connect_atspi(session_bus: Option<&DbusConnection>) -> Option<DbusConnection>
     }
     zbus::blocking::connection::Builder::address(addr.as_str())
         .ok()?
+        .method_timeout(DBUS_METHOD_TIMEOUT)
         .build()
         .ok()
 }
 
-fn atspi_children(conn: &DbusConnection, addr: &AtspiAddress) -> Vec<AtspiAddress> {
+fn is_valid_atspi_child(bus: &str, path: &str) -> bool {
+    !bus.is_empty() && !path.is_empty() && path != "/org/a11y/atspi/null"
+}
+
+/// 读取子节点：优先 `GetChildren` 一次批量返回 `a(so)`（每节点 1 次 D-Bus 往返，旧实现是
+/// 1 + N 次），失败时回退逐个 `GetChildAtIndex`。超过 MAX_CHILDREN_PER_NODE 的部分不遍历，
+/// 并在 traversal 上标记截断（修复原因：旧实现 clamp(0, 80) 静默截断，模型看不到后半部分控件）。
+fn atspi_children(conn: &DbusConnection, addr: &AtspiAddress, traversal: &mut Traversal) -> Vec<AtspiAddress> {
+    if traversal.expired() {
+        return Vec::new();
+    }
     let Ok(proxy) = Proxy::new(
         conn,
         addr.bus_name.as_str(),
@@ -816,14 +941,34 @@ fn atspi_children(conn: &DbusConnection, addr: &AtspiAddress) -> Vec<AtspiAddres
     ) else {
         return Vec::new();
     };
+    if let Ok(children) = proxy.call::<_, _, Vec<(String, OwnedObjectPath)>>("GetChildren", &()) {
+        if children.len() > MAX_CHILDREN_PER_NODE as usize {
+            traversal.mark("a node has more children than the per-node limit");
+        }
+        return children
+            .into_iter()
+            .take(MAX_CHILDREN_PER_NODE as usize)
+            .filter(|(bus, path)| is_valid_atspi_child(bus, path.as_str()))
+            .map(|(bus, path)| AtspiAddress {
+                bus_name: bus,
+                object_path: path.to_string(),
+            })
+            .collect();
+    }
     let Ok(count) = proxy.get_property::<i32>("ChildCount") else {
         return Vec::new();
     };
-    let capped = count.clamp(0, 80);
+    if count > MAX_CHILDREN_PER_NODE {
+        traversal.mark("a node has more children than the per-node limit");
+    }
+    let capped = count.clamp(0, MAX_CHILDREN_PER_NODE);
     let mut out = Vec::with_capacity(capped as usize);
     for i in 0..capped {
+        if traversal.expired() {
+            break;
+        }
         if let Ok((bus, path)) = proxy.call::<_, _, (String, OwnedObjectPath)>("GetChildAtIndex", &(i,)) {
-            if !bus.is_empty() && !path.as_str().is_empty() && path.as_str() != "/org/a11y/atspi/null" {
+            if is_valid_atspi_child(&bus, path.as_str()) {
                 out.push(AtspiAddress {
                     bus_name: bus,
                     object_path: path.to_string(),
@@ -975,29 +1120,25 @@ fn atspi_get_actions(conn: &DbusConnection, addr: &AtspiAddress) -> Vec<String> 
         .collect()
 }
 
-fn atspi_get_states(conn: &DbusConnection, addr: &AtspiAddress) -> (bool, bool, bool, bool) {
+/// 读取 AT-SPI 状态集。位索引按 at-spi2-core `AtspiStateType` 解码（见 linux_support::atspi_state）。
+/// 读取失败时按「可用、未聚焦、不可编辑」处理，与旧行为一致，不误报 disabled。
+fn atspi_get_states(conn: &DbusConnection, addr: &AtspiAddress) -> AtspiStates {
+    let fallback = AtspiStates {
+        enabled: true,
+        ..AtspiStates::default()
+    };
     let Ok(proxy) = Proxy::new(
         conn,
         addr.bus_name.as_str(),
         addr.object_path.as_str(),
         "org.a11y.atspi.Accessible",
     ) else {
-        return (false, true, false, false);
+        return fallback;
     };
     let Ok(bits) = proxy.call::<_, _, Vec<u32>>("GetState", &()) else {
-        return (false, true, false, false);
+        return fallback;
     };
-    let has_state = |bit: usize| -> bool {
-        let word = bit / 32;
-        let offset = bit % 32;
-        bits.get(word).map(|w| (w & (1 << offset)) != 0).unwrap_or(false)
-    };
-    // AT-SPI2 StateType 位索引：ACTIVE=1, EDITABLE=6, ENABLED=7, FOCUSED=11
-    let active = has_state(1);
-    let editable = has_state(6);
-    let enabled = has_state(7);
-    let focused = has_state(11);
-    (focused, enabled, editable, active)
+    decode_atspi_states(&bits)
 }
 
 fn atspi_do_default_action(conn: &DbusConnection, addr: &AtspiAddress) -> Result<(), String> {
@@ -1116,20 +1257,20 @@ fn atspi_root_address() -> AtspiAddress {
     }
 }
 
-fn atspi_list_apps(conn: &DbusConnection) -> Vec<AppInfo> {
+fn atspi_list_apps(conn: &DbusConnection, traversal: &mut Traversal) -> Vec<AppInfo> {
     let mut apps = Vec::new();
     let mut seen = HashMap::new();
-    for app_addr in atspi_children(conn, &atspi_root_address()) {
+    for app_addr in atspi_children(conn, &atspi_root_address(), traversal) {
+        if traversal.expired() {
+            break;
+        }
         let pid = atspi_pid(conn, &app_addr.bus_name);
         if pid == 0 || seen.contains_key(&pid) {
             continue;
         }
         let name = atspi_name(conn, &app_addr);
-        let windows = atspi_children(conn, &app_addr);
-        let active = windows.iter().any(|w| {
-            let (_, _, _, is_active) = atspi_get_states(conn, w);
-            is_active
-        });
+        let windows = atspi_children(conn, &app_addr, traversal);
+        let active = windows.iter().any(|w| atspi_get_states(conn, w).active);
         seen.insert(pid, true);
         apps.push(AppInfo {
             pid,
@@ -1141,16 +1282,23 @@ fn atspi_list_apps(conn: &DbusConnection) -> Vec<AppInfo> {
     apps
 }
 
-fn atspi_list_windows(conn: &DbusConnection, filter_pid: Option<u32>) -> Vec<WindowInfo> {
+fn atspi_list_windows(
+    conn: &DbusConnection,
+    filter_pid: Option<u32>,
+    traversal: &mut Traversal,
+) -> Vec<WindowInfo> {
     let mut out = Vec::new();
-    for app_addr in atspi_children(conn, &atspi_root_address()) {
+    for app_addr in atspi_children(conn, &atspi_root_address(), traversal) {
+        if traversal.expired() {
+            break;
+        }
         let pid = atspi_pid(conn, &app_addr.bus_name);
         if let Some(want) = filter_pid {
             if pid != want {
                 continue;
             }
         }
-        for (idx, win_addr) in atspi_children(conn, &app_addr).into_iter().enumerate() {
+        for (idx, win_addr) in atspi_children(conn, &app_addr, traversal).into_iter().enumerate() {
             let title = atspi_name(conn, &win_addr);
             let b = atspi_get_extents(conn, &win_addr).unwrap_or(Bounds {
                 x: 0,
@@ -1158,7 +1306,8 @@ fn atspi_list_windows(conn: &DbusConnection, filter_pid: Option<u32>) -> Vec<Win
                 width: 0,
                 height: 0,
             });
-            let (focused, _, _, active) = atspi_get_states(conn, &win_addr);
+            let states = atspi_get_states(conn, &win_addr);
+            let (focused, active) = (states.focused, states.active);
             let wid = (pid as u64) * 1000 + (idx as u64) + 1;
             let row_idx = out.len();
             out.push(WindowInfo {
@@ -1184,9 +1333,10 @@ fn atspi_capture_app_window(
     app: &AppInfo,
     requested_wid: Option<u64>,
     max_elements: usize,
+    traversal: &mut Traversal,
 ) -> (WindowInfo, Vec<FrozenElement>) {
     let mut app_addr_found = None;
-    for candidate in atspi_children(conn, &atspi_root_address()) {
+    for candidate in atspi_children(conn, &atspi_root_address(), traversal) {
         if atspi_pid(conn, &candidate.bus_name) == app.pid {
             app_addr_found = Some(candidate);
             break;
@@ -1212,7 +1362,7 @@ fn atspi_capture_app_window(
         );
     };
 
-    let win_addrs = atspi_children(conn, &app_addr);
+    let win_addrs = atspi_children(conn, &app_addr, traversal);
     let mut chosen: Option<(AtspiAddress, WindowInfo)> = None;
     let mut fallback = false;
 
@@ -1225,7 +1375,8 @@ fn atspi_capture_app_window(
             width: 0,
             height: 0,
         });
-        let (focused, _, _, active) = atspi_get_states(conn, w_addr);
+        let states = atspi_get_states(conn, w_addr);
+        let (focused, active) = (states.focused, states.active);
         let info = WindowInfo {
             index: 0,
             window_id: wid,
@@ -1300,7 +1451,7 @@ fn atspi_capture_app_window(
     win_info.window_id_fallback = fallback;
 
     let mut frozen = Vec::new();
-    collect_atspi_subtree(conn, &win_addr, 0, max_elements, &mut frozen);
+    collect_atspi_subtree(conn, &win_addr, 0, max_elements, &mut frozen, traversal);
     (win_info, frozen)
 }
 
@@ -1310,8 +1461,9 @@ fn collect_atspi_subtree(
     depth: usize,
     max_elements: usize,
     out: &mut Vec<FrozenElement>,
+    traversal: &mut Traversal,
 ) {
-    if out.len() >= max_elements || depth > 14 {
+    if out.len() >= max_elements || depth > 14 || traversal.expired() {
         return;
     }
 
@@ -1326,7 +1478,8 @@ fn collect_atspi_subtree(
         height: 0,
     });
     let actions = atspi_get_actions(conn, addr);
-    let (focused, enabled, editable, _) = atspi_get_states(conn, addr);
+    let states = atspi_get_states(conn, addr);
+    let (focused, enabled, editable) = (states.focused, states.enabled, states.editable);
 
     let has_content = title.is_some() || value.is_some() || description.is_some();
     let has_bounds = bounds.width > 0 && bounds.height > 0;
@@ -1363,11 +1516,11 @@ fn collect_atspi_subtree(
 
     // 根节点 (depth == 0) 本身不输出，但其直接子节点深度必须从 1 开始；中间被剪枝的容器才保持当前缩进深度
     let next_depth = if depth == 0 || emitted { depth + 1 } else { depth };
-    for child in atspi_children(conn, addr) {
-        if out.len() >= max_elements {
+    for child in atspi_children(conn, addr, traversal) {
+        if out.len() >= max_elements || traversal.expired() {
             break;
         }
-        collect_atspi_subtree(conn, &child, next_depth, max_elements, out);
+        collect_atspi_subtree(conn, &child, next_depth, max_elements, out, traversal);
     }
 }
 
@@ -1402,9 +1555,19 @@ fn portal_screenshot(bus: &DbusConnection) -> Result<Vec<u8>, String> {
         "org.freedesktop.portal.Request",
     )
     .map_err(|e| e.to_string())?;
-    let mut stream = req_proxy
+    let stream = req_proxy
         .receive_signal("Response")
         .map_err(|e| e.to_string())?;
+
+    // 修复原因（v4.2.1）：旧实现在调用线程上 stream.next() 无超时，portal 弹出交互框或
+    // 后端无响应时 daemon 永久阻塞。改为后台线程等待信号，主线程最多等 PORTAL_RESPONSE_TIMEOUT。
+    // 超时后后台线程可能继续阻塞在信号流上，直到该总线连接收到任何 Response/连接关闭；
+    // 它不持有 daemon 状态，阻塞不会影响后续请求（后续请求使用新的 handle_token）。
+    let (tx, rx) = mpsc::channel();
+    let mut stream = stream;
+    thread::spawn(move || {
+        let _ = tx.send(stream.next());
+    });
 
     let mut opts: HashMap<&str, ZValue<'_>> = HashMap::new();
     opts.insert("handle_token", ZValue::from(token.as_str()));
@@ -1415,9 +1578,16 @@ fn portal_screenshot(bus: &DbusConnection) -> Result<Vec<u8>, String> {
         .call("Screenshot", &("", opts))
         .map_err(|e| e.to_string())?;
 
-    let msg = stream
-        .next()
-        .ok_or_else(|| "Portal screenshot signal stream ended".to_string())?;
+    let msg = match rx.recv_timeout(PORTAL_RESPONSE_TIMEOUT) {
+        Ok(Some(msg)) => msg,
+        Ok(None) => return Err("Portal screenshot signal stream ended".to_string()),
+        Err(_) => {
+            return Err(format!(
+                "Portal screenshot did not respond within {}s (the desktop may require interactive approval)",
+                PORTAL_RESPONSE_TIMEOUT.as_secs()
+            ))
+        }
+    };
     let (code, results): (u32, HashMap<String, OwnedValue>) =
         msg.body().deserialize().map_err(|e| e.to_string())?;
     if code != 0 {
@@ -1427,9 +1597,11 @@ fn portal_screenshot(bus: &DbusConnection) -> Result<Vec<u8>, String> {
         .get("uri")
         .and_then(|v| v.downcast_ref::<&str>().ok())
         .ok_or_else(|| "Portal screenshot response missing uri".to_string())?;
-    let file_path = uri.strip_prefix("file://").unwrap_or(uri);
-    let bytes = fs::read(file_path).map_err(|e| e.to_string())?;
-    let _ = fs::remove_file(file_path);
+    // file:// URI 需要 percent-decode（如 ~/图片 被编码成 %E5%9B%BE%E7%89%87）
+    let file_path = file_uri_to_path(uri)
+        .ok_or_else(|| format!("Portal screenshot returned a non-local uri: {uri}"))?;
+    let bytes = fs::read(&file_path).map_err(|e| e.to_string())?;
+    let _ = fs::remove_file(&file_path);
     Ok(bytes)
 }
 
@@ -1595,12 +1767,49 @@ fn x11_scroll(
 
 // ─────────────────────────── 兜底工具 ───────────────────────────
 
+/// 修复原因：旧实现依赖外部 `which`，精简系统 / Flatpak / AppImage 环境没有 `which` 时
+/// 所有工具都被判为不存在。改为遍历 PATH 检查可执行位。
 fn command_exists(bin: &str) -> bool {
-    Command::new("which")
-        .arg(bin)
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
+    find_executable_in_path(bin, env::var_os("PATH").as_deref()).is_some()
+}
+
+/// 运行一次外部输入工具并检查退出码；失败时返回带退出码与 stderr 摘要的原因。
+fn run_input_tool(bin: &str, args: &[&str]) -> Result<(), String> {
+    let mut cmd = Command::new(bin);
+    cmd.args(args);
+    command_status_detail(&mut cmd).map_err(|reason| format!("{bin}: {reason}"))
+}
+
+fn command_status_detail(cmd: &mut Command) -> Result<(), String> {
+    let output = cmd.output().map_err(|e| format!("failed to start ({e})"))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let summary: String = stderr.trim().chars().take(200).collect();
+    Err(format!(
+        "exited with {}{}",
+        output
+            .status
+            .code()
+            .map(|c| format!("code {c}"))
+            .unwrap_or_else(|| "a signal".to_string()),
+        if summary.is_empty() { String::new() } else { format!(": {summary}") }
+    ))
+}
+
+/// Linux 输入失败的统一错误：附 Wayland 环境提示（spec §4.9）。
+fn linux_input_error(reason: &str, action_sent: bool) -> DaemonError {
+    let wayland_hint = if env::var_os("WAYLAND_DISPLAY").is_some() {
+        " On Wayland, native windows ignore xdotool/XTest: run ydotoold and install ydotool, or wtype for keys, or prefer accessibility element actions (strategy='a11y')."
+    } else {
+        ""
+    };
+    DaemonError::new(
+        "action_unavailable",
+        format!("Linux input failed: {reason}.{wayland_hint}"),
+    )
+    .with_action_sent(action_sent)
 }
 
 fn run_screenshot_tool(bin: &str, prefix_args: &[&str]) -> Result<Vec<u8>, String> {

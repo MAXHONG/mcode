@@ -1,4 +1,5 @@
-import { CalendarDays } from "lucide-react";
+import type { LinuxUpdateInstallFailureReason } from "@mcode/shared";
+import { CalendarDays, Copy, Loader2 } from "lucide-react";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
 import {
@@ -18,7 +19,37 @@ const installVerificationMessageIds = {
   verifying: "updateDialog.verifyingInstaller",
   unavailable: "updateDialog.installerVerificationUnavailable",
   invalid: "updateDialog.installerSignatureInvalid",
+  installing: "updateDialog.installingUpdate",
 } as const;
+const installFailureMessageIds: Record<LinuxUpdateInstallFailureReason, string> = {
+  cancelled: "updateDialog.installFailed.cancelled",
+  "not-authorized": "updateDialog.installFailed.notAuthorized",
+  "no-agent": "updateDialog.installFailed.noAgent",
+  "restart-required": "updateDialog.installFailed.restartRequired",
+  "package-manager": "updateDialog.installFailed.packageManager",
+  verification: "updateDialog.installFailed.verification",
+  "appimage-not-writable": "updateDialog.installFailed.appimageNotWritable",
+  "installed-restart-pending": "updateDialog.installFailed.installedRestartPending",
+  unknown: "updateDialog.installFailed.unknown",
+};
+
+type InstallVerification = NonNullable<UpdateStatusViewModel["installVerification"]>;
+
+function getInstallVerificationMessageId(verification: InstallVerification): string {
+  return verification.kind === "install-failed"
+    ? installFailureMessageIds[verification.reason]
+    : installVerificationMessageIds[verification.kind];
+}
+
+function getRestartButtonMessageId(verification: InstallVerification | undefined): string {
+  if (verification?.kind === "unavailable") return "updateDialog.retryVerification";
+  if (verification?.kind === "install-failed") {
+    return verification.reason === "installed-restart-pending"
+      ? "updateDialog.restartNow"
+      : "updateDialog.retryInstall";
+  }
+  return "updateDialog.restartToUpdate";
+}
 
 type LocalizedUpdateReleaseNotes = {
   markdown: string;
@@ -28,12 +59,13 @@ type LocalizedUpdateReleaseNotes = {
 export function UpdateStatusDialog({
   displayVersion,
   edgeToEdge = false,
-  installVerificationKind,
+  installVerification,
   intl,
   isUpdateActionPending,
   autoDownloadAndInstallUpdates,
   onAutoDownloadAndInstallUpdatesChange,
   onCancelDownload,
+  onCopyManualCommand,
   onDownloadUpdate,
   onOpenChange,
   onRestartUpdate,
@@ -48,15 +80,15 @@ export function UpdateStatusDialog({
 }: {
   displayVersion: string;
   edgeToEdge?: boolean;
-  installVerificationKind:
-    | NonNullable<UpdateStatusViewModel["installVerification"]>["kind"]
-    | undefined;
+  installVerification: UpdateStatusViewModel["installVerification"];
   intl: IntlInstance;
   isUpdateActionPending: boolean;
   autoDownloadAndInstallUpdates: boolean;
   localizedUpdateReleaseNotes: LocalizedUpdateReleaseNotes | null;
   onAutoDownloadAndInstallUpdatesChange: (enabled: boolean) => Promise<void>;
   onCancelDownload: () => Promise<void>;
+  /** 复制 Linux 手动安装命令；仅 install-failed 且有命令时展示入口 */
+  onCopyManualCommand: (command: string) => Promise<void>;
   onDownloadUpdate: () => Promise<void>;
   onOpenChange: (open: boolean) => void;
   onOpenReleaseNotesExternalUrl: (url: string) => void;
@@ -73,8 +105,13 @@ export function UpdateStatusDialog({
   const isBeforeDownload = phase === "before-download";
   const isDownloading = phase === "downloading";
   const isDownloaded = phase === "downloaded";
+  const installVerificationKind = installVerification?.kind;
   const isInvalidInstaller = installVerificationKind === "invalid";
-  const isActionDisabled = isUpdateActionPending || installVerificationKind === "verifying";
+  const isInstalling = installVerificationKind === "installing";
+  const isActionDisabled =
+    isUpdateActionPending || installVerificationKind === "verifying" || isInstalling;
+  const manualCommand =
+    installVerification?.kind === "install-failed" ? installVerification.manualCommand : undefined;
   const dialogTitleId = isDownloaded
     ? "updateDialog.readyTitle"
     : isDownloading
@@ -160,18 +197,28 @@ export function UpdateStatusDialog({
       ) : null}
 
       {isDownloaded ? (
-        <p
+        <div
           role="status"
+          aria-live="polite"
+          data-testid="update-install-status"
           className={
-            installVerificationKind
-              ? "min-h-0 overflow-y-auto text-ui-base leading-5 text-foreground [app-region:no-drag]"
+            installVerification
+              ? "flex min-h-0 items-start gap-2 overflow-y-auto text-ui-base leading-5 text-foreground [app-region:no-drag]"
               : "sr-only"
           }
         >
-          {installVerificationKind
-            ? intl.formatMessage({ id: installVerificationMessageIds[installVerificationKind] })
-            : null}
-        </p>
+          {isInstalling ? (
+            <Loader2
+              className="mt-0.5 size-4 shrink-0 animate-spin text-foreground-subtle"
+              aria-hidden="true"
+            />
+          ) : null}
+          <span className="min-w-0">
+            {installVerification
+              ? intl.formatMessage({ id: getInstallVerificationMessageId(installVerification) })
+              : null}
+          </span>
+        </div>
       ) : null}
 
       <div className={cn("[app-region:no-drag]", isDownloading ? "-mt-2" : null)}>
@@ -231,6 +278,21 @@ export function UpdateStatusDialog({
               edgeToEdge ? "w-auto flex-row justify-end" : null,
             )}
           >
+            {isDownloaded && manualCommand ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="lg"
+                className="h-9 gap-1.5 px-4"
+                data-testid="update-copy-manual-command"
+                title={manualCommand}
+                disabled={isUpdateActionPending}
+                onClick={() => void onCopyManualCommand(manualCommand)}
+              >
+                <Copy className="size-3.5" aria-hidden="true" />
+                {intl.formatMessage({ id: "updateDialog.copyManualCommand" })}
+              </Button>
+            ) : null}
             <Button
               type="button"
               variant="secondary"
@@ -255,12 +317,7 @@ export function UpdateStatusDialog({
                 disabled={isActionDisabled}
                 onClick={() => void onRestartUpdate()}
               >
-                {intl.formatMessage({
-                  id:
-                    installVerificationKind === "unavailable"
-                      ? "updateDialog.retryVerification"
-                      : "updateDialog.restartToUpdate",
-                })}
+                {intl.formatMessage({ id: getRestartButtonMessageId(installVerification) })}
               </Button>
             ) : isDownloading ? (
               <Button

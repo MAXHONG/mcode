@@ -13,7 +13,8 @@
    - Windows 社区未签名构建保留 `shouldVerifyWindowsUpdateSignature()` 门控（仅 `MCODE_WIN_SIGNED_UPDATES=1` 启用数字签名强校验，默认依赖 HTTPS + SHA-512），严禁上游无条件验签阻断用户点击「重启以更新」；
    - macOS 保留默认应用内原地更新（仅 `MCODE_MAC_SIGNED_UPDATES=0` 回退下载页）；
    - 桌面端与 Linux Web 端自动更新检测间隔保持 3 分钟；
-   - Linux Web 在线升级 `/api/web-update/*` 与 CLI `mcode update` 完整保留并回归通过。
+   - Linux Web 在线升级 `/api/web-update/*` 与 CLI `mcode update` 完整保留并回归通过；
+   - Linux 桌面保留「先安装校验、再退出重启」（`packages/desktop/src/main/linux-update-installer/`，见 `docs/desktop/linux-update-install-first.md`）：严禁恢复为退出阶段由 electron-updater 同步提权，严禁 Linux 用 `app.relaunch()` 重启（继承 `NoNewPrivs` 导致 pkexec 失败、重启仍是旧版）。
 
 令牌、密钥只通过环境变量 / 临时文件使用，绝不写入仓库、提交信息、git 配置或日志。
 

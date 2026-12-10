@@ -76,6 +76,10 @@ export function UpdateStatusDialogController({
     locale,
   );
   const releaseNotesCacheKey = displayVersion ? `${locale}:${displayVersion}` : null;
+  // restart IPC reject 时读取最新广播的安装状态，避免把已在弹窗内展示的 Linux 安装失败再 toast 一次。
+  // main 先广播 install-failed 再 reject IPC，ref 在渲染阶段同步，读到的是广播后的值。
+  const installVerificationKindRef = useRef(installVerification?.kind);
+  installVerificationKindRef.current = installVerification?.kind;
 
   useEffect(() => {
     if (!updateStatusViewModel.displayVersion) {
@@ -160,10 +164,15 @@ export function UpdateStatusDialogController({
     try {
       await platform.downloadUpdate();
     } catch (error) {
+      // 修复原因（2026-12-10）：弹窗按钮以 `void onDownloadUpdate()` 调用，这里 rethrow 只会变成未处理的
+      // Promise rejection，用户看不到任何提示。Linux Web 在线升级的 downloadUpdate() 会在后台下载 /
+      // 校验失败时 reject 服务端返回的原因，这里释放按钮锁并以 toast 展示，用户可直接重试。
       setUpdateActionInFlight(null);
-      throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      logger.warn("[update-status] download request failed", { error: message });
+      toast(intl.formatMessage({ id: "update.toast.downloadFailed" }, { error: message }));
     }
-  }, [platform, setUpdateActionInFlight]);
+  }, [intl, platform, setUpdateActionInFlight]);
   const handleAutoDownloadAndInstallUpdatesChange = useCallback(
     async (enabled: boolean) => {
       setAutoDownloadAndInstallUpdates(enabled);
@@ -207,6 +216,7 @@ export function UpdateStatusDialogController({
     if (
       updateActionInFlightRef.current ||
       installVerificationKind === "verifying" ||
+      installVerificationKind === "installing" ||
       installVerificationKind === "invalid"
     ) {
       return;
@@ -237,11 +247,20 @@ export function UpdateStatusDialogController({
 
       await platform.quitAndInstallUpdate();
     } catch (error) {
-      // main 在拒绝安装 IPC 前广播验签结果。这里释放本次请求的锁并给出错误提示，不关窗或覆盖广播状态。
+      // main 在拒绝安装 IPC 前广播验签 / Linux 安装失败结果。这里释放本次请求的锁并给出错误提示，
+      // 不关窗或覆盖广播状态。Linux 安装失败的原因与手动命令已显示在弹窗内，不再重复 toast。
       setUpdateActionInFlight(null);
       logger.debug("[update-status] restart request rejected", {
         error: error instanceof Error ? error.message : String(error),
       });
+      // 广播先于 IPC 回复到达，但 React 可能尚未重渲染，此时 ref 仍是 installing；两者都表示走了
+      // Linux 先安装流程，失败原因由弹窗状态区展示。
+      if (
+        installVerificationKindRef.current === "install-failed" ||
+        installVerificationKindRef.current === "installing"
+      ) {
+        return;
+      }
       const message = error instanceof Error ? error.message : String(error);
       toast(intl.formatMessage({ id: "update.toast.error" }, { error: message }));
     }
@@ -253,6 +272,21 @@ export function UpdateStatusDialogController({
     requestConfirmation,
     setUpdateActionInFlight,
   ]);
+  const handleCopyManualCommand = useCallback(
+    async (command: string) => {
+      try {
+        await navigator.clipboard.writeText(command);
+        toast(intl.formatMessage({ id: "updateDialog.manualCommandCopied" }));
+      } catch (error) {
+        logger.warn("[update-status] copy manual install command failed", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+        // 剪贴板不可用时直接展示命令，用户仍可手动选中复制。
+        toast(command);
+      }
+    },
+    [intl],
+  );
 
   useEffect(() => {
     if (!displayVersion && updateState !== null) {
@@ -304,12 +338,13 @@ export function UpdateStatusDialogController({
       autoDownloadAndInstallUpdates={autoDownloadAndInstallUpdates}
       displayVersion={displayVersion}
       edgeToEdge={edgeToEdge}
-      installVerificationKind={installVerificationKind}
+      installVerification={installVerification}
       intl={intl}
       isUpdateActionPending={updateActionInFlight !== null}
       localizedUpdateReleaseNotes={visibleUpdateReleaseNotes}
       onAutoDownloadAndInstallUpdatesChange={handleAutoDownloadAndInstallUpdatesChange}
       onCancelDownload={handleCancelDownload}
+      onCopyManualCommand={handleCopyManualCommand}
       onDownloadUpdate={handleDownloadUpdate}
       onOpenChange={onOpenChange}
       onOpenReleaseNotesExternalUrl={handleOpenReleaseNotesExternalUrl}

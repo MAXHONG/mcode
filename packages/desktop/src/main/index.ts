@@ -132,6 +132,7 @@ import {
   syncPostUpdateReleaseNotesToWindow,
   syncReadyUpdateToWindow,
 } from "./autoUpdater.js";
+import { relaunchAppPreservingPrivileges } from "./linux-update-installer/index.js";
 import { BroadcastHub } from "./broadcastHub.js";
 import { TaskRealtimeBus } from "./taskRealtimeBus.js";
 import { createAppLaunchGate } from "./appLaunchGate.js";
@@ -997,6 +998,8 @@ const UPDATE_STATUS_WINDOW_WIDTH = 512;
 const UPDATE_STATUS_WINDOW_COMPACT_HEIGHT = 205;
 const UPDATE_STATUS_WINDOW_PROGRESS_HEIGHT = 224;
 const UPDATE_STATUS_WINDOW_READY_HEIGHT = UPDATE_STATUS_WINDOW_PROGRESS_HEIGHT - 54;
+// Linux 安装失败提示最多三行，并多一个「复制安装命令」按钮（docs/desktop/linux-update-install-first.md）。
+const UPDATE_STATUS_WINDOW_INSTALL_FAILED_HEIGHT = UPDATE_STATUS_WINDOW_PROGRESS_HEIGHT + 44;
 const UPDATE_STATUS_WINDOW_TRAFFIC_LIGHT_POSITION = { x: 10, y: 10 } as const;
 const mainSettingService = createSettingService();
 const webRemoteControlCredentialService = createCredentialService();
@@ -2078,7 +2081,8 @@ async function executeDesktopCommandForApp(
         return;
       }
       await prepareAppQuit("desktop-command-relaunch");
-      app.relaunch();
+      // Linux 下 app.relaunch() 会让新实例继承 NoNewPrivs，之后自动更新无法提权（docs/desktop/linux-update-install-first.md）。
+      relaunchAppPreservingPrivileges(app, { logger });
       app.quit();
     },
     beforeClearAllData: () => {
@@ -2218,6 +2222,9 @@ function resolveUpdateStatusWindowHeight(state: UpdateStatePayload) {
     return UPDATE_STATUS_WINDOW_PROGRESS_HEIGHT;
   }
   if (state.kind === "update-downloaded") {
+    if (state.installVerification?.kind === "install-failed") {
+      return UPDATE_STATUS_WINDOW_INSTALL_FAILED_HEIGHT;
+    }
     return state.installVerification
       ? UPDATE_STATUS_WINDOW_PROGRESS_HEIGHT
       : UPDATE_STATUS_WINDOW_READY_HEIGHT;
@@ -2290,7 +2297,7 @@ function openUpdateStatusWindow() {
           minWidth: UPDATE_STATUS_WINDOW_WIDTH,
           minHeight: UPDATE_STATUS_WINDOW_READY_HEIGHT,
           maxWidth: UPDATE_STATUS_WINDOW_WIDTH,
-          maxHeight: UPDATE_STATUS_WINDOW_PROGRESS_HEIGHT,
+          maxHeight: UPDATE_STATUS_WINDOW_INSTALL_FAILED_HEIGHT,
         }),
     resizable: false,
     minimizable: true,

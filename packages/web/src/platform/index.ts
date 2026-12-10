@@ -42,13 +42,20 @@ async function requestServerWebRemoteControl<T>(
 const WEB_UPDATE_POLL_INTERVAL_MS = 3 * 60 * 1000;
 const WEB_UPDATE_PROGRESS_POLL_MS = 1000;
 
+interface WebUpdateStatusResponse {
+  currentVersion?: string;
+  state?: UpdateStatePayload;
+  /** 最近一次后台下载 / 安装失败（服务端 web-self-update 模块写入）。 */
+  error?: { message: string; version?: string; at: number };
+}
+
 function createWebSelfUpdateBridge(enabledByEnvironment: boolean) {
   let latestState: UpdateStatePayload = { kind: "idle", enabled: false };
   const stateListeners = new Set<(state: UpdateStatePayload) => void>();
   const readyListeners = new Set<(version: string) => void>();
   let pollTimer: number | null = null;
-  let progressTimer: number | null = null;
   let supported = enabledByEnvironment;
+  let downloadInFlight: Promise<void> | null = null;
 
   const notify = (next: UpdateStatePayload) => {
     const prevKind = latestState.kind;
@@ -63,15 +70,8 @@ function createWebSelfUpdateBridge(enabledByEnvironment: boolean) {
     }
   };
 
-  const stopProgressPoll = () => {
-    if (progressTimer !== null) {
-      window.clearInterval(progressTimer);
-      progressTimer = null;
-    }
-  };
-
-  const fetchStatus = async (forceCheck = false): Promise<UpdateStatePayload> => {
-    if (!supported) return latestState;
+  const requestStatus = async (forceCheck: boolean): Promise<WebUpdateStatusResponse | null> => {
+    if (!supported) return null;
     try {
       const response = await fetch(`/api/web-update/status${forceCheck ? "?check=1" : ""}`, {
         cache: "no-store",
@@ -79,20 +79,22 @@ function createWebSelfUpdateBridge(enabledByEnvironment: boolean) {
       });
       if (!response.ok) {
         if (response.status === 404) supported = false;
-        return latestState;
+        return null;
       }
-      const data = (await response.json()) as { state?: UpdateStatePayload };
+      const data = (await response.json()) as WebUpdateStatusResponse;
       if (data.state) {
         if (!data.state.enabled) supported = false;
         notify(data.state);
-        if (data.state.kind !== "download-progress") {
-          stopProgressPoll();
-        }
       }
-      return latestState;
+      return data;
     } catch {
-      return latestState;
+      return null;
     }
+  };
+
+  const fetchStatus = async (forceCheck = false): Promise<UpdateStatePayload> => {
+    await requestStatus(forceCheck);
+    return latestState;
   };
 
   const ensurePolling = () => {
@@ -103,59 +105,95 @@ function createWebSelfUpdateBridge(enabledByEnvironment: boolean) {
     }, WEB_UPDATE_POLL_INTERVAL_MS);
   };
 
-  const startDownload = async (): Promise<void> => {
+  /**
+   * 修复原因（2026-12-10）：旧实现 POST apply 后立即 resolve，后台下载 / 校验失败只写服务端日志，
+   * 状态悄悄回到 update-available，Web 界面没有任何提示。现在 downloadUpdate() 一直跟踪到
+   * update-downloaded 才 resolve；失败时用服务端返回的 error.message reject，由更新弹窗以 toast 展示。
+   */
+  const runDownload = async (): Promise<void> => {
     if (!supported) return;
-    try {
-      const response = await fetch("/api/web-update/apply", {
-        method: "POST",
-        cache: "no-store",
-        credentials: "same-origin",
-      });
-      if (!response.ok) return;
-      const data = (await response.json().catch(() => ({}))) as { state?: UpdateStatePayload };
-      if (data.state) notify(data.state);
-      stopProgressPoll();
-      progressTimer = window.setInterval(() => {
-        void fetchStatus(false);
-      }, WEB_UPDATE_PROGRESS_POLL_MS);
-    } catch {
-      // 网络失败时等待下次轮询重试
+    const response = await fetch("/api/web-update/apply", {
+      method: "POST",
+      cache: "no-store",
+      credentials: "same-origin",
+    });
+    const data = (await response.json().catch(() => ({}))) as {
+      state?: UpdateStatePayload;
+      error?: string;
+    };
+    if (!response.ok) {
+      throw new Error(data.error || `Web update request failed (${response.status})`);
     }
+    if (data.state) notify(data.state);
+    let sawProgress = data.state?.kind === "download-progress";
+    let consecutiveFailures = 0;
+    while (true) {
+      await new Promise((resolve) => window.setTimeout(resolve, WEB_UPDATE_PROGRESS_POLL_MS));
+      const status = await requestStatus(false);
+      if (!status?.state) {
+        // 网络抖动时继续等待；连续失败过多才放弃（服务端下载本身有 60 秒空闲超时）。
+        consecutiveFailures += 1;
+        if (consecutiveFailures >= 120) {
+          throw new Error("Lost connection to the Mcode server while downloading the update.");
+        }
+        continue;
+      }
+      consecutiveFailures = 0;
+      const kind = status.state.kind;
+      if (kind === "update-downloaded") return;
+      if (kind === "download-progress") {
+        sawProgress = true;
+        continue;
+      }
+      if (status.error) {
+        throw new Error(status.error.message);
+      }
+      // 没有错误但离开下载态（例如服务端发现已无新版本），视为结束。
+      if (sawProgress || kind === "idle") return;
+    }
+  };
+
+  const startDownload = (): Promise<void> => {
+    if (!downloadInFlight) {
+      downloadInFlight = runDownload().finally(() => {
+        downloadInFlight = null;
+      });
+    }
+    return downloadInFlight;
   };
 
   const restartAndReload = async (): Promise<void> => {
     if (!supported) return;
-    try {
-      const response = await fetch("/api/web-update/restart", {
-        method: "POST",
-        cache: "no-store",
-        credentials: "same-origin",
-      });
-      if (!response.ok) return;
-      // 等待父进程 runner.mjs 拉起新版服务并重新监听同一端口，就绪后自动刷新页面。
-      const deadline = Date.now() + 30_000;
-      const waitReload = async () => {
-        while (Date.now() < deadline) {
-          await new Promise((r) => window.setTimeout(r, 800));
-          try {
-            const ping = await fetch("/api/server-info", {
-              cache: "no-store",
-              credentials: "same-origin",
-            });
-            if (ping.ok) {
-              window.location.reload();
-              return;
-            }
-          } catch {
-            // 重启窗口期内连接被拒属正常现象，继续等待
-          }
-        }
-        window.location.reload();
-      };
-      void waitReload();
-    } catch {
-      // ignore
+    const response = await fetch("/api/web-update/restart", {
+      method: "POST",
+      cache: "no-store",
+      credentials: "same-origin",
+    });
+    if (!response.ok) {
+      const data = (await response.json().catch(() => ({}))) as { error?: string };
+      throw new Error(data.error || `Web update restart failed (${response.status})`);
     }
+    // 等待父进程 runner.mjs 拉起新版服务并重新监听同一端口，就绪后自动刷新页面。
+    const deadline = Date.now() + 30_000;
+    const waitReload = async () => {
+      while (Date.now() < deadline) {
+        await new Promise((r) => window.setTimeout(r, 800));
+        try {
+          const ping = await fetch("/api/server-info", {
+            cache: "no-store",
+            credentials: "same-origin",
+          });
+          if (ping.ok) {
+            window.location.reload();
+            return;
+          }
+        } catch {
+          // 重启窗口期内连接被拒属正常现象，继续等待
+        }
+      }
+      window.location.reload();
+    };
+    void waitReload();
   };
 
   return {

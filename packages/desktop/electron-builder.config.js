@@ -115,6 +115,21 @@ const nativeCuaDaemonSource = resolve(
   nativeCuaDaemonFileName,
 );
 const hasNativeCuaDaemonBinary = existsSync(nativeCuaDaemonSource);
+// 修复原因（v4.2.1）：发布构建缺少 daemon 时旧逻辑静默跳过，产出的安装包 Computer Use 只剩
+// 能力受限的 JS 回退。仅在 MCODE_REQUIRE_CUA_DAEMON=1（release-desktop.yml 顶层 env 设置）时
+// 直接失败；不以 CI=true 判定，因为 ci.yml 的桌面打包冒烟不编译 daemon。本地打包仅打印警告。
+const requireNativeCuaDaemon = process.env.MCODE_REQUIRE_CUA_DAEMON === "1";
+if (!hasNativeCuaDaemonBinary) {
+  if (requireNativeCuaDaemon) {
+    throw new Error(
+      `Native Computer Use daemon is missing for ${targetPlatform.os}-${targetPlatform.arch}: ${nativeCuaDaemonSource}. ` +
+        `Run: node packages/mcode-cua/scripts/build-native-daemon.mjs --os ${targetPlatform.os} --arch ${targetPlatform.arch}`,
+    );
+  }
+  console.warn(
+    `[electron-builder] mcode-cua-daemon not found at ${nativeCuaDaemonSource}; Computer Use will fall back to the limited JS backend in this package.`,
+  );
+}
 const bundledCuaHelperSource = resolve(
   desktopPackageRoot,
   "bundled-cua-helper",

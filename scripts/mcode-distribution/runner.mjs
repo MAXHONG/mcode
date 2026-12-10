@@ -1,19 +1,24 @@
 #!/usr/bin/env node
-import { execFile, spawn } from "node:child_process";
-import { createHash, randomBytes, scrypt as scryptCallback } from "node:crypto";
-import { access, chmod, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { randomBytes, scrypt as scryptCallback } from "node:crypto";
+import { access, chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { homedir, networkInterfaces, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { promisify } from "node:util";
+import {
+  RESTART_FOR_UPDATE_EXIT_CODE,
+  downloadArchiveWithSha256,
+  fetchLatestReleaseManifest,
+  installReleaseArchive,
+  isNewerVersion,
+  resolveArchiveUrl,
+} from "./self-update.mjs";
 
-const execFileAsync = promisify(execFile);
-const RESTART_FOR_UPDATE_EXIT_CODE = 75;
-const DEFAULT_UPDATE_BASE_URLS = [
-  "https://mcode.hjh.im/download/latest",
-  "https://github.com/MAXHONG/mcode/releases/latest/download",
-];
+// 修复原因：旧监管逻辑在 SIGTERM 后 1.5 秒强退，新版本 server 来不及收尾；
+// 被监管的子启动器用更短的期限，保证它能在外层期限前结束自己的 server。
+const SUPERVISOR_SHUTDOWN_GRACE_MS = 6_000;
+const SUPERVISED_SHUTDOWN_GRACE_MS = 4_000;
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const { version } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
@@ -214,88 +219,177 @@ async function assertRuntimeFiles() {
   }
 }
 
+function buildServerEnv(options, { port, token, installDir }) {
+  // 监管协议用的内部变量只在启动器之间传递：server 会把环境继承给 Agent 和 Web 终端，
+  // 若带上 MCODE_WEB_SUPERVISED，用户在 Web 终端里再执行 `mcode --web` 会被误判为被监管；
+  // token 已通过 MCODE_SERVER_AUTH_TOKEN 交给 server，不再额外泄露 MCODE_WEB_TOKEN。
+  const {
+    MCODE_WEB_SUPERVISED: _supervised,
+    MCODE_WEB_TOKEN: _webToken,
+    MCODE_WEB_SUPERVISOR_ROOT: _supervisorRoot,
+    ...inherited
+  } = process.env;
+  return {
+    ...inherited,
+    PORT: String(port),
+    MCODE_AGENT_SERVER_ARGS_JSON: JSON.stringify([agentEntry, "app-server", "--stdio"]),
+    MCODE_AGENT_SERVER_COMMAND: process.execPath,
+    MCODE_SERVER_HOST: options.host,
+    MCODE_SERVER_WORKSPACE: options.workspace,
+    MCODE_WEB_STATIC_ROOT: webRoot,
+    MCODE_WEB_UPGRADE_ENABLED: "1",
+    MCODE_DIST_HOME: installDir,
+    // 发行包根目录：服务端清理旧版本时保留正在运行的版本。
+    MCODE_DIST_RUNTIME_ROOT: root,
+    // 显式关闭 token 时必须清空继承值，否则 --no-token 仍会开启后端鉴权。
+    MCODE_SERVER_AUTH_TOKEN: token,
+  };
+}
+
+/**
+ * Web 模式进程监管。
+ *
+ * 修复原因（2026-12-10）：旧实现在 server 以 75 退出后用 inherit 拉起「新版本启动器」，但
+ * shutdown() 只 kill 旧 child、1.5 秒后自身退出，新版本进程成为孤儿，Ctrl+C / SIGTERM 结束不了它；
+ * 每升级一次多嵌套一层 runner；token 改走 `--token` 命令行参数，ps 可见。
+ * 现在：顶层启动器是唯一监管者，只维护一个 currentChild 引用；升级重启在同一循环中替换 currentChild，
+ * 被拉起的新启动器带 MCODE_WEB_SUPERVISED=1，自身遇到 75 只退出不再嵌套；token 通过 MCODE_WEB_TOKEN 传递。
+ */
 async function serve(options) {
   await assertRuntimeFiles();
+  const supervised = process.env.MCODE_WEB_SUPERVISED === "1";
   const port = options.port && options.port > 0 ? options.port : await pickPort(options.host);
   const protect = options.tokenEnabled ?? shouldProtectHost(options.host);
   const envToken = process.env.MCODE_WEB_TOKEN?.trim() || undefined;
   const token = protect ? (options.token ?? envToken ?? createToken()) : "";
-  if (!protect && !isLocalHost(options.host)) {
+  if (!protect && !isLocalHost(options.host) && !supervised) {
     console.warn(
       `Warning: --no-token with --host ${options.host} lets anyone on the network run commands as this user.`,
     );
   }
-  const open = options.open ?? isLocalHost(options.host);
+  const open = !supervised && (options.open ?? isLocalHost(options.host));
   const localUrl = formatUrl(options.host, port, token);
-
   const installDir = resolveInstallDir();
-  const child = spawn(process.execPath, [serverEntry], {
-    cwd: options.workspace,
-    env: {
-      ...process.env,
-      PORT: String(port),
-      MCODE_AGENT_SERVER_ARGS_JSON: JSON.stringify([agentEntry, "app-server", "--stdio"]),
-      MCODE_AGENT_SERVER_COMMAND: process.execPath,
-      MCODE_SERVER_HOST: options.host,
-      MCODE_SERVER_WORKSPACE: options.workspace,
-      MCODE_WEB_STATIC_ROOT: webRoot,
-      MCODE_WEB_UPGRADE_ENABLED: "1",
-      MCODE_DIST_HOME: installDir,
-      // 显式关闭 token 时必须清空继承值，否则 --no-token 仍会开启后端鉴权。
-      MCODE_SERVER_AUTH_TOKEN: token,
-    },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  let shuttingDown = false;
-  child.on("error", (error) => {
-    console.error(`Unable to start Web server: ${error.message}`);
-    process.exit(1);
-  });
+  const supervisorRoot = supervised ? process.env.MCODE_WEB_SUPERVISOR_ROOT?.trim() || "" : root;
+  const serverEnv = buildServerEnv(options, { port, token, installDir });
+  if (supervisorRoot) serverEnv.MCODE_WEB_SUPERVISOR_ROOT = supervisorRoot;
 
-  child.stdout.on("data", (chunk) => process.stdout.write(chunk));
-  child.stderr.on("data", (chunk) => process.stderr.write(chunk));
-  child.on("exit", (code, signal) => {
-    if (shuttingDown) {
-      process.exit(0);
-    }
-    // Web 端点击「重启应用更新」时以退出码 75 通知父进程：原地用同样参数无缝拉起新版本。
-    if (code === RESTART_FOR_UPDATE_EXIT_CODE) {
-      const nextEntry = join(installDir, "current", "bin", "mcode.mjs");
-      const nextArgs = ["--web", "--host", options.host, "--port", String(port), "--workspace", options.workspace, "--no-open"];
-      if (protect) {
-        if (token) nextArgs.push("--token", token);
-      } else {
-        nextArgs.push("--no-token");
+  let currentChild = null;
+  let shuttingDown = false;
+  let forceKillTimer = null;
+
+  const forwardOutput = (child) => {
+    child.stdout?.on("data", (chunk) => process.stdout.write(chunk));
+    child.stderr?.on("data", (chunk) => process.stderr.write(chunk));
+  };
+
+  const spawnServer = () => {
+    const child = spawn(process.execPath, [serverEntry], {
+      cwd: options.workspace,
+      env: serverEnv,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    forwardOutput(child);
+    return child;
+  };
+
+  const spawnUpdatedLauncher = () => {
+    const nextEntry = join(installDir, "current", "bin", "mcode.mjs");
+    const nextArgs = [
+      "--web",
+      "--host",
+      options.host,
+      "--port",
+      String(port),
+      "--workspace",
+      options.workspace,
+      "--no-open",
+    ];
+    if (!protect) nextArgs.push("--no-token");
+    const env = {
+      ...process.env,
+      MCODE_WEB_SUPERVISED: "1",
+      MCODE_WEB_SUPERVISOR_ROOT: root,
+      MCODE_DIST_HOME: installDir,
+    };
+    // token 只走环境变量，避免出现在 ps 命令行；--no-token 时清掉继承值。
+    if (protect) env.MCODE_WEB_TOKEN = token;
+    else delete env.MCODE_WEB_TOKEN;
+    console.log(`\nRestarting Mcode Web with updated runtime (${nextEntry})...\n`);
+    const child = spawn(process.execPath, [nextEntry, ...nextArgs], {
+      cwd: options.workspace,
+      env,
+      // stdin 管道：监管者退出（含被 SIGKILL）时管道关闭，被监管的启动器据此自行收尾。
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    child.stdin?.on("error", () => {});
+    forwardOutput(child);
+    return child;
+  };
+
+  const attach = (child, kind) => {
+    currentChild = child;
+    child.on("error", (error) => {
+      if (child !== currentChild) return;
+      console.error(
+        kind === "launcher"
+          ? `Failed to restart updated Mcode Web: ${error.message}`
+          : `Unable to start Web server: ${error.message}`,
+      );
+      process.exit(1);
+    });
+    child.on("exit", (code, signal) => {
+      if (child !== currentChild) return;
+      currentChild = null;
+      if (shuttingDown) {
+        clearTimeout(forceKillTimer);
+        process.exit(0);
       }
-      console.log(`\nRestarting Mcode Web with updated runtime (${nextEntry})...\n`);
-      const nextChild = spawn(process.execPath, [nextEntry, ...nextArgs], {
-        cwd: options.workspace,
-        env: process.env,
-        stdio: "inherit",
-      });
-      nextChild.on("exit", (nextCode) => process.exit(nextCode ?? 0));
-      nextChild.on("error", (err) => {
-        console.error(`Failed to restart updated Mcode Web: ${err.message}`);
+      if (code === RESTART_FOR_UPDATE_EXIT_CODE) {
+        if (supervised) {
+          // 被监管时不自行重启：把 75 交给唯一的监管者，由它替换进程，避免嵌套。
+          process.exit(RESTART_FOR_UPDATE_EXIT_CODE);
+        }
+        restartWithUpdatedRuntime();
+        return;
+      }
+      process.exit(signal ? 1 : (code ?? 0));
+    });
+  };
+
+  const restartWithUpdatedRuntime = () => {
+    const nextEntry = join(installDir, "current", "bin", "mcode.mjs");
+    access(nextEntry)
+      .then(
+        () => attach(spawnUpdatedLauncher(), "launcher"),
+        () => {
+          // 新版本入口缺失时不能让端口空着：退回重启本版本 server。
+          console.error(
+            `Updated runtime entry not found (${nextEntry}); restarting the current server instead.`,
+          );
+          attach(spawnServer(), "server");
+        },
+      )
+      .catch((error) => {
+        console.error(`Failed to restart Mcode Web: ${error instanceof Error ? error.message : String(error)}`);
         process.exit(1);
       });
-      return;
-    }
-    if (signal) {
-      process.exit(1);
-    }
-    process.exit(code ?? 0);
-  });
+  };
 
-  console.log("");
-  console.log("Mcode Web is running");
-  console.log(`Local:   ${localUrl}`);
-  if (options.host === "0.0.0.0" || options.host === "::") {
-    for (const url of networkUrls(port, token)) {
-      console.log(`Network: ${url}`);
+  attach(spawnServer(), "server");
+
+  if (!supervised) {
+    console.log("");
+    console.log("Mcode Web is running");
+    console.log(`Local:   ${localUrl}`);
+    if (options.host === "0.0.0.0" || options.host === "::") {
+      for (const url of networkUrls(port, token)) {
+        console.log(`Network: ${url}`);
+      }
     }
+    console.log("Press Ctrl+C to stop.");
+    console.log("");
   }
-  console.log("Press Ctrl+C to stop.");
-  console.log("");
 
   if (open) {
     setTimeout(() => openBrowser(localUrl), 500);
@@ -306,12 +400,30 @@ async function serve(options) {
       return;
     }
     shuttingDown = true;
+    const child = currentChild;
+    if (!child) {
+      process.exit(0);
+    }
     child.kill("SIGTERM");
-    setTimeout(() => process.exit(0), 1500).unref();
+    forceKillTimer = setTimeout(
+      () => {
+        child.kill("SIGKILL");
+        process.exit(0);
+      },
+      supervised ? SUPERVISED_SHUTDOWN_GRACE_MS : SUPERVISOR_SHUTDOWN_GRACE_MS,
+    );
+    forceKillTimer.unref();
   };
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
-  if (process.stdin.isTTY) {
+  process.on("SIGHUP", shutdown);
+  if (supervised) {
+    // 监管者的 stdin 管道关闭（监管者已退出）时随之结束，避免成为孤儿进程。
+    process.stdin.on("end", shutdown);
+    process.stdin.on("close", shutdown);
+    process.stdin.on("error", shutdown);
+    process.stdin.resume();
+  } else if (process.stdin.isTTY) {
     process.stdin.setRawMode?.(true);
     process.stdin.resume();
     process.stdin.on("data", (chunk) => {
@@ -451,94 +563,62 @@ function resolveInstallDir() {
   if (explicit) return resolve(explicit);
   // 若当前运行在 <installDir>/releases/<version>，直接归属到该 installDir
   const parent = dirname(root);
-  if (dirname(parent) && parent.endsWith("/releases")) {
+  if (basename(parent) === "releases") {
     return dirname(parent);
   }
   return join(process.env.HOME?.trim() || homedir(), ".mcode", "runtime");
 }
 
-function compareSemver(a, b) {
-  const pa = String(a).replace(/^v/i, "").split(".").map((n) => Number.parseInt(n, 10) || 0);
-  const pb = String(b).replace(/^v/i, "").split(".").map((n) => Number.parseInt(n, 10) || 0);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
-    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
-    if (diff !== 0) return diff;
-  }
-  return 0;
-}
-
-async function fetchLatestReleaseManifest() {
-  const custom = process.env.MCODE_DIST_BASE_URL?.trim();
-  const bases = custom ? [custom.replace(/\/+$/, "")] : DEFAULT_UPDATE_BASE_URLS;
-  let lastError;
-  for (const base of bases) {
-    try {
-      const res = await fetch(`${base}/latest.json`, { signal: AbortSignal.timeout(10_000) });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const manifest = await res.json();
-      if (manifest?.version && manifest?.tarball) {
-        return { base, manifest };
-      }
-    } catch (err) {
-      lastError = err;
-    }
-  }
-  throw new Error(
-    `Failed to fetch latest Mcode release metadata: ${lastError instanceof Error ? lastError.message : String(lastError)}`,
-  );
+function formatBytes(bytes) {
+  return `${(bytes / 1024 / 1024).toFixed(1)}MB`;
 }
 
 async function runUpdate(argv) {
   const checkOnly = argv.includes("--check");
+  // 修复原因：旧实现不校验 manifest（sha256 可缺省、version/tarball 未校验）；共用规则见 self-update.mjs。
   const { base, manifest } = await fetchLatestReleaseManifest();
-  const latestVersion = String(manifest.version);
-  if (compareSemver(latestVersion, version) <= 0) {
+  if (!isNewerVersion(manifest.version, version)) {
     console.log(`Mcode ${version} is already up to date.`);
     return;
   }
-  console.log(`New Mcode version available: ${version} -> ${latestVersion}`);
+  console.log(`New Mcode version available: ${version} -> ${manifest.version}`);
   if (checkOnly) return;
 
-  const tarballName = String(manifest.tarball);
-  const isFlat = /\/(releases\/download|releases\/latest\/download|download\/latest)$/u.test(base);
-  const archiveUrl = isFlat ? `${base}/${tarballName}` : `${base}/releases/${latestVersion}/${tarballName}`;
+  const archiveUrl = resolveArchiveUrl(base, manifest);
   console.log(`Downloading ${archiveUrl} ...`);
-  const res = await fetch(archiveUrl, { signal: AbortSignal.timeout(180_000) });
-  if (!res.ok) throw new Error(`Failed to download ${archiveUrl} (HTTP ${res.status})`);
-  const bytes = Buffer.from(await res.arrayBuffer());
-
-  if (manifest.sha256) {
-    const actualSha = createHash("sha256").update(bytes).digest("hex");
-    if (actualSha !== String(manifest.sha256).toLowerCase()) {
-      throw new Error(`SHA-256 mismatch for ${tarballName} (expected ${manifest.sha256}, got ${actualSha})`);
-    }
-    console.log(`SHA-256 verified: ${actualSha}`);
-  }
-
-  const installDir = resolveInstallDir();
-  const releasesDir = join(installDir, "releases");
-  const targetDir = join(releasesDir, latestVersion);
-  const stageDir = `${targetDir}.new-${process.pid}`;
-  const archivePath = join(tmpdir(), `mcode-update-${process.pid}-${tarballName}`);
+  const tempDir = await mkdtemp(join(tmpdir(), "mcode-update-"));
+  const archivePath = join(tempDir, manifest.tarball);
   try {
-    await mkdir(releasesDir, { recursive: true });
-    await writeFile(archivePath, bytes);
-    await rm(stageDir, { recursive: true, force: true });
-    await mkdir(stageDir, { recursive: true });
-    await execFileAsync("tar", ["-xzf", archivePath, "-C", stageDir]);
-    const extracted = join(stageDir, "mcode");
-    await access(join(extracted, "bin", "mcode.mjs"));
-    await rm(targetDir, { recursive: true, force: true });
-    await rename(extracted, targetDir);
-    const currentLink = join(installDir, "current");
-    const tempLink = `${currentLink}.tmp-${process.pid}`;
-    await rm(tempLink, { force: true });
-    await symlink(targetDir, tempLink);
-    await rename(tempLink, currentLink);
-    console.log(`Mcode upgraded to ${latestVersion} (${targetDir})`);
+    let lastReport = 0;
+    const { sha256 } = await downloadArchiveWithSha256(archiveUrl, archivePath, {
+      onProgress: ({ transferredBytes, totalBytes }) => {
+        if (!process.stdout.isTTY || Date.now() - lastReport < 500) return;
+        lastReport = Date.now();
+        const total = totalBytes ? ` / ${formatBytes(totalBytes)}` : "";
+        process.stdout.write(`\r  ${formatBytes(transferredBytes)}${total}   `);
+      },
+    });
+    if (process.stdout.isTTY) process.stdout.write("\n");
+    if (sha256 !== manifest.sha256) {
+      throw new Error(
+        `SHA-256 mismatch for ${manifest.tarball} (expected ${manifest.sha256}, got ${sha256})`,
+      );
+    }
+    console.log(`SHA-256 verified: ${sha256}`);
+    const installDir = resolveInstallDir();
+    const { targetDir, pruned } = await installReleaseArchive({
+      installDir,
+      manifest,
+      archivePath,
+      keepPaths: [root],
+      warn: (message) => console.warn(message),
+    });
+    console.log(`Mcode upgraded to ${manifest.version} (${targetDir})`);
+    if (pruned.length > 0) {
+      console.log(`Removed old releases: ${pruned.join(", ")}`);
+    }
   } finally {
-    await rm(archivePath, { force: true }).catch(() => undefined);
-    await rm(stageDir, { recursive: true, force: true }).catch(() => undefined);
+    await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
   }
 }
 

@@ -1,4 +1,4 @@
-import { BROKER_SOCKET_ENV, CuaHelperError } from "./broker.js";
+import { CuaHelperError } from "./broker.js";
 import { HELPER_APP_NAME } from "./broker-helper-constants.js";
 import { IN_PROCESS_BROKER_SOCKET } from "./broker-socket-path.js";
 
@@ -162,23 +162,13 @@ export function isOfficialCuaPluginEnabledForWorkspace(_options) {
 
 export function createCuaProductMcpServerResolver(host, _options) {
   return {
+    // 修复原因（v4.2.1）：旧实现按对象 `{ node_repl: {...} }` 注入 broker socket，但声明与全部调用方
+    // （mcodeTaskServiceAdapter / mcodeSessionService）传入的是 MCP server 数组，该分支从不命中，
+    // 形成「看似有第二条写入路径、实际无效」的假象。开源 producer 的 broker 环境（进程内哨兵 +
+    // 随机 authority）唯一所有者是 Agent spawn env（services `resolveCuaAgentSpawnEnv`），
+    // node_repl 子进程继承 Agent 环境，因此这里明确为原样透传，不再维护第二条注入路径。
     async resolveMcpServers(servers, _context) {
-      if (!servers || typeof servers !== "object") return servers;
-      const nodeRepl = servers.node_repl;
-      if (!nodeRepl || typeof nodeRepl !== "object" || nodeRepl.type !== "stdio") {
-        return servers;
-      }
-      const socketPath = host?.socketPath || IN_PROCESS_BROKER_SOCKET;
-      return {
-        ...servers,
-        node_repl: {
-          ...nodeRepl,
-          env: {
-            ...(nodeRepl.env ?? {}),
-            [BROKER_SOCKET_ENV]: socketPath,
-          },
-        },
-      };
+      return servers;
     },
     async restart() {
       if (typeof host?.restart === "function") return await host.restart();

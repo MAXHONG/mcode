@@ -1,47 +1,118 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { accessSync, constants as fsConstants, existsSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const MODULE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const MODULE_FILE_DIR = dirname(fileURLToPath(import.meta.url));
+const MODULE_DIR = resolve(MODULE_FILE_DIR, "..");
 const DEFAULT_REQUEST_TIMEOUT_MS = 25_000;
+const MAX_ANCESTOR_SEARCH_DEPTH = 12;
+export const MCODE_CUA_DAEMON_BIN_ENV = "MCODE_CUA_DAEMON_BIN";
 
 export function getDaemonBinaryFileName(platform = process.platform) {
   return platform === "win32" ? "mcode-cua-daemon.exe" : "mcode-cua-daemon";
 }
 
+function isUsableExecutable(candidate, platform) {
+  try {
+    if (!statSync(candidate).isFile()) return false;
+    // Windows 没有可执行位；其余平台必须可执行，避免把只读拷贝/损坏产物当成 daemon 后启动失败。
+    if (platform !== "win32") accessSync(candidate, fsConstants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * 按确定优先级解析原生 Rust `mcode-cua-daemon` 可执行文件路径。
- * 找不到时返回 undefined，由上层平滑降级到纯 JS 回退实现。
+ * 从起点向上查找 monorepo 内的 `packages/mcode-cua` 包根。
+ * 修复原因：桌面 Host / node_repl 都把本包 bundle 进各自产物，bundle 后 import.meta.url
+ * 指向 `packages/desktop/out/host` 或 `node-repl-host/dist/mcp`，旧实现只看 MODULE_DIR，
+ * 开发态永远找不到 daemon、静默降级成 JS 回退。只从「代码自身位置」向上找，绝不从
+ * process.cwd()（= 用户 workspace，内容不可信）找，否则打开恶意仓库即可让 CUA 执行伪造的 daemon。
  */
-export function resolveNativeDaemonBinaryPath(options = {}) {
-  const env = options.env ?? process.env;
+function findAncestorPackageRoots(start) {
+  const roots = [];
+  if (typeof start !== "string" || !start.trim()) return roots;
+  let current = resolve(start);
+  for (let depth = 0; depth < MAX_ANCESTOR_SEARCH_DEPTH; depth += 1) {
+    const candidate = join(current, "packages", "mcode-cua");
+    if (existsSync(join(candidate, "package.json"))) roots.push(candidate);
+    const parent = dirname(current);
+    if (parent === current) break;
+    current = parent;
+  }
+  return roots;
+}
+
+/**
+ * 列出 daemon 的全部候选路径（按优先级）。导出给诊断与测试使用；
+ * `MCODE_CUA_DAEMON_BIN` 不在列表中，由 resolveNativeDaemonBinary 单独处理。
+ */
+export function listNativeDaemonCandidates(options = {}) {
   const platform = options.platform ?? process.platform;
   const arch = options.arch ?? process.arch;
   const binaryName = getDaemonBinaryFileName(platform);
+  const resourcesPath =
+    "resourcesPath" in options ? options.resourcesPath : process.resourcesPath;
+  const moduleDir = options.moduleDir ?? MODULE_DIR;
+  const moduleFileDir = options.moduleFileDir ?? MODULE_FILE_DIR;
+  const entryPath = "entryPath" in options ? options.entryPath : process.argv[1];
 
-  const explicit = env.MCODE_CUA_DAEMON_BIN?.trim();
-  if (explicit && existsSync(explicit)) {
-    return resolve(explicit);
+  const packageRoots = [moduleDir];
+  for (const start of [moduleFileDir, entryPath ? dirname(entryPath) : undefined]) {
+    for (const root of findAncestorPackageRoots(start)) {
+      if (!packageRoots.includes(root)) packageRoots.push(root);
+    }
   }
 
   const candidates = [];
-  if (typeof process.resourcesPath === "string" && process.resourcesPath.trim()) {
-    candidates.push(join(process.resourcesPath, "cua-daemon", binaryName));
+  if (typeof resourcesPath === "string" && resourcesPath.trim()) {
+    candidates.push(join(resourcesPath, "cua-daemon", binaryName));
   }
-  candidates.push(
-    join(MODULE_DIR, "bin", `${platform}-${arch}`, binaryName),
-    join(MODULE_DIR, "native", "target", "release", binaryName),
-    join(MODULE_DIR, "native", "target", "debug", binaryName),
-  );
+  for (const root of packageRoots) {
+    candidates.push(
+      join(root, "bin", `${platform}-${arch}`, binaryName),
+      join(root, "native", "target", "release", binaryName),
+      join(root, "native", "target", "debug", binaryName),
+    );
+  }
+  return [...new Set(candidates)];
+}
 
-  for (const candidate of candidates) {
-    if (existsSync(candidate)) {
-      return candidate;
-    }
+/**
+ * 解析 daemon 并返回诊断信息：`{ path?, tried, reason? }`。
+ * 找不到时 reason 说明尝试过的位置，供 request_access / 动作错误如实告知，而不是假装 ready。
+ */
+export function resolveNativeDaemonBinary(options = {}) {
+  const env = options.env ?? process.env;
+  const platform = options.platform ?? process.platform;
+  const tried = [];
+
+  const explicit = env[MCODE_CUA_DAEMON_BIN_ENV]?.trim();
+  if (explicit) {
+    const explicitPath = resolve(explicit);
+    tried.push(explicitPath);
+    if (isUsableExecutable(explicitPath, platform)) return { path: explicitPath, tried };
   }
-  return undefined;
+
+  for (const candidate of listNativeDaemonCandidates(options)) {
+    tried.push(candidate);
+    if (isUsableExecutable(candidate, platform)) return { path: candidate, tried };
+  }
+  return {
+    tried,
+    reason: `mcode-cua-daemon binary was not found (tried: ${tried.join(", ")})`,
+  };
+}
+
+/**
+ * 按确定优先级解析原生 Rust `mcode-cua-daemon` 可执行文件路径。
+ * 找不到时返回 undefined，由上层降级到纯 JS 回退实现（并如实报告不可用原因）。
+ */
+export function resolveNativeDaemonBinaryPath(options = {}) {
+  return resolveNativeDaemonBinary(options).path;
 }
 
 export class NativeDaemonError extends Error {
@@ -62,7 +133,6 @@ export class NativeDaemonError extends Error {
 export class NativeCuaDaemonClient {
   #binaryPath;
   #child = null;
-  #buffer = "";
   #pending = new Map();
   #queue = Promise.resolve();
   #disposed = false;
@@ -87,29 +157,34 @@ export class NativeCuaDaemonClient {
       windowsHide: true,
     });
     this.#child = child;
-    this.#buffer = "";
+    // 缓冲按子进程隔离：reset 后旧进程迟到的 stdout 不能拼进新进程的协议流。
+    let buffer = "";
 
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk) => {
-      this.#buffer += chunk;
-      let newlineIdx = this.#buffer.indexOf("\n");
+      buffer += chunk;
+      let newlineIdx = buffer.indexOf("\n");
       while (newlineIdx >= 0) {
-        const line = this.#buffer.slice(0, newlineIdx).trim();
-        this.#buffer = this.#buffer.slice(newlineIdx + 1);
+        const line = buffer.slice(0, newlineIdx).trim();
+        buffer = buffer.slice(newlineIdx + 1);
         if (line) this.#handleLine(line);
-        newlineIdx = this.#buffer.indexOf("\n");
+        newlineIdx = buffer.indexOf("\n");
       }
     });
+    // stderr 只承载诊断日志；必须持续消费，否则 daemon 写满管道缓冲后会阻塞在 eprintln。
+    child.stderr?.resume();
 
     const failAll = (reason) => {
       if (this.#child === child) {
         this.#child = null;
       }
-      for (const [, entry] of this.#pending) {
+      // 只拒绝属于这个子进程的请求：reset 后旧进程的 exit 事件不能误杀新进程上的在途请求。
+      for (const [id, entry] of this.#pending) {
+        if (entry.child !== child) continue;
         clearTimeout(entry.timer);
         entry.reject(new NativeDaemonError("broker_unavailable", reason, false));
+        this.#pending.delete(id);
       }
-      this.#pending.clear();
     };
 
     child.once("error", (err) => {
@@ -137,6 +212,10 @@ export class NativeCuaDaemonClient {
       entry.resolve(payload.result);
     } else {
       const err = payload.error ?? {};
+      // 修复原因：macOS AXIsProcessTrusted 结果有进程级缓存，用户在系统设置授权后常驻 daemon
+      // 仍会一直报 permission_denied，只能重启 Mcode。收到该错误后回收子进程，下一次调用由
+      // 新进程重新判定授权（与 Helper 授权后重启的既有语义一致）。
+      if (err.code === "permission_denied") this.#scheduleReset();
       entry.reject(
         new NativeDaemonError(
           typeof err.code === "string" ? err.code : "internal",
@@ -144,6 +223,38 @@ export class NativeCuaDaemonClient {
           err.action_sent === true,
         ),
       );
+    }
+  }
+
+  #scheduleReset() {
+    const child = this.#child;
+    if (!child) return;
+    this.#child = null;
+    // 当前响应已在处理中；让子进程在本轮事件循环之后退出，不影响已解析的 Promise。
+    setImmediate(() => {
+      try {
+        child.stdin.end();
+      } catch {
+        // ignore
+      }
+      if (!child.killed) child.kill();
+    });
+  }
+
+  /**
+   * 回收当前 daemon 子进程（不 dispose 客户端）；下一次 call 懒启动新进程。
+   * 供设置页「重新检测权限」使用：macOS 授权需要新进程才能生效。
+   */
+  async reset() {
+    const child = this.#child;
+    this.#child = null;
+    if (child && !child.killed) {
+      try {
+        child.stdin.end();
+      } catch {
+        // ignore
+      }
+      child.kill();
     }
   }
 
@@ -193,6 +304,7 @@ export class NativeCuaDaemonClient {
       signal?.addEventListener("abort", onAbort, { once: true });
 
       this.#pending.set(id, {
+        child,
         timer,
         resolve: (val) => {
           signal?.removeEventListener("abort", onAbort);

@@ -2416,10 +2416,20 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
             </main>
           ) : workspaceMainView === "favorites" && !isWebRemoteControlShell ? (
             <main className="flex h-full min-h-0 flex-1 flex-col bg-background">
-              <FavoritesPage
+              {/* Bug 原因：收藏夹原本是裸 <main>，桌面顶部没有拖拽区，侧栏收起时左上角浮层压住标题，
+                  Windows/Linux 自绘窗控也随之消失。与插件市场共用同一外壳。 */}
+              <AutomationsMainBreadcrumbFrame
                 isDesktop={Boolean(isDesktop)}
-                onUseInNewTask={handleUseFavoriteInNewTask}
-              />
+                leadingInsetClassName={topOverlayLeadingInsetClassName}
+                showWindowControls={usesInlineWindowControls}
+                sectionLabel={intl.formatMessage({ id: "favorites.page.title" })}
+                ariaLabel={intl.formatMessage({ id: "settings.breadcrumbLabel" })}
+              >
+                <FavoritesPage
+                  isDesktop={Boolean(isDesktop)}
+                  onUseInNewTask={handleUseFavoriteInNewTask}
+                />
+              </AutomationsMainBreadcrumbFrame>
             </main>
           ) : (
             <div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col">
@@ -2874,10 +2884,18 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                           </main>
                         ) : workspaceMainView === "favorites" && !isWebRemoteControlShell ? (
                           <main className="flex h-full min-h-0 flex-1 flex-col bg-background">
-                            <FavoritesPage
+                            <AutomationsMainBreadcrumbFrame
                               isDesktop={Boolean(isDesktop)}
-                              onUseInNewTask={handleUseFavoriteInNewTask}
-                            />
+                              leadingInsetClassName={topOverlayLeadingInsetClassName}
+                              showWindowControls={usesInlineWindowControls}
+                              sectionLabel={intl.formatMessage({ id: "favorites.page.title" })}
+                              ariaLabel={intl.formatMessage({ id: "settings.breadcrumbLabel" })}
+                            >
+                              <FavoritesPage
+                                isDesktop={Boolean(isDesktop)}
+                                onUseInNewTask={handleUseFavoriteInNewTask}
+                              />
+                            </AutomationsMainBreadcrumbFrame>
                           </main>
                         ) : (
                           <main className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden">

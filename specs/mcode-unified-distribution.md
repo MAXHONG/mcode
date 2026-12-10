@@ -50,6 +50,55 @@ sequenceDiagram
 - The release workflow (`.github/workflows/release-desktop.yml`, job `build-cli`) builds the bundle on Linux, runs the distribution unit tests and the smoke test, and publishes `github-release/*` next to the desktop installers.
 - `pnpm build:mcode` coexists with the existing `pnpm build:lite` (`scripts/build-mcode-lite.mjs`), which internal CI and release flows may still use; the two commands produce separate outputs (`dist/mcode` and `dist/mcode-lite`) and neither changes the other. Do not automatically delete old Lite installations. Retiring Lite requires confirming that no internal pipeline still depends on it.
 
+## Self-update (`mcode update` and Linux Web `/api/web-update/*`)
+
+Both upgrade paths install into the same layout (`<installDir>/releases/<version>` plus the `current` symlink; `installDir` is `MCODE_DIST_HOME` or `~/.mcode/runtime`) and must apply identical rules. The launcher side lives in `scripts/mcode-distribution/self-update.mjs` (shipped next to the launcher as `bin/self-update.mjs`); the server side lives in the managed module `packages/server/src/web-self-update` (`releaseManifest.ts` holds the pure rules). The launcher is a zero-dependency script and the server is bundled separately, so the rules are implemented twice; `scripts/mcode-distribution.test.mjs` runs the same vectors against both implementations.
+
+Manifest (`latest.json`) admission — a manifest that fails any rule is skipped (the next mirror is tried) and is never installed:
+
+- `version` is strict SemVer `MAJOR.MINOR.PATCH[-PRERELEASE]` (no leading zeros, no build metadata, at most 64 characters).
+- `tarball` is exactly `mcode-<version>.tar.gz` (so it can contain no `/`, `\` or `..`).
+- `sha256` is required: 64 hexadecimal characters. `mcode update` no longer installs unverified archives.
+- Version precedence follows SemVer 2.0.0 §11: a prerelease is lower than its release; prerelease identifiers compare left to right, numeric identifiers numerically, alphanumeric ones in ASCII order, numeric lower than alphanumeric, and a longer identifier list wins when all preceding identifiers are equal (`4.3.0-beta.1 < 4.3.0-rc.2 < 4.3.0-rc.10 < 4.3.0`). Only strictly greater versions are offered; the feed decides the channel.
+
+Download and install:
+
+1. The archive URL uses the installer's layout detection (flat for `/releases/download/`, `/releases/latest/download`, `/download/latest`; otherwise `<base>/releases/<version>/<tarball>`).
+2. The response is streamed into a private temporary file (`mkdtemp`, mode 0600) while SHA-256 is computed. There is no total-duration limit; the download fails when no data arrives for 60 seconds (idle timeout) or when it exceeds 1 GiB. The checksum must match before anything is extracted.
+3. The archive is extracted into a staging directory inside `releases/`; it must contain `mcode/bin/mcode.mjs` and `mcode/package.json` whose `version` equals the manifest version. The target `releases/<version>` must resolve to a direct child of `releases/`. The `current` symlink is switched atomically (temporary link + rename).
+4. After a successful switch old releases are pruned: the new version, the previous `current` target, the runtime root of the running process and the Web supervisor's root (`MCODE_WEB_SUPERVISOR_ROOT`) are kept; every other directory in `releases/` whose name is a strict SemVer version is deleted. Other entries (staging directories, files, symlinks) are left alone. Prune failures are logged and do not fail the upgrade.
+
+Web apply errors: `/api/web-update/apply` starts the download in the background. A failure returns the state to `update-available` and records `error: { message, version, at }`, which `/api/web-update/status` returns next to `currentVersion` and `state`. The Web platform's `downloadUpdate()` resolves when the state reaches `update-downloaded` and rejects with that message otherwise; the update dialog shows it as a toast (`update.toast.downloadFailed`).
+
+Restart ownership (Web mode):
+
+- The launcher that started `mcode --web` is the only supervisor and keeps a single `currentChild` reference. Initially the child is its own server.
+- `/api/web-update/restart` makes the server exit with code 75. The supervisor then spawns `<installDir>/current/bin/mcode.mjs --web --host … --port … --workspace … --no-open` as the new `currentChild` with `MCODE_WEB_SUPERVISED=1`, `MCODE_WEB_SUPERVISOR_ROOT=<supervisor root>` and the access token in `MCODE_WEB_TOKEN` (never on the command line; `--no-token` is forwarded as a flag). Its stdout/stderr are forwarded.
+- A supervised launcher never restarts by itself: when its server exits with 75 it exits with 75, and the supervisor replaces it. The process tree therefore stays supervisor → launcher → server after any number of upgrades.
+- SIGINT, SIGTERM and Ctrl+C on the supervisor are forwarded as SIGTERM to `currentChild`; the supervisor exits 0 once that child exits and sends SIGKILL after 6 seconds. A supervised launcher uses 4 seconds for its server, so it can still clean up before the supervisor's deadline, and it also shuts down when its stdin pipe from the supervisor closes.
+- If the new launcher entry is missing, the supervisor logs an error and restarts its own server instead of leaving the port closed.
+- Compatibility: a launcher released before this rule (≤ 4.2.0) still nests the new launcher once and passes `--token`; that new launcher then supervises later restarts with the rules above.
+
+```mermaid
+sequenceDiagram
+    participant User
+    participant Sup as Supervisor launcher (original)
+    participant Old as Server (old version)
+    participant New as Launcher (current, supervised)
+    participant NewSrv as Server (new version)
+    User->>Old: POST /api/web-update/apply (download, verify, switch current, prune)
+    User->>Old: POST /api/web-update/restart
+    Old-->>Sup: exit 75
+    Sup->>New: spawn current/bin/mcode.mjs --web (MCODE_WEB_SUPERVISED=1, MCODE_WEB_TOKEN)
+    New->>NewSrv: spawn server (same host/port/workspace/token)
+    Note over Sup,New: next upgrade: NewSrv exits 75 → New exits 75 → Sup spawns the next launcher
+    User->>Sup: Ctrl+C / SIGTERM
+    Sup->>New: SIGTERM
+    New->>NewSrv: SIGTERM
+    NewSrv-->>New: exit
+    New-->>Sup: exit 0
+```
+
 ## Acceptance and validation
 
 1. Launcher process tests prove default CLI routing, unchanged CLI arguments, help/version, exit-code propagation and no Web startup in TUI mode.
@@ -58,6 +107,7 @@ sequenceDiagram
 4. Build a real release, extract outside the repository, unset workspace module fallbacks, import its TUI/native runtime and interact with it through a pseudo-terminal. Verify first render and clean keyboard exit without sending a model prompt.
 5. Start the same extracted release with `--web`; verify the printed token, that `/api/server-info` is 401 without it and returns the workspace with it, HTML, an authenticated WebSocket connection, a 403 for a cross-site `Origin`, then stop it.
 6. Run root typecheck, lint and architecture checks. Report actual platform and any unexecuted cross-platform or model-call paths.
+7. Self-update tests (`scripts/mcode-distribution.test.mjs`) prove manifest admission and SemVer precedence for both the launcher and the server implementation, that `mcode update` refuses manifests without `sha256` or with unsafe `version`/`tarball`, installs a verified archive from a local HTTP feed, switches `current` and prunes old releases, and that a server exiting with 75 is replaced inside the same supervisor (token passed through the environment, process depth bounded) and terminated when the supervisor receives SIGTERM.
 
 ## Recorded validation (2026-09-20, open-source branch)
 

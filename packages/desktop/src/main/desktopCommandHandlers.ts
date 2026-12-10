@@ -27,6 +27,7 @@ import { join } from "node:path";
 import { showAboutDialog } from "./about.js";
 import { checkForUpdateMenuClick } from "./autoUpdater.js";
 import { resolveCuaOsSupport } from "./cuaOsSupport.js";
+import { relaunchAppPreservingPrivileges } from "./linux-update-installer/index.js";
 import { syncWindowControlsOverlayForZoomLevel } from "./desktopWindowButtonPosition.js";
 import {
   DEFAULT_DESKTOP_WINDOW_HEIGHT,
@@ -130,7 +131,8 @@ export function restartAppAfterCrash(logger: { info: (...args: unknown[]) => voi
     logger.info("[crash-recovery] restarting application");
     // 崩溃后 renderer 或 Host 可能无法完成退出屏障；用户选择紧急重启时直接退出，
     // 不再走普通 quit 的确认和清理等待，否则重启按钮仍可能卡住。
-    app.relaunch();
+    // Linux 下 app.relaunch() 会让新实例继承 NoNewPrivs，之后自动更新无法提权（docs/desktop/linux-update-install-first.md）。
+    relaunchAppPreservingPrivileges(app);
     app.exit(0);
   } catch (error) {
     crashRestartRequested = false;
@@ -264,7 +266,7 @@ async function clearAllDataAndRelaunch(options: {
     options.logger.error("[clear-all-data] failed to clear session data:", error);
   }
 
-  app.relaunch();
+  relaunchAppPreservingPrivileges(app);
   app.exit(0);
 }
 

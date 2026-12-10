@@ -963,7 +963,8 @@ modules:
     roots:
       - packages/ui/src/env-load-monitor
     managed: true
-    requires: [ shared, ui ]
+    # rpc：isProxyMethodNotFoundError 区分旧远端缺方法与临时失败（docs/env-load-monitor）。
+    requires: [ rpc, shared, ui ]
     publicEntrypoints:
       - packages/ui/src/env-load-monitor/index.ts
     layers: { app: . }
@@ -1649,6 +1650,19 @@ modules:
     layers:
       adapters: .
     owner: desktop
+  # desktop-linux-update-installer：Linux 桌面更新先安装校验再退出重启（docs/desktop/linux-update-install-first.md）
+  - id: desktop-linux-update-installer
+    roots:
+      - packages/desktop/src/main/linux-update-installer
+    managed: true
+    requires:
+      - shared
+    publicEntrypoints:
+      - packages/desktop/src/main/linux-update-installer/index.ts
+      - packages/desktop/src/main/linux-update-installer/contract.ts
+    layers:
+      adapters: .
+    owner: desktop
   # web-share-manage：由 architecture:adopt 登记
   - id: web-share-manage
     roots:
@@ -2117,6 +2131,21 @@ modules:
     layers:
       adapters: .
     owner: favorites
+  # web-self-update：Linux Web 在线升级（/api/web-update/*），规则与 scripts/mcode-distribution/self-update.mjs 一致
+  - id: web-self-update
+    roots:
+      - packages/server/src/web-self-update
+    managed: true
+    requires:
+      - shared
+    publicEntrypoints:
+      - packages/server/src/web-self-update/index.ts
+      - packages/server/src/web-self-update/contract.ts
+    layers:
+      contract: contract.ts
+      domain: releaseManifest.ts
+      adapters: .
+    owner: distribution
   # favorites-ui：由 architecture:adopt 登记
   - id: favorites-ui
     roots:
@@ -2271,6 +2300,10 @@ exceptions:
     rule: unmanaged-new-file
     paths: [ packages/mcode-cua/vitest.config.ts ]
     reason: 该文件只装配测试项目，开源占位版本用于保持根单测入口可运行；不包含 producer 运行逻辑，不为同目录实现文件开放例外。
+  - id: opensource-cua-agent-spawn-env-existing-edit
+    rule: unmanaged-new-file
+    paths: [ packages/services/src/cua-permission-broker/stableCuaTransport.ts ]
+    reason: 已有 CUA 传输决策文件（rebrand 时进入历史，非本次新建）只追加纯函数 resolveCuaAgentSpawnEnv / isOpenSourceCuaProducer / mapNativeCuaDaemonHealthToPermissionStatus，收口 Agent spawn env 的 CUA 段为唯一所有者（docs/cua/2026-12-09-native-rust-cua-engine-spec.md §5.1–5.2）；不新增跨模块依赖，同目录其它文件不在例外内，接管整个 cua-permission-broker 目录不在本次范围内。
   - id: project-location-cache-recovery-existing-edit
     rule: unmanaged-new-file
     paths:

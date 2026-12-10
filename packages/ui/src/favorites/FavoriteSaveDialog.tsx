@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { BookmarkIcon, PinIcon, PlusIcon, TagIcon, Trash2Icon, XIcon } from "lucide-react";
 import {
   normalizeFavoriteTags,
@@ -18,8 +18,11 @@ import {
 } from "@/components/ui/dialog.js";
 import { Input } from "@/components/ui/input.js";
 import { Textarea } from "@/components/ui/textarea.js";
+import { toast } from "@/components/ui/toast.js";
 import { cn } from "@/components/lib/utils.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
+import { logger } from "@/logger.js";
+import { errorMessageOf, isFavoritesChannelUnavailableError } from "./favoritesFormat.js";
 
 export interface FavoriteSaveDialogProps {
   open: boolean;
@@ -58,22 +61,36 @@ export function FavoriteSaveDialog({
   const [pinned, setPinned] = useState(false);
   const [saving, setSaving] = useState(false);
 
+  const untitledLabel = intl.formatMessage({ id: "favorites.exportLabel.untitled" });
+  // Bug 原因：初始化 effect 依赖 source / initialContent，父组件每次渲染都会传入新的 source 对象，
+  // 弹窗打开期间任何重渲染都会把用户正在编辑的标题、标签、备注重置。
+  // 修复：只在「打开」或「目标条目（id）变化」时初始化一次；最新的 props 通过 ref 读取。
+  const initInputsRef = useRef({ existingEntry, initialContent, source, untitledLabel });
+  initInputsRef.current = { existingEntry, initialContent, source, untitledLabel };
+  const existingEntryId = existingEntry?.id ?? null;
   useEffect(() => {
     if (!open) return;
-    if (existingEntry) {
-      setTitle(existingEntry.title);
-      setTags(existingEntry.tags);
-      setNote(existingEntry.note ?? "");
-      setPinned(existingEntry.pinned);
+    const inputs = initInputsRef.current;
+    if (inputs.existingEntry) {
+      setTitle(inputs.existingEntry.title);
+      setTags(inputs.existingEntry.tags);
+      setNote(inputs.existingEntry.note ?? "");
+      setPinned(inputs.existingEntry.pinned);
     } else {
-      setTitle(suggestFavoriteTitle(initialContent, source?.sessionTitle));
-      setTags(source?.projectName ? normalizeFavoriteTags([source.projectName]) : []);
+      setTitle(
+        suggestFavoriteTitle(
+          inputs.initialContent,
+          inputs.source?.sessionTitle,
+          inputs.untitledLabel,
+        ),
+      );
+      setTags(inputs.source?.projectName ? normalizeFavoriteTags([inputs.source.projectName]) : []);
       setNote("");
       setPinned(false);
     }
     setTagInput("");
     setSaving(false);
-  }, [existingEntry, initialContent, open, source]);
+  }, [existingEntryId, open]);
 
   const suggestedTags = useMemo(() => {
     const selectedSet = new Set(tags.map((t) => t.toLowerCase()));
@@ -118,7 +135,8 @@ export function FavoriteSaveDialog({
     try {
       await onSave({
         ...(existingEntry ? { id: existingEntry.id } : {}),
-        title: title.trim() || suggestFavoriteTitle(initialContent, source?.sessionTitle),
+        title:
+          title.trim() || suggestFavoriteTitle(initialContent, source?.sessionTitle, untitledLabel),
         content: existingEntry ? existingEntry.content : initialContent,
         tags: finalTags,
         note: note.trim() || undefined,
@@ -126,6 +144,10 @@ export function FavoriteSaveDialog({
         source: existingEntry?.source ?? source,
       });
       onOpenChange(false);
+    } catch (error) {
+      // Bug 原因：此前只有 try/finally，手机远控等环境下服务报错会变成未处理的 Promise 拒绝，
+      // 用户点「保存」毫无反馈。这里统一提示，弹窗保持打开以便重试或取消。
+      reportFavoriteActionError(error, "favorites.toast.saveFailed");
     } finally {
       setSaving(false);
     }
@@ -137,10 +159,20 @@ export function FavoriteSaveDialog({
     try {
       await onRemove(existingEntry.id);
       onOpenChange(false);
+    } catch (error) {
+      reportFavoriteActionError(error, "favorites.toast.removeFailed");
     } finally {
       setSaving(false);
     }
   };
+
+  function reportFavoriteActionError(error: unknown, fallbackId: string) {
+    logger.warn("[favorites] 收藏操作失败", { error: errorMessageOf(error) });
+    const messageId = isFavoritesChannelUnavailableError(error)
+      ? "favorites.toast.unavailable"
+      : fallbackId;
+    toast(intl.formatMessage({ id: messageId }), { variant: "warning" });
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -184,8 +216,8 @@ export function FavoriteSaveDialog({
                   {tag}
                   <button
                     type="button"
-                    aria-label={`Remove ${tag}`}
-                    className="rounded hover:text-destructive"
+                    aria-label={intl.formatMessage({ id: "favorites.field.removeTag" }, { tag })}
+                    className="rounded-sm hover:text-destructive"
                     onClick={() => setTags((prev) => prev.filter((item) => item !== tag))}
                   >
                     <XIcon className="size-3" />
@@ -201,14 +233,14 @@ export function FavoriteSaveDialog({
                   if (tagInput.trim()) addTagValue(tagInput);
                 }}
                 placeholder={intl.formatMessage({ id: "favorites.field.tagsPlaceholder" })}
-                className="min-w-[120px] flex-1 bg-transparent text-ui-sm text-foreground outline-none placeholder:text-foreground-subtlest"
+                className="min-w-32 flex-1 bg-transparent text-ui-sm text-foreground outline-none placeholder:text-foreground-subtlest"
               />
               {tagInput.trim() ? (
                 <Button
                   type="button"
-                  size="sm"
+                  size="icon-sm"
                   variant="ghost"
-                  className="h-6 px-1.5 text-ui-xs"
+                  aria-label={intl.formatMessage({ id: "favorites.field.addTag" })}
                   onClick={() => addTagValue(tagInput)}
                 >
                   <PlusIcon className="size-3" />

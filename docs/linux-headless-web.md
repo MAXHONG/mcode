@@ -102,6 +102,14 @@ journalctl --user -u mcode-web -f           # 查看日志
 
 服务文件见 [deploy/linux/mcode-web.service](../deploy/linux/mcode-web.service)，配置模板见 [deploy/linux/mcode-web.env.example](../deploy/linux/mcode-web.env.example)。如果 Node 不在 `~/node24/bin`，修改服务文件里的 `Environment=PATH=...`。
 
+## 在线升级
+
+- **命令行**：`mcode update --check` 只检查；`mcode update` 下载并安装最新版本到 `~/.mcode/runtime/releases/<版本>`，再把 `current` 指向新版本（下次启动生效）。
+- **Web 界面**：`mcode --web` 启动的服务每 3 分钟检测一次新版本；在更新弹窗点击下载后会显示进度，下载完成后点击「重启以更新」，服务会在同一端口、同一工作区、同一访问令牌下切换到新版本并自动刷新页面。下载或校验失败会在页面上提示原因，可以直接重试。
+- 两种方式规则一致：`latest.json` 必须带 SHA-256，版本号必须是规范的 SemVer（`4.3.0`、`4.3.0-rc.2` 等，预发布版低于同号正式版），下载包名必须是 `mcode-<版本>.tar.gz`；下载 60 秒没有收到数据才判定失败（不限制总时长，慢速网络也能完成）；校验通过后才解压安装。
+- 升级成功后保留当前版本和上一个版本，更早的 `releases/<版本>` 目录自动删除。需要回退时把 `~/.mcode/runtime/current` 指回上一个版本目录即可。
+- Web 重启时令牌通过环境变量交给新进程，不会出现在 `ps` 的命令行里。之后按 Ctrl+C 或 `systemctl --user stop mcode-web` 会同时结束新版本进程。从 4.2.0 及更早版本在线升级的那一次仍由旧启动器拉起新版本，Ctrl+C 正常；若只对最外层进程执行 `kill`，请改用 `systemctl` 或对进程组发信号。
+
 ## 6. 安全须知
 
 - 拿到带令牌链接的人可以 **以运行 Mcode 的 Linux 用户身份执行任意命令、读写文件**。用专门的系统用户运行，不要用 root。

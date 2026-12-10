@@ -1,9 +1,7 @@
 /* eslint-disable max-lines -- HTTP、WebSocket 与静态资源路由集中注册，保持同一鉴权顺序。 */
-import { execFile } from "node:child_process";
-import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
-import { access, mkdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
-import { homedir, hostname, tmpdir } from "node:os";
-import { promisify } from "node:util";
+import { randomUUID, timingSafeEqual } from "node:crypto";
+import { readFile, stat } from "node:fs/promises";
+import { hostname } from "node:os";
 import { resolveServerOsUser } from "@mcode/shared/node";
 import * as nodePath from "node:path";
 import { basename, extname, join, resolve } from "node:path";
@@ -40,13 +38,13 @@ import {
   type BotProvider,
   type ServerRemoteInfo,
   type ServerRemoteWorkspaceInfo,
-  type UpdateStatePayload,
 } from "@mcode/shared";
 import {
   SourceServerWorkspaceIdentityChannelServer,
   type SourceServerWorkspaceIdentityMapper,
 } from "@mcode/services/node";
 import { createHostCapabilityStore } from "./hostCapability.js";
+import { registerWebSelfUpdateRoutes } from "./web-self-update/index.js";
 import type { ServerWebRemoteControl } from "./web-remote-control/serverWebRemoteControl.js";
 import {
   WEB_AUTH_SESSION_COOKIE,
@@ -815,177 +813,10 @@ export function createHttpServer(
     return c.json(responseBody, 200);
   };
 
-const execFileAsync = promisify(execFile);
-const WEB_UPDATE_RESTART_EXIT_CODE = 75;
-const WEB_UPDATE_MANIFEST_BASES = [
-  "https://mcode.hjh.im/download/latest",
-  "https://github.com/MAXHONG/mcode/releases/latest/download",
-] as const;
-
-function compareWebUpdateSemver(a: string, b: string): number {
-  const pa = a.replace(/^v/i, "").split(".").map((n) => Number.parseInt(n, 10) || 0);
-  const pb = b.replace(/^v/i, "").split(".").map((n) => Number.parseInt(n, 10) || 0);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
-    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
-    if (diff !== 0) return diff;
-  }
-  return 0;
-}
-
-function registerWebSelfUpdateRoutes(app: Hono): void {
-  const enabled = process.env.MCODE_WEB_UPGRADE_ENABLED === "1";
-  const installDir =
-    process.env.MCODE_DIST_HOME?.trim() || join(process.env.HOME?.trim() || homedir(), ".mcode", "runtime");
-  let state: UpdateStatePayload = { kind: "idle", enabled };
-  let lastCheckedAt = 0;
-  let pendingManifest: { base: string; version: string; tarball: string; sha256?: string } | null =
-    null;
-  let applyInFlight: Promise<void> | null = null;
-
-  const refreshManifest = async (force: boolean): Promise<void> => {
-    if (!enabled) return;
-    if (state.kind === "download-progress" || state.kind === "update-downloaded") return;
-    if (!force && Date.now() - lastCheckedAt < 60_000) return;
-    lastCheckedAt = Date.now();
-    const customBase = process.env.MCODE_DIST_BASE_URL?.trim();
-    const bases = customBase ? [customBase.replace(/\/+$/, "")] : [...WEB_UPDATE_MANIFEST_BASES];
-    for (const base of bases) {
-      try {
-        const res = await fetch(`${base}/latest.json`, { signal: AbortSignal.timeout(8_000) });
-        if (!res.ok) continue;
-        const data = (await res.json()) as { version?: unknown; tarball?: unknown; sha256?: unknown };
-        const latestVersion = typeof data.version === "string" ? data.version.trim() : "";
-        const tarball = typeof data.tarball === "string" ? data.tarball.trim() : "";
-        const sha256 = typeof data.sha256 === "string" ? data.sha256.trim().toLowerCase() : undefined;
-        if (!/^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$/u.test(latestVersion) || !tarball || tarball.includes("/")) {
-          continue;
-        }
-        if (compareWebUpdateSemver(latestVersion, MCODE_VERSION) > 0) {
-          pendingManifest = { base, version: latestVersion, tarball, sha256 };
-          state = { kind: "update-available", enabled: true, version: latestVersion };
-        } else {
-          pendingManifest = null;
-          state = { kind: "idle", enabled: true };
-        }
-        return;
-      } catch {
-        // 尝试下一个镜像源
-      }
-    }
-  };
-
-  const applyPendingUpdate = async (): Promise<void> => {
-    if (!pendingManifest) await refreshManifest(true);
-    const target = pendingManifest;
-    if (!target) {
-      state = { kind: "idle", enabled: true };
-      return;
-    }
-    if (!target.sha256) {
-      throw new Error("Release manifest is missing sha256 checksum; refusing unverified Web update.");
-    }
-    const isFlat = /\/(releases\/download|releases\/latest\/download|download\/latest)$/u.test(target.base);
-    const archiveUrl = isFlat
-      ? `${target.base}/${target.tarball}`
-      : `${target.base}/releases/${target.version}/${target.tarball}`;
-
-    state = { kind: "download-progress", enabled: true, version: target.version, progress: "0%" };
-    const res = await fetch(archiveUrl, { signal: AbortSignal.timeout(180_000) });
-    if (!res.ok || !res.body) {
-      throw new Error(`Failed to download update archive (${res.status})`);
-    }
-    const totalBytes = Number(res.headers.get("content-length")) || 0;
-    const chunks: Uint8Array[] = [];
-    let transferredBytes = 0;
-    const reader = res.body.getReader();
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (value) {
-        chunks.push(value);
-        transferredBytes += value.byteLength;
-        const pct = totalBytes > 0 ? Math.min(99, Math.round((transferredBytes / totalBytes) * 100)) : 50;
-        state = {
-          kind: "download-progress",
-          enabled: true,
-          version: target.version,
-          progress: `${pct}%`,
-          transferredBytes,
-          ...(totalBytes > 0 ? { totalBytes } : {}),
-        };
-      }
-    }
-    const bytes = Buffer.concat(chunks);
-    const actualSha = createHash("sha256").update(bytes).digest("hex");
-    if (actualSha !== target.sha256) {
-      throw new Error(`SHA-256 mismatch for ${target.tarball}`);
-    }
-
-    const releasesDir = join(installDir, "releases");
-    const targetDir = join(releasesDir, target.version);
-    const stageDir = `${targetDir}.new-${process.pid}`;
-    const archivePath = join(tmpdir(), `mcode-web-update-${process.pid}-${target.tarball}`);
-    try {
-      await mkdir(releasesDir, { recursive: true });
-      await writeFile(archivePath, bytes);
-      await rm(stageDir, { recursive: true, force: true });
-      await mkdir(stageDir, { recursive: true });
-      await execFileAsync("tar", ["-xzf", archivePath, "-C", stageDir]);
-      const extracted = join(stageDir, "mcode");
-      await access(join(extracted, "bin", "mcode.mjs"));
-      await rm(targetDir, { recursive: true, force: true });
-      await rename(extracted, targetDir);
-      const currentLink = join(installDir, "current");
-      const tempLink = `${currentLink}.tmp-${process.pid}`;
-      await rm(tempLink, { force: true });
-      await symlink(targetDir, tempLink);
-      await rename(tempLink, currentLink);
-      state = { kind: "update-downloaded", enabled: true, version: target.version };
-    } finally {
-      await rm(archivePath, { force: true }).catch(() => undefined);
-      await rm(stageDir, { recursive: true, force: true }).catch(() => undefined);
-    }
-  };
-
-  app.get("/api/web-update/status", async (c) => {
-    const force = c.req.query("check") === "1";
-    await refreshManifest(force);
-    return c.json({ currentVersion: MCODE_VERSION, state });
-  });
-
-  app.post("/api/web-update/apply", async (c) => {
-    if (!enabled) {
-      return c.json({ error: "Web self-update is only available in the Mcode CLI/Web distribution." }, 400);
-    }
-    if (!applyInFlight && state.kind !== "update-downloaded") {
-      applyInFlight = applyPendingUpdate()
-        .catch((err) => {
-          log("web self-update failed", err instanceof Error ? err.message : String(err));
-          state = pendingManifest
-            ? { kind: "update-available", enabled: true, version: pendingManifest.version }
-            : { kind: "idle", enabled: true };
-        })
-        .finally(() => {
-          applyInFlight = null;
-        });
-    }
-    return c.json({ ok: true, state });
-  });
-
-  app.post("/api/web-update/restart", (c) => {
-    if (!enabled || state.kind !== "update-downloaded") {
-      return c.json({ error: "No downloaded update is ready to apply." }, 400);
-    }
-    setTimeout(() => {
-      process.exit(WEB_UPDATE_RESTART_EXIT_CODE);
-    }, 300).unref();
-    return c.json({ ok: true, restarting: true, version: state.version });
-  });
-}
-
   app.post("/api/bots/:provider", handleBotCallback);
   app.post("/api/bots/:provider/:botId", handleBotCallback);
-  registerWebSelfUpdateRoutes(app);
+  // Linux Web 在线升级：规则与 `mcode update` 一致，见 web-self-update 模块与 specs/mcode-unified-distribution.md。
+  registerWebSelfUpdateRoutes(app, { currentVersion: MCODE_VERSION, log });
 
   // Bug 原因：旧 `/api/connect-remote` + `/ws/remote/:id` 会在 Server 内另起临时 stdio
   // runtime，绕过 R3 的 Window Host → Source Server attachment 主链；两个入口必须一起不可达。

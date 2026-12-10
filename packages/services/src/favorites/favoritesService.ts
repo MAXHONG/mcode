@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import {
   normalizeFavoriteTags,
-  parseFavoriteMarkdown,
   serializeFavoriteMarkdown,
   suggestFavoriteTitle,
   type CreateFavoriteInput,
   type FavoriteEntry,
+  type FavoriteSourceRef,
   type FavoritesStorageInfo,
   type FavoriteTagStat,
   type ListFavoritesInput,
@@ -17,6 +17,16 @@ import {
 import { getMcodeDataRootDir } from "#src/paths.js";
 import { createServiceLogger } from "../logger/serviceLogger.js";
 import type { IFavoritesService } from "./contract.js";
+import {
+  dedupeFavoriteRecordsById,
+  moveFavoriteFile,
+  pickAvailableFileName,
+  pickLatestRecord,
+  runSerializedInDirectory,
+  scanFavoriteFiles,
+  writeFavoriteFile,
+  type FavoriteFileRecord,
+} from "./favoritesStore.js";
 
 const log = createServiceLogger("favorites-service");
 const DEFAULT_FAVORITES_DIR_NAME = "favorites";
@@ -34,6 +44,15 @@ function isEnoent(error: unknown): boolean {
     "code" in error &&
     (error as { code?: unknown }).code === "ENOENT"
   );
+}
+
+/**
+ * 同来源判定键：(sessionId, messageId)。没有 messageId 的手动收藏不参与去重。
+ */
+function favoriteSourceKey(source: FavoriteSourceRef | undefined): string | null {
+  const messageId = source?.messageId?.trim();
+  if (!messageId) return null;
+  return `${source?.sessionId?.trim() ?? ""}\u0000${messageId}`;
 }
 
 function sanitizeFileSlug(title: string): string {
@@ -102,36 +121,9 @@ export function createFavoritesService(
     await mkdir(dir, { recursive: true });
   }
 
-  async function scanEntriesInDir(dir: string): Promise<Array<{ entry: FavoriteEntry; fileName: string }>> {
-    let dirEntries;
-    try {
-      dirEntries = await readdir(dir, { withFileTypes: true });
-    } catch (error) {
-      if (isEnoent(error)) return [];
-      throw error;
-    }
-
-    const results: Array<{ entry: FavoriteEntry; fileName: string }> = [];
-    for (const dirent of dirEntries) {
-      if (!dirent.isFile() || !dirent.name.toLowerCase().endsWith(".md")) continue;
-      const fullPath = join(dir, dirent.name);
-      try {
-        const [raw, info] = await Promise.all([readFile(fullPath, "utf8"), stat(fullPath)]);
-        const fallbackId = dirent.name.replace(/\.md$/iu, "");
-        const entry = parseFavoriteMarkdown(raw, {
-          id: fallbackId,
-          filePath: fullPath,
-          mtimeMs: Math.trunc(info.mtimeMs),
-        });
-        results.push({ entry, fileName: dirent.name });
-      } catch (error) {
-        log.warn("跳过无法读取的收藏文件", {
-          filePath: fullPath,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-    }
-    return results;
+  /** 读取目录并按 id 去重；所有调用方都在该目录的串行队列内执行。 */
+  async function loadEntries(dir: string): Promise<FavoriteFileRecord[]> {
+    return dedupeFavoriteRecordsById(dir, await scanFavoriteFiles(dir));
   }
 
   function sortEntries(entries: FavoriteEntry[]): FavoriteEntry[] {
@@ -158,8 +150,10 @@ export function createFavoritesService(
   return {
     async list(input?: ListFavoritesInput): Promise<ListFavoritesResult> {
       const storageInfo = await resolveStorageInfo();
-      const scanned = await scanEntriesInDir(storageInfo.storageDir);
-      const allEntries = sortEntries(scanned.map((item) => item.entry));
+      const records = await runSerializedInDirectory(storageInfo.storageDir, () =>
+        loadEntries(storageInfo.storageDir),
+      );
+      const allEntries = sortEntries(records.map((item) => item.entry));
       const allTags = collectTagStats(allEntries);
 
       const query = input?.query?.trim().toLowerCase() ?? "";
@@ -203,117 +197,176 @@ export function createFavoritesService(
         throw new Error("收藏内容不能为空");
       }
       const storageInfo = await resolveStorageInfo();
-      await ensureDir(storageInfo.storageDir);
+      const dir = storageInfo.storageDir;
+      // 修复原因：旧实现「扫描 → 判断是否已收藏 → 写入」不在锁内，同一消息并行 save 两次会各写一份。
+      // 现在整个判定与写入都在该目录的串行队列内完成。
+      return await runSerializedInDirectory(dir, async () => {
+        await ensureDir(dir);
+        const records = await loadEntries(dir);
+        const now = Date.now();
+        const normalizedTags = normalizeFavoriteTags(input.tags);
 
-      const scanned = await scanEntriesInDir(storageInfo.storageDir);
-      const now = Date.now();
-      const normalizedTags = normalizeFavoriteTags(input.tags);
+        // 修复原因：旧实现只按 messageId 匹配，不同会话里 ID 相同的消息会被误合并；
+        // 去重键改为 (sessionId, messageId)。
+        const sourceKey = favoriteSourceKey(input.source);
+        const existingMatch = sourceKey
+          ? pickLatestRecord(records.filter((row) => favoriteSourceKey(row.entry.source) === sourceKey))
+          : undefined;
 
-      // 若同一条消息已经收藏过，直接原地更新而不是产生重复副本
-      const existingMatch = input.source?.messageId
-        ? scanned.find((row) => row.entry.source?.messageId === input.source?.messageId)
-        : undefined;
+        if (existingMatch) {
+          const updated: FavoriteEntry = {
+            ...existingMatch.entry,
+            title: input.title?.trim() || existingMatch.entry.title,
+            content,
+            tags: normalizedTags,
+            note: input.note?.trim() || undefined,
+            pinned: input.pinned ?? existingMatch.entry.pinned,
+            source: input.source ?? existingMatch.entry.source,
+            updatedAt: now,
+          };
+          const written = await writeFavoriteFile(
+            dir,
+            existingMatch.fileName,
+            serializeFavoriteMarkdown(updated),
+          );
+          return written.entry;
+        }
 
-      if (existingMatch) {
-        const updated: FavoriteEntry = {
-          ...existingMatch.entry,
-          title: input.title?.trim() || existingMatch.entry.title,
+        const id = `fav_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+        const title =
+          input.title?.trim() || suggestFavoriteTitle(content, input.source?.sessionTitle);
+        const fileName = await pickAvailableFileName(
+          dir,
+          `${sanitizeFileSlug(title)}-${id.slice(-6)}.md`,
+          records.map((row) => row.fileName),
+        );
+
+        const entry: FavoriteEntry = {
+          id,
+          title,
           content,
           tags: normalizedTags,
-          note: input.note?.trim() || undefined,
-          pinned: input.pinned ?? existingMatch.entry.pinned,
-          source: input.source ?? existingMatch.entry.source,
+          ...(input.note?.trim() ? { note: input.note.trim() } : {}),
+          pinned: input.pinned === true,
+          ...(input.source ? { source: input.source } : {}),
+          createdAt: now,
           updatedAt: now,
         };
-        const targetPath = join(storageInfo.storageDir, existingMatch.fileName);
-        await atomicWriteUtf8(targetPath, serializeFavoriteMarkdown(updated));
-        return { ...updated, filePath: targetPath };
-      }
 
-      const id = `fav_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
-      const title = input.title?.trim() || suggestFavoriteTitle(content, input.source?.sessionTitle);
-      const fileName = `${sanitizeFileSlug(title)}-${id.slice(-6)}.md`;
-      const targetPath = join(storageInfo.storageDir, fileName);
-
-      const entry: FavoriteEntry = {
-        id,
-        title,
-        content,
-        tags: normalizedTags,
-        ...(input.note?.trim() ? { note: input.note.trim() } : {}),
-        pinned: input.pinned === true,
-        ...(input.source ? { source: input.source } : {}),
-        createdAt: now,
-        updatedAt: now,
-        filePath: targetPath,
-      };
-
-      await atomicWriteUtf8(targetPath, serializeFavoriteMarkdown(entry));
-      log.info("已保存新收藏", { id, fileName, tagCount: normalizedTags.length });
-      return entry;
+        const written = await writeFavoriteFile(dir, fileName, serializeFavoriteMarkdown(entry));
+        log.info("已保存新收藏", { id, fileName, tagCount: normalizedTags.length });
+        return written.entry;
+      });
     },
 
     async update(input: UpdateFavoriteInput): Promise<FavoriteEntry> {
       const storageInfo = await resolveStorageInfo();
-      const scanned = await scanEntriesInDir(storageInfo.storageDir);
-      const match = scanned.find((row) => row.entry.id === input.id);
-      if (!match) {
-        throw new Error(`Favorite entry not found: ${input.id}`);
-      }
-      const nextContent = input.content !== undefined ? input.content.trim() : match.entry.content;
-      if (!nextContent) {
-        throw new Error("收藏内容不能为空");
-      }
-      const nextTitle =
-        input.title !== undefined
-          ? input.title.trim() || suggestFavoriteTitle(nextContent, match.entry.source?.sessionTitle)
-          : match.entry.title;
-      const nextNote =
-        input.note !== undefined ? (input.note.trim() || undefined) : match.entry.note;
+      const dir = storageInfo.storageDir;
+      return await runSerializedInDirectory(dir, async () => {
+        // loadEntries 会按 mtime/size 校验缓存：外部编辑器刚改过的文件会被重新解析后再合并。
+        const records = await loadEntries(dir);
+        const match = records.find((row) => row.entry.id === input.id);
+        if (!match) {
+          throw new Error(`Favorite entry not found: ${input.id}`);
+        }
+        const nextContent =
+          input.content !== undefined ? input.content.trim() : match.entry.content;
+        if (!nextContent) {
+          throw new Error("收藏内容不能为空");
+        }
+        const nextTitle =
+          input.title !== undefined
+            ? input.title.trim() ||
+              suggestFavoriteTitle(nextContent, match.entry.source?.sessionTitle)
+            : match.entry.title;
+        const nextNote =
+          input.note !== undefined ? input.note.trim() || undefined : match.entry.note;
 
-      const updated: FavoriteEntry = {
-        ...match.entry,
-        title: nextTitle,
-        content: nextContent,
-        tags: input.tags !== undefined ? normalizeFavoriteTags(input.tags) : match.entry.tags,
-        ...(nextNote ? { note: nextNote } : { note: undefined }),
-        pinned: input.pinned !== undefined ? input.pinned : match.entry.pinned,
-        updatedAt: Date.now(),
-      };
-      const targetPath = join(storageInfo.storageDir, match.fileName);
-      await atomicWriteUtf8(targetPath, serializeFavoriteMarkdown(updated));
-      return { ...updated, filePath: targetPath };
+        const updated: FavoriteEntry = {
+          ...match.entry,
+          title: nextTitle,
+          content: nextContent,
+          tags: input.tags !== undefined ? normalizeFavoriteTags(input.tags) : match.entry.tags,
+          ...(nextNote ? { note: nextNote } : { note: undefined }),
+          pinned: input.pinned !== undefined ? input.pinned : match.entry.pinned,
+          updatedAt: Date.now(),
+        };
+        const written = await writeFavoriteFile(
+          dir,
+          match.fileName,
+          serializeFavoriteMarkdown(updated),
+        );
+        return written.entry;
+      });
     },
 
     async remove(id: string): Promise<{ removed: boolean; trashedId?: string }> {
       const storageInfo = await resolveStorageInfo();
-      const scanned = await scanEntriesInDir(storageInfo.storageDir);
-      const match = scanned.find((row) => row.entry.id === id);
-      if (!match) return { removed: false };
+      const dir = storageInfo.storageDir;
+      return await runSerializedInDirectory(dir, async () => {
+        // 修复原因：同一 id 存在多份文件（手动复制）时，只移走一份会让旧副本在 list 中重新冒出来；
+        // 这里把同 id 的全部文件一起移入回收站。
+        const matches = (await scanFavoriteFiles(dir)).filter((row) => row.entry.id === id);
+        if (matches.length === 0) return { removed: false };
 
-      // 软删除至 .trash/ 子目录，支持撤销恢复并防止手滑永久丢失
-      const trashDir = join(storageInfo.storageDir, TRASH_DIR_NAME);
-      await ensureDir(trashDir);
-      const sourcePath = join(storageInfo.storageDir, match.fileName);
-      const trashPath = join(trashDir, match.fileName);
-      await rename(sourcePath, trashPath);
-      log.info("收藏条目已移入回收站", { id, fileName: match.fileName });
-      return { removed: true, trashedId: id };
+        // 软删除至 .trash/ 子目录，支持撤销恢复并防止手滑永久丢失
+        const trashDir = join(dir, TRASH_DIR_NAME);
+        await ensureDir(trashDir);
+        const trashNames = (await scanFavoriteFiles(trashDir)).map((row) => row.fileName);
+        for (const match of matches) {
+          const trashName = await pickAvailableFileName(trashDir, match.fileName, trashNames);
+          trashNames.push(trashName);
+          await moveFavoriteFile(dir, match.fileName, trashDir, trashName);
+        }
+        log.info("收藏条目已移入回收站", {
+          id,
+          fileNames: matches.map((match) => match.fileName),
+        });
+        return { removed: true, trashedId: id };
+      });
     },
 
     async restore(id: string): Promise<FavoriteEntry | null> {
       const storageInfo = await resolveStorageInfo();
-      const trashDir = join(storageInfo.storageDir, TRASH_DIR_NAME);
-      const trashed = await scanEntriesInDir(trashDir);
-      const match = trashed.find((row) => row.entry.id === id);
-      if (!match) return null;
+      const dir = storageInfo.storageDir;
+      return await runSerializedInDirectory(dir, async () => {
+        const trashDir = join(dir, TRASH_DIR_NAME);
+        const match = pickLatestRecord(
+          (await scanFavoriteFiles(trashDir)).filter((row) => row.entry.id === id),
+        );
+        if (!match) return null;
 
-      await ensureDir(storageInfo.storageDir);
-      const fromPath = join(trashDir, match.fileName);
-      const toPath = join(storageInfo.storageDir, match.fileName);
-      await rename(fromPath, toPath);
-      log.info("收藏条目已从回收站还原", { id, fileName: match.fileName });
-      return { ...match.entry, filePath: toPath };
+        await ensureDir(dir);
+        const records = await loadEntries(dir);
+        // 修复原因：删除 → 重新收藏同一条消息 → 点撤销时，旧实现直接把回收站文件移回，
+        // 目录里出现两条同来源收藏。已有同 id 或同 (sessionId, messageId) 条目时返回现有条目，
+        // 回收站文件保持不动。
+        const sourceKey = favoriteSourceKey(match.entry.source);
+        const existing =
+          records.find((row) => row.entry.id === id) ??
+          (sourceKey
+            ? pickLatestRecord(
+                records.filter((row) => favoriteSourceKey(row.entry.source) === sourceKey),
+              )
+            : undefined);
+        if (existing) {
+          log.info("收藏还原跳过：目录中已存在同一条目", {
+            id,
+            existingId: existing.entry.id,
+            fileName: existing.fileName,
+          });
+          return existing.entry;
+        }
+
+        const targetName = await pickAvailableFileName(
+          dir,
+          match.fileName,
+          records.map((row) => row.fileName),
+        );
+        const restored = await moveFavoriteFile(trashDir, match.fileName, dir, targetName);
+        log.info("收藏条目已从回收站还原", { id, fileName: targetName });
+        return restored.entry;
+      });
     },
 
     async getStorageInfo(): Promise<FavoritesStorageInfo> {

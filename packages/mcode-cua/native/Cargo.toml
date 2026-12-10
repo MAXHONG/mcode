@@ -16,7 +16,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-arboard = { version = "3", default-features = false }
+# image-data：剪贴板保护需要备份/恢复图片（spec §4.10）
+arboard = { version = "3", default-features = false, features = ["image-data"] }
 core-foundation = "0.10"
 core-foundation-sys = "0.8"
 core-graphics = "0.24"
@@ -26,7 +27,7 @@ objc2-foundation = { version = "0.3", features = ["NSString", "NSArray", "NSURL"
 objc2-app-kit = { version = "0.3", features = ["NSRunningApplication", "NSWorkspace"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-arboard = { version = "3", default-features = false }
+arboard = { version = "3", default-features = false, features = ["image-data"] }
 windows = { version = "0.58", features = [
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
@@ -43,7 +44,7 @@ windows = { version = "0.58", features = [
 ] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
+arboard = { version = "3", default-features = false, features = ["wayland-data-control", "image-data"] }
 x11rb = { version = "0.13", features = ["xtest"] }
 zbus = { version = "5", features = ["blocking-api"] }
 

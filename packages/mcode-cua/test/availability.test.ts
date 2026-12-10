@@ -125,11 +125,12 @@ describe("@mcode/mcode-cua native Rust engine & v3 SDK contract", () => {
 
     const host = createProductCuaHelperHost();
     expect(host.socketPath).toBe(IN_PROCESS_BROKER_SOCKET);
+    // 开源 producer 的 broker 环境唯一由 Agent spawn env（resolveCuaAgentSpawnEnv）注入，
+    // resolver 对调用方实际传入的 MCP server 数组原样透传，不维护第二条注入路径。
     const resolver = createCuaProductMcpServerResolver(host);
-    const resolved = await resolver.resolveMcpServers({
-      node_repl: { type: "stdio", command: "node", args: [], env: {} },
-    });
-    expect(resolved.node_repl.env[BROKER_SOCKET_ENV]).toBe(IN_PROCESS_BROKER_SOCKET);
+    const servers = [{ name: "node_repl", type: "stdio", command: "node", args: [], env: {} }];
+    await expect(resolver.resolveMcpServers(servers)).resolves.toBe(servers);
+    await expect(resolver.resolveMcpServers(undefined)).resolves.toBeUndefined();
 
     expect(BROKER_SOCKET_ENV).toBe("MCODE_CUA_PERMISSION_BROKER_SOCKET");
     expect(IN_PROCESS_BROKER_SOCKET).toBe("in-process");

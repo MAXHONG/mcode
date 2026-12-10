@@ -69,9 +69,29 @@ await build({
       Object.defineProperty(app, "isPackaged", { value: true });
       autoUpdater.checkForUpdates = () => pendingCheck ? new Promise(() => {}) : Promise.resolve(null);
       app.relaunch = () => { relaunchCalls++; order.push("relaunch"); };
+      // Linux 先安装校验再退出（docs/desktop/linux-update-install-first.md）：替换安装器边界，
+      // 首次安装可模拟授权取消，第二次点击重试成功；成功后由 relaunchCurrentApp 直接 app.exit(0)。
+      let linuxInstallAttempts = 0;
+      globalThis.__smokeLinuxInstall = async (target) => {
+        linuxInstallAttempts++;
+        order.push("linux-install");
+        if (target.kind !== "deb" || target.installerPath !== "/tmp/mcode smoke/update.deb" || target.version !== "99.0.0") {
+          throw new Error("unexpected Linux install target " + JSON.stringify(target));
+        }
+        if (nativeInstallError && linuxInstallAttempts === 1) {
+          return { ok: false, reason: "cancelled", detail: "smoke cancelled", manualCommand: "sudo apt install '/tmp/mcode smoke/update.deb'" };
+        }
+        nativeInstallCalls++;
+        return { ok: true, relaunchPath: "/opt/Mcode/mcode", installedVersion: "99.0.0" };
+      };
+      globalThis.__smokeLinuxRelaunch = () => { relaunchCalls++; order.push("relaunch"); };
       const originalExit = app.exit.bind(app);
       app.exit = (code) => {
-        if (nativeInstallError) {
+        if (linuxDeb) {
+          // Linux 新流程不经过 electron-updater 的 quitAndInstall，也不会触发 before-quit。
+          order.push("exit");
+          console.log("UPDATE_INSTALL_RESULT=" + JSON.stringify({ installCalls, prepareCalls, nativeInstallCalls, relaunchCalls, prevented: false, order }));
+        } else if (nativeInstallError) {
           order.push("recovery-exit");
           console.log("UPDATE_INSTALL_RESULT=" + JSON.stringify({ installCalls, prepareCalls, nativeInstallCalls, relaunchCalls, prevented: false, order }));
         }
@@ -88,15 +108,11 @@ await build({
         autoUpdater.downloadedUpdateHelper = {
           file: "/tmp/mcode smoke/update.deb", downloadedFileInfo: { isAdminRightsRequired: false },
         };
+        // 旧流程在退出阶段由 DebUpdater 同步执行 pkexec；新流程不允许再走这条路径。
         autoUpdater.hasCommand = (command) => ["dpkg", "pkexec"].includes(command);
-        autoUpdater.spawnSyncLog = (command, args) => {
+        autoUpdater.spawnSyncLog = (command) => {
           order.push("command:" + command);
-          if (command !== "pkexec" || args[0] !== "--disable-internal-agent" || !args.join(" ").includes("/bin/bash")) {
-            throw new Error("expected Linux privilege escalation");
-          }
-          if (nativeInstallError) throw new Error("authorization cancelled");
-          nativeInstallCalls++;
-          return "";
+          throw new Error("Linux install must not run inside electron-updater quitAndInstall");
         };
       } else {
         nativeUpdater.checkForUpdates = () => {
@@ -155,7 +171,9 @@ await build({
       await win.loadURL("data:text/html," + encodeURIComponent(
         '<button id="install">Restart to update</button><script>' +
         'document.getElementById("install").onclick = () => ' +
-        'require("electron").ipcRenderer[' + triggerInstallMethod + '](' + JSON.stringify(triggerInstallChannel) + ');' +
+        // 修复原因：方法名未加引号会拼成 ipcRenderer[invoke]，renderer 点击即抛 "invoke is not defined"，
+        // 安装请求从未到达 main，所有场景只能超时（v4.2.1 排查时确认 main 上原版同样失败）。
+        'require("electron").ipcRenderer[' + JSON.stringify(triggerInstallMethod) + '](' + JSON.stringify(triggerInstallChannel) + ');' +
         '</script>'
       ));
       ipcMain.handle("smoke-ordinary-quit", () => { app.quit(); });
@@ -221,6 +239,26 @@ await build({
           contents:
             'export { CancellationToken } from "electron-updater"; export default { autoUpdater: globalThis.__smokeUpdater };',
           resolveDir: desktopDir,
+        }));
+      },
+    },
+    {
+      // 安装器命令构造、失败映射与重启参数由 linuxUpdateInstaller.test.ts 覆盖；
+      // 这里在真实 Electron 退出时序中只验证 main 的「先安装、后准备、再重启」顺序。
+      name: "isolated-linux-update-installer",
+      setup(buildApi) {
+        buildApi.onResolve({ filter: /^\.\/linux-update-installer\/index\.js$/ }, (args) => {
+          if (linuxDeb && args.importer.endsWith("/src/main/autoUpdater.ts")) {
+            return { path: "linux-installer", namespace: "smoke-linux-installer" };
+          }
+        });
+        buildApi.onLoad({ filter: /.*/, namespace: "smoke-linux-installer" }, () => ({
+          contents: `
+            export async function detectLinuxUpdatePackageKind() { return "deb"; }
+            export async function installLinuxUpdate(target) { return globalThis.__smokeLinuxInstall(target); }
+            export function relaunchAppPreservingPrivileges(_app, options) { globalThis.__smokeLinuxRelaunch(options); }
+          `,
+          loader: "js",
         }));
       },
     },
@@ -293,6 +331,32 @@ try {
   } else {
     await page.locator("#install").click();
   }
+  if (linuxDeb && nativeInstallError) {
+    // 授权取消：应用必须保持运行、不执行退出准备，ready 包保留并展示原因与手动命令。
+    const failureDeadline = Date.now() + 5_000;
+    let failed;
+    while (Date.now() < failureDeadline) {
+      failed = await page.evaluate(() =>
+        require("electron").ipcRenderer.invoke("smoke-install-observation"),
+      );
+      if (failed.state.installVerification?.kind === "install-failed") break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    assert.equal(failed?.state.kind, "update-downloaded", output);
+    assert.deepEqual(
+      failed.state.installVerification,
+      {
+        kind: "install-failed",
+        reason: "cancelled",
+        manualCommand: "sudo apt install '/tmp/mcode smoke/update.deb'",
+      },
+      output,
+    );
+    assert.equal(failed.prepareCalls, 0, output);
+    assert.equal(failed.nativeInstallCalls, 0, output);
+    // 用户直接在同一窗口重试，第二次安装成功后才退出重启。
+    await page.locator("#install").click();
+  }
   if (preparingDownloadFailure) {
     await page.evaluate(() =>
       require("electron").ipcRenderer.invoke("smoke-background-download-failure"),
@@ -306,6 +370,8 @@ try {
     { length: expectedAuthorizationPromptCount },
     () => "authorization-prompt",
   );
+  const linuxRetryAuthorizationOrder =
+    linuxDeb && !sudoProbeAuthorized ? ["authorization-prompt"] : [];
   const timeout = AbortSignal.timeout(15_000);
   const result = await Promise.race([
     exited,
@@ -321,28 +387,42 @@ try {
   const reportLine = output.split("\n").find((line) => line.startsWith("UPDATE_INSTALL_RESULT="));
   assert.ok(reportLine, output);
   const report = JSON.parse(reportLine.slice("UPDATE_INSTALL_RESULT=".length));
-  assert.deepEqual(report, {
-    installCalls: ordinaryQuit ? 0 : 1,
-    prepareCalls: ordinaryQuit ? 0 : 1,
-    nativeInstallCalls: ordinaryQuit || nativeInstallError ? 0 : 1,
-    relaunchCalls: ordinaryQuit ? 0 : nativeInstallError || linuxDeb ? 1 : 0,
-    prevented: false,
-    order: ordinaryQuit
-      ? ["before-quit"]
-      : [
-          ...expectedAuthorizationOrder,
-          "prepare",
-          ...(preparingDownloadFailure ? ["background-target-locked"] : []),
-          "install-entry",
-          ...(linuxDeb
-            ? nativeInstallError
-              ? ["command:pkexec", "command:pkexec", "relaunch", "recovery-exit"]
-              : ["command:pkexec", "relaunch", "before-quit"]
-            : nativeInstallError
-              ? ["native-error", "relaunch", "recovery-exit"]
-              : ["native-staged", "native-install", "before-quit"]),
-        ],
-  });
+  const expectedReport =
+    linuxDeb && !ordinaryQuit
+      ? {
+          // Linux 先安装校验：不调用 electron-updater quitAndInstall；安装成功后才 prepare，再直接重启退出。
+          installCalls: 0,
+          prepareCalls: 1,
+          nativeInstallCalls: 1,
+          relaunchCalls: 1,
+          prevented: false,
+          order: [
+            ...expectedAuthorizationOrder,
+            "linux-install",
+            ...(nativeInstallError ? [...linuxRetryAuthorizationOrder, "linux-install"] : []),
+            "prepare",
+            "relaunch",
+            "exit",
+          ],
+        }
+      : {
+          installCalls: ordinaryQuit ? 0 : 1,
+          prepareCalls: ordinaryQuit ? 0 : 1,
+          nativeInstallCalls: ordinaryQuit || nativeInstallError ? 0 : 1,
+          relaunchCalls: ordinaryQuit ? 0 : nativeInstallError ? 1 : 0,
+          prevented: false,
+          order: ordinaryQuit
+            ? ["before-quit"]
+            : [
+                "prepare",
+                ...(preparingDownloadFailure ? ["background-target-locked"] : []),
+                "install-entry",
+                ...(nativeInstallError
+                  ? ["native-error", "relaunch", "recovery-exit"]
+                  : ["native-staged", "native-install", "before-quit"]),
+              ],
+        };
+  assert.deepEqual(report, expectedReport);
   await writeFile(
     resolve(artifactDir, "result.json"),
     JSON.stringify({ ...result, ...report }, null, 2),
