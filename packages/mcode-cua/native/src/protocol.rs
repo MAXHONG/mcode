@@ -181,6 +181,16 @@ pub struct CaptureResult {
     pub screenshot: Option<ScreenshotPayload>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub non_actionable_reason: Option<String>,
+    /// 树不完整（元素上限 / 子元素上限 / 遍历 deadline）；缺省省略，见 spec §3.2 capture_app。
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub truncated: bool,
+}
+
+/// 在 tree_text 末尾追加截断说明，让模型知道需要缩小范围或改用截图。
+pub fn append_truncation_note(tree_text: &mut String, reason: Option<&str>) {
+    if let Some(reason) = reason {
+        tree_text.push_str(&format!("\n(tree truncated: {reason})"));
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

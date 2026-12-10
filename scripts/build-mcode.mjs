@@ -223,6 +223,11 @@ async function stageMcodePackage({ packageRoot, version }) {
   const runner = resolve(packageRoot, "bin", "mcode.mjs");
   await cp(resolve(root, "scripts/mcode-distribution/runner.mjs"), runner);
   await chmod(runner, 0o755);
+  // 启动器依赖同目录的自升级规则模块（mcode update 与 Web 升级重启共用）。
+  await cp(
+    resolve(root, "scripts/mcode-distribution/self-update.mjs"),
+    resolve(packageRoot, "bin", "self-update.mjs"),
+  );
 
   await writeFile(
     resolve(packageRoot, "package.json"),

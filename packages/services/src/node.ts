@@ -638,8 +638,6 @@ import {
   OFFICIAL_MCP_DEV_TRUSTED_ORIGINS_ENV,
 } from "@mcode/shared";
 import {
-  BROKER_SOCKET_ENV,
-  BROKER_UNAVAILABLE_ENV,
   createCuaPipSessionService,
   createCuaProductMcpServerResolver,
   createProductCuaHelperHost,
@@ -672,8 +670,13 @@ import {
 import { WindowsCuaHelperHost } from "#src/cua-permission-broker/windowsCuaDevHelperHost.js";
 import {
   getStableCuaPipeName,
+  isOpenSourceCuaProducer,
+  mapNativeCuaDaemonHealthToPermissionStatus,
+  resolveCuaAgentSpawnEnv,
   resolveStableCuaWinRecipe,
 } from "#src/cua-permission-broker/stableCuaTransport.js";
+import { createComputerUseRuntime } from "@mcode/mcode-cua";
+import { resolveNativeDaemonBinaryPath } from "@mcode/mcode-cua/daemon-client";
 import { HELPER_APP_NAME } from "@mcode/mcode-cua/broker/helperConstants";
 import { resolveBrokerSocketPath } from "@mcode/mcode-cua/broker/socketPath";
 import {
@@ -696,7 +699,6 @@ import {
   isMcodeCuaMcpCommand,
   isMcodeCuaMcpPackageArg,
   isMcodeCuaInternalFeatureEnabled,
-  MCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY,
   type McodeAutomation,
   type McodeAutomationRun,
   getCapturedMcodeAgentTelemetryEnv,
@@ -2109,19 +2111,54 @@ export function createLocalServices(options: {
   // 用户授权后从明确入口精确重启一次 Helper。重启**必须走 resolver.restart()**（不是裸 host.restart），
   // 因为 resolver 优先复用既有 socket/token；裸 host.restart() 可能 fresh 新凭据，使已有 Agent
   // 继续持有旧 transport，无法连接新的 broker。
+  // 开源 producer：设置页权限状态直接读原生 daemon 的只读 health（spec §5.2）。
+  // 单一客户端，懒创建；Host dispose 不必显式回收（子进程随 Host 退出，stdin 关闭即结束）。
+  let openSourceCuaStatusRuntime: ReturnType<typeof createComputerUseRuntime> | undefined;
+  const getOpenSourceCuaStatusRuntime = () => {
+    openSourceCuaStatusRuntime ??= createComputerUseRuntime({ env: process.env });
+    return openSourceCuaStatusRuntime;
+  };
   const cuaPermissionService: ICuaPermissionService = {
     async getStatus(
       workspacePath: string,
       workspaceIdentity?: string,
       queryOptions?: CuaPermissionStatusQueryOptions,
     ): Promise<CuaPermissionStatusResult> {
-      if (process.platform !== "darwin" && process.platform !== "win32") {
+      const openSourceProducer = isOpenSourceCuaProducer();
+      if (
+        process.platform !== "darwin" &&
+        process.platform !== "win32" &&
+        !(process.platform === "linux" && openSourceProducer)
+      ) {
         return {
           available: false,
-          reason: "CUA permissions are only available on macOS and Windows.",
+          reason: "CUA permissions are only available on macOS, Windows and Linux desktop.",
         };
       }
       const context = workspacePath ? { workspacePath, workspaceIdentity } : undefined;
+      if (openSourceProducer) {
+        if (!isCuaEnabledForContext(context)) {
+          return {
+            available: false,
+            reason: "Mcode Computer Use is not enabled (plugin off or not product mode).",
+          };
+        }
+        const runtime = getOpenSourceCuaStatusRuntime();
+        try {
+          const health = await runtime.queryHealth?.();
+          return mapNativeCuaDaemonHealthToPermissionStatus(
+            health,
+            runtime.daemonUnavailableReason,
+          );
+        } catch (error) {
+          return {
+            available: false,
+            reason: `Could not read Computer Use daemon status: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          };
+        }
+      }
       // 插件关闭只门控后续 Agent；权限页刷新不得进入 acquire，否则会把仍被已有 Agent 使用的 Helper 停掉。
       if (
         !shouldUseCuaPermissionService({
@@ -2244,6 +2281,13 @@ export function createLocalServices(options: {
       workspaceIdentity?: string,
       restartOptions?: CuaPermissionRestartOptions,
     ): Promise<CuaPermissionRestartResult> {
+      if (isOpenSourceCuaProducer()) {
+        // 开源 producer 没有 Helper 安装器：重置原生 daemon 进程，让下一次查询由新进程重新判定
+        // macOS 授权（AXIsProcessTrusted 有进程级缓存）。Agent 内 node_repl 的 daemon 在收到
+        // permission_denied 后自行回收，无需在这里跨进程通知。
+        await openSourceCuaStatusRuntime?.resetNativeDaemon?.();
+        return { ok: true };
+      }
       if (process.platform !== "darwin") {
         return {
           ok: false,
@@ -2591,30 +2635,21 @@ export function createLocalServices(options: {
               httpProxy: settings.httpProxy,
               noProxy: settings.httpProxyNoProxy,
             };
-      const cuaPluginEnabled = isCuaEnabledForContext(context);
-      let cuaProductHelperEnv: Record<string, string> = {};
-      if (cuaPluginEnabled && (process.platform === "darwin" || process.platform === "win32")) {
-        const brokerSocket =
-          process.platform === "win32" ? getStableCuaPipeName() : resolveBrokerSocketPath();
-        cuaProductHelperEnv = {
-          [BROKER_SOCKET_ENV]: brokerSocket,
-          [MCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY]: randomBytes(16).toString("hex"),
-        };
-        if (process.platform === "win32") {
-          const recipe = await resolveStableCuaWinRecipe();
-          if (recipe) {
-            cuaProductHelperEnv["MCODE_CUA_WIN_HELPER_RECIPE"] = JSON.stringify({
-              ...recipe,
-              hostPid: process.pid,
-            });
-          } else {
-            cuaProductHelperEnv = {
-              [BROKER_UNAVAILABLE_ENV]:
-                "broker_unavailable: windows helper recipe could not be resolved",
-            };
-          }
-        }
-      }
+      // CUA 凭据段由单一决策函数给出（docs/cua/2026-12-09-native-rust-cua-engine-spec.md §5.1）：
+      // Linux 与开源 producer 注入进程内哨兵凭据，走 node_repl 内的原生 mcode-cua-daemon；
+      // 真实 producer 的 darwin/win32 维持稳定 socket / named pipe + recipe 原行为。
+      const cuaProductHelperEnv = await resolveCuaAgentSpawnEnv({
+        platform: process.platform,
+        pluginEnabled: isCuaEnabledForContext(context),
+        desktopLocal: options?.serviceAuthorityMode === "desktop-local",
+        placeholderProducer: isOpenSourceCuaProducer(),
+        mintAuthority: () => randomBytes(16).toString("hex"),
+        resolveDarwinSocket: () => resolveBrokerSocketPath(),
+        resolveWindowsPipe: () => getStableCuaPipeName(),
+        resolveWindowsRecipe: () => resolveStableCuaWinRecipe(),
+        resolveDaemonBinary: () => resolveNativeDaemonBinaryPath(),
+        hostPid: process.pid,
+      });
       const telemetryEnv = getCapturedMcodeAgentTelemetryEnv();
       const telemetryConfigured = Boolean(
         telemetryEnv.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT || telemetryEnv.OTEL_EXPORTER_OTLP_ENDPOINT,

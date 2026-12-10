@@ -1493,6 +1493,9 @@ export const ConversationAssistantTextActions = memo(function ConversationAssist
       <MessageFavoriteAndExportActions
         text={text}
         rowId={String(rowId)}
+        // 手机远控 Host 白名单不含收藏频道（windowHostAttachmentRpcPolicy.ts），保存必然失败；
+        // compactForRemoteControl 即 isWebRemoteControlShell，隐藏收藏按钮、保留导出。
+        favoriteEnabled={!compactForRemoteControl}
         source={{
           ...(workspacePath
             ? {

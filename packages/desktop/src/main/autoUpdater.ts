@@ -33,6 +33,12 @@ import {
   ManifestUpdateProvider,
   getElectronReleasePlatform,
 } from "./manifestUpdateProvider.js";
+import {
+  detectLinuxUpdatePackageKind,
+  installLinuxUpdate,
+  relaunchAppPreservingPrivileges,
+  type LinuxUpdateInstallResult,
+} from "./linux-update-installer/index.js";
 
 export const CHECK_FOR_UPDATE_MENU_ID = "check-for-update";
 const AUTO_UPDATE_POLL_INTERVAL_MS = 3 * 60 * 1000;
@@ -149,7 +155,17 @@ function recoverFromFailedUpdateInstall(): void {
   // 恢复保持终态直到退出，重复原生错误不得重复安排重启。
   quitAndInstallState = "recovering";
   logger.warn("[auto-update] install failed after shutdown started: relaunch app");
-  app.relaunch();
+  relaunchCurrentApp();
+}
+
+/**
+ * 修复原因（2026-12-10 Docker 实测，docs/desktop/linux-update-install-first.md）：Linux 上
+ * app.relaunch() 拉起的新实例继承 NoNewPrivs=1，之后 pkexec/sudo 必然失败，deb/rpm/pacman
+ * 自动更新陷入「重启仍是旧版」循环；AppImage 下 process.execPath 位于即将卸载的挂载点。
+ * Linux 打包态改由 relaunchAppPreservingPrivileges 安排重启，其他平台保持 Electron 原生重启。
+ */
+function relaunchCurrentApp(executablePath?: string): void {
+  relaunchAppPreservingPrivileges(app, { ...(executablePath ? { executablePath } : {}), logger });
   app.exit(0);
 }
 let devAutoUpdateVersionOverride: string | null = null;
@@ -637,6 +653,173 @@ function reportInstallVerificationFailure(
   if (!activeForceAutoUpdateListener) onInstallVerificationFailed?.();
 }
 
+function shouldUseLinuxInstallFirst(): boolean {
+  // 开发态安装入口只用于验证 UI 闭环（见 shouldRelaunchForDevAutoUpdateInstall），不执行真实包安装。
+  return process.platform === "linux" && app.isPackaged;
+}
+
+function getDownloadedInstallerPath(): string | null {
+  // BaseUpdater.installerPath 在 Linux 系统包更新器上返回 shell 转义后的路径，这里读取原始路径。
+  const helper = (
+    autoUpdater as unknown as { downloadedUpdateHelper?: { file?: string | null } | null }
+  ).downloadedUpdateHelper;
+  return helper?.file ?? null;
+}
+
+function setLinuxInstallVerification(
+  verification: NonNullable<
+    Extract<AutoUpdaterMenuState, { kind: "update-downloaded" }>["installVerification"]
+  > | null,
+): void {
+  if (menuState.kind !== "update-downloaded") return;
+  const { installVerification: _previous, ...rest } = menuState;
+  setAutoUpdaterMenuState(verification ? { ...rest, installVerification: verification } : rest);
+}
+
+const LINUX_INSTALL_FAILURE_MESSAGES: Record<
+  Extract<LinuxUpdateInstallResult, { ok: false }>["reason"],
+  { zh: string; en: string }
+> = {
+  cancelled: { zh: "已取消系统授权，更新未安装。", en: "System authorization was cancelled." },
+  "not-authorized": {
+    zh: "系统拒绝了授权，需要管理员账户才能安装更新。",
+    en: "Authorization was denied. An administrator account is required.",
+  },
+  "no-agent": {
+    zh: "未找到系统授权程序，请在终端中手动安装。",
+    en: "No system authorization agent was found. Install manually in a terminal.",
+  },
+  "restart-required": {
+    zh: "请完全退出 Mcode 并从应用菜单重新打开，再点击更新。",
+    en: "Quit Mcode completely and reopen it from the app menu, then update again.",
+  },
+  "package-manager": {
+    zh: "系统包管理器安装失败，请稍后重试或手动安装。",
+    en: "The system package manager failed. Retry later or install manually.",
+  },
+  verification: {
+    zh: "安装未生效，已安装版本与新版本不一致。",
+    en: "The installation did not take effect.",
+  },
+  "appimage-not-writable": {
+    zh: "AppImage 所在目录不可写，无法替换文件。",
+    en: "The AppImage directory is not writable.",
+  },
+  "installed-restart-pending": {
+    zh: "新版本已安装，点击重启即可完成更新。",
+    en: "The new version is installed. Restart to finish updating.",
+  },
+  unknown: { zh: "安装更新失败。", en: "Failed to install the update." },
+};
+
+/**
+ * Linux 打包态安装入口（spec：docs/desktop/linux-update-install-first.md）。
+ *
+ * 修复原因（2026-12-10 Docker 实测）：旧流程先执行不可逆的退出准备，再由 electron-updater
+ * 同步执行 pkexec；授权取消/拒绝或进程带 NoNewPrivs 时只能 relaunch，用户看到「重启后仍是旧版」，
+ * 且 ready 状态被清空、界面无任何提示；`dpkg -i` 失败后 `apt-get -f` 成功还会被误判为安装成功。
+ * 现在应用仍在运行时完成安装与「已安装版本 == 目标版本」校验，成功后才进入退出准备并直接启动新版本；
+ * 失败时保留 ready 包与全部服务，在更新窗口展示原因与手动命令，用户可直接重试。
+ */
+async function quitAndInstallLinuxUpdate(rejectUnavailable: boolean): Promise<void> {
+  const version = readyUpdateVersion;
+  const installerPath = getDownloadedInstallerPath();
+  const appImagePath = process.env.APPIMAGE?.trim() || undefined;
+  const kind = installerPath
+    ? await detectLinuxUpdatePackageKind({
+        resourcesPath: process.resourcesPath,
+        installerPath,
+        appImagePath,
+      })
+    : null;
+  if (!version || !installerPath || !kind) {
+    quitAndInstallState = "idle";
+    const detail = `version=${version ?? "none"} installer=${installerPath ?? "none"} kind=${kind ?? "none"}`;
+    logger.warn(`[auto-update] linux install target unavailable: ${detail}`);
+    reportLinuxInstallFailure({ ok: false, reason: "unknown", detail }, rejectUnavailable);
+    return;
+  }
+
+  setLinuxInstallVerification({ kind: "installing" });
+  logger.info(`[auto-update] linux install-first start kind=${kind} version=${version}`);
+  let result: LinuxUpdateInstallResult;
+  try {
+    result = await installLinuxUpdate(
+      {
+        kind,
+        installerPath,
+        version,
+        executablePath: process.execPath,
+        ...(appImagePath ? { appImagePath } : {}),
+      },
+      { logger },
+    );
+  } catch (error) {
+    result = {
+      ok: false,
+      reason: "unknown",
+      detail: error instanceof Error ? error.message : String(error),
+    };
+  }
+
+  if (readyUpdateVersion !== version || menuState.kind !== "update-downloaded") {
+    // 安装期间 ready 目标只可能被安装锁之外的异常清理；此时不能继续退出到一个未知版本。
+    quitAndInstallState = "idle";
+    logger.warn("[auto-update] linux install target changed during install");
+    if (rejectUnavailable) throw new Error("Update target changed during installation");
+    return;
+  }
+  if (!result.ok) {
+    quitAndInstallState = "idle";
+    reportLinuxInstallFailure(result, rejectUnavailable);
+    return;
+  }
+  logger.info(
+    `[auto-update] linux install-first succeeded kind=${kind} version=${version} installed=${result.installedVersion ?? "n/a"}`,
+  );
+
+  let canQuit: void | boolean;
+  try {
+    canQuit = await onBeforeQuitAndInstall?.();
+  } catch (error) {
+    // 新版本已安装，退出准备失败也只需重启即可加载新版本；不能停留在服务已清理的旧窗口。
+    logger.error("[auto-update] prepare quit after linux install failed:", error);
+    quitAndInstallState = "recovering";
+    relaunchCurrentApp(result.relaunchPath);
+    return;
+  }
+  if (canQuit === false) {
+    // 数据迁移或退出确认推迟了退出：新版本已落盘，保留 ready，下次点击会命中「已安装」直接重启。
+    quitAndInstallState = "idle";
+    reportLinuxInstallFailure(
+      { ok: false, reason: "installed-restart-pending", detail: "quit deferred after install" },
+      rejectUnavailable,
+    );
+    return;
+  }
+  quitAndInstallState = "installing";
+  relaunchCurrentApp(result.relaunchPath);
+}
+
+function reportLinuxInstallFailure(
+  result: Extract<LinuxUpdateInstallResult, { ok: false }>,
+  rejectUnavailable: boolean,
+): void {
+  logger.warn(`[auto-update] linux install failed reason=${result.reason}: ${result.detail}`);
+  setLinuxInstallVerification({
+    kind: "install-failed",
+    reason: result.reason,
+    ...(result.manualCommand ? { manualCommand: result.manualCommand } : {}),
+  });
+  const copy =
+    LINUX_INSTALL_FAILURE_MESSAGES[result.reason] ?? LINUX_INSTALL_FAILURE_MESSAGES.unknown;
+  const message = menuLocale === "zh-CN" ? copy.zh : copy.en;
+  notifyForceAutoUpdate({ kind: "error", message });
+  if (rejectUnavailable) throw new Error(message);
+  // 菜单 / 托盘等无窗口入口触发时，打开更新窗口展示失败原因与手动命令。
+  if (!activeForceAutoUpdateListener) onInstallVerificationFailed?.();
+}
+
 async function quitAndInstallUpdate(rejectUnavailable = false, showLinuxAuthorization = true) {
   if (quitAndInstallState !== "idle") {
     logger.info("[auto-update] quitAndInstall already in flight");
@@ -717,6 +900,10 @@ async function quitAndInstallUpdate(rejectUnavailable = false, showLinuxAuthoriz
       }
       return;
     }
+  }
+  if (shouldUseLinuxInstallFirst()) {
+    await quitAndInstallLinuxUpdate(rejectUnavailable);
+    return;
   }
   const previousInstallVerification = menuState.installVerification;
   let verifiedInstallerPath: string | null = null;
@@ -874,7 +1061,9 @@ function isSameAutoUpdaterMenuState(left: AutoUpdaterMenuState, right: AutoUpdat
         right.kind === left.kind &&
         right.version === left.version &&
         right.channel === left.channel &&
-        right.installVerification?.kind === left.installVerification?.kind &&
+        // install-failed 的原因与手动命令也要参与比较，否则连续两次不同原因的失败不会广播给 renderer。
+        JSON.stringify(right.installVerification ?? null) ===
+          JSON.stringify(left.installVerification ?? null) &&
         JSON.stringify(right.releaseNotes ?? null) === JSON.stringify(left.releaseNotes ?? null)
       );
     case "download-progress":

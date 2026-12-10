@@ -60,8 +60,10 @@ import type {
   UpdateStatePayload,
 } from "./update.js";
 export type {
+  LinuxUpdateInstallFailureReason,
   PostUpdateReleaseNotesPayload,
   UpdateCheckResultPayload,
+  UpdateInstallVerificationState,
   UpdateStatePayload,
 } from "./update.js";
 

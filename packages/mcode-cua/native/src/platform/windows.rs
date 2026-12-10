@@ -1,9 +1,12 @@
 #![allow(non_upper_case_globals)]
 
 use crate::image_util::encode_rgba_screenshot;
-use crate::platform::{find_matching_app, is_interactive_kind, with_preserved_clipboard, NativePlatform};
+use crate::platform::snapshot_store::SnapshotStore;
+use crate::platform::{
+    find_matching_app, is_app_frontmost, is_interactive_kind, with_preserved_clipboard, NativePlatform,
+};
 use crate::protocol::{
-    compute_fingerprint, parse_key_chord, render_ax_tree, ActionStrategy, ActionTarget, AppInfo,
+    append_truncation_note, compute_fingerprint, parse_key_chord, render_ax_tree, ActionStrategy, ActionTarget, AppInfo,
     AppRef, AxElement, Bounds, CaptureAppParams, CaptureResult, ClickParams, DaemonError,
     DragParams, HealthResult, KeyParams, MouseButton, PasteParams, PerformActionParams,
     ScreenshotPayload, ScrollDirection, ScrollParams, SelectTextParams, SetValueParams, TypeParams,
@@ -32,8 +35,10 @@ use windows::Win32::UI::HiDpi::{
 };
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationExpandCollapsePattern,
-    IUIAutomationInvokePattern, IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern,
-    IUIAutomationTreeWalker, IUIAutomationValuePattern, UIA_ButtonControlTypeId,
+    IUIAutomationInvokePattern, IUIAutomationSelectionItemPattern, IUIAutomationTextPattern,
+    IUIAutomationTogglePattern, IUIAutomationTreeWalker, IUIAutomationValuePattern,
+    TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start, TextUnit_Character,
+    UIA_ButtonControlTypeId, UIA_TextPatternId,
     UIA_CheckBoxControlTypeId, UIA_ComboBoxControlTypeId, UIA_DataItemControlTypeId,
     UIA_DocumentControlTypeId, UIA_EditControlTypeId, UIA_ExpandCollapsePatternId,
     UIA_HyperlinkControlTypeId, UIA_InvokePatternId, UIA_ListItemControlTypeId,
@@ -74,8 +79,7 @@ struct FrozenSnapshot {
 
 pub struct WindowsPlatform {
     uia: Option<IUIAutomation>,
-    snapshots: HashMap<String, FrozenSnapshot>,
-    latest_state_by_session: HashMap<String, String>,
+    snapshots: SnapshotStore<FrozenSnapshot>,
     seq: u64,
 }
 
@@ -88,8 +92,7 @@ impl WindowsPlatform {
             unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok() };
         Self {
             uia,
-            snapshots: HashMap::new(),
-            latest_state_by_session: HashMap::new(),
+            snapshots: SnapshotStore::new(),
             seq: 0,
         }
     }
@@ -109,21 +112,10 @@ impl WindowsPlatform {
         state_id: Option<&str>,
         index: usize,
     ) -> Result<&FrozenElement, DaemonError> {
-        let key = state_id
-            .map(str::to_string)
-            .or_else(|| self.latest_state_by_session.get(session_id).cloned())
-            .ok_or_else(|| {
-                DaemonError::new(
-                    "element_unavailable",
-                    "No active accessibility snapshot for this session. Observe with getAXState() first.",
-                )
-            })?;
-        let snap = self.snapshots.get(&key).ok_or_else(|| {
-            DaemonError::new(
-                "element_unavailable",
-                format!("Accessibility snapshot {key} has expired; call getAXState() again."),
-            )
-        })?;
+        let (_, snap) = self
+            .snapshots
+            .resolve(session_id, state_id)
+            .map_err(|e| e.into_daemon_error())?;
         snap.elements.get(index).ok_or_else(|| {
             DaemonError::new(
                 "element_unavailable",
@@ -159,6 +151,23 @@ impl WindowsPlatform {
                 ))
             }
         }
+    }
+
+    /// 解析冻结元素所属快照的 App pid（用于前台校验）。
+    fn snapshot_pid(&self, session_id: &str, state_id: Option<&str>) -> Option<u32> {
+        self.snapshots
+            .resolve(session_id, state_id)
+            .ok()
+            .map(|(_, snap)| snap.app.pid)
+    }
+
+    /// 全局按键回退前确认目标 App 在前台；否则按键会落到用户当前前台窗口（spec §4.11）。
+    fn target_is_frontmost(&self, session_id: &str, state_id: Option<&str>, app_ref: Option<&AppRef>) -> bool {
+        let apps = enumerate_win_apps();
+        let pid = self
+            .snapshot_pid(session_id, state_id)
+            .or_else(|| app_ref.and_then(|r| find_matching_app(&apps, Some(r)).map(|a| a.pid)));
+        pid.map(|p| is_app_frontmost(&apps, p)).unwrap_or(false)
     }
 
     fn assert_foreground_if_event(
@@ -278,8 +287,13 @@ impl NativePlatform for WindowsPlatform {
             }
         }
 
+        let truncated = frozen.len() >= max_elements;
         let elements: Vec<AxElement> = frozen.iter().map(|f| f.meta.clone()).collect();
-        let tree_text = render_ax_tree(&app, &win_info, &elements);
+        let mut tree_text = render_ax_tree(&app, &win_info, &elements);
+        append_truncation_note(
+            &mut tree_text,
+            truncated.then_some("element limit reached; narrow the window or use a screenshot"),
+        );
         let fingerprint = compute_fingerprint(&win_info, &elements);
 
         let mut screenshot = None;
@@ -298,20 +312,11 @@ impl NativePlatform for WindowsPlatform {
             params.session_id
         };
 
-        let old_keys: Vec<String> = self
-            .snapshots
-            .iter()
-            .filter(|(_, s)| s.session_id == session_id)
-            .map(|(k, _)| k.clone())
-            .collect();
-        if old_keys.len() >= 4 {
-            for k in old_keys.into_iter().take(2) {
-                self.snapshots.remove(&k);
-            }
-        }
-
+        // 确定性淘汰：按序号淘汰最旧，并保留会话内每个 App 的最新快照（spec §4.8）
         self.snapshots.insert(
             state_id.clone(),
+            &session_id,
+            app.pid,
             FrozenSnapshot {
                 session_id: session_id.clone(),
                 app: app.clone(),
@@ -319,7 +324,6 @@ impl NativePlatform for WindowsPlatform {
                 elements: frozen,
             },
         );
-        self.latest_state_by_session.insert(session_id, state_id.clone());
 
         Ok(CaptureResult {
             state_id,
@@ -330,6 +334,7 @@ impl NativePlatform for WindowsPlatform {
             fingerprint,
             screenshot,
             non_actionable_reason,
+            truncated,
         })
     }
 
@@ -413,6 +418,16 @@ impl NativePlatform for WindowsPlatform {
                     format!("Element #{index} does not support UIA ValuePattern"),
                 ));
             }
+        }
+        // 修复原因：回退路径会发送全局 Ctrl+A / Ctrl+V，目标不在前台时会全选并覆盖用户前台窗口的内容。
+        if !self.target_is_frontmost(&params.session_id, params.state_id.as_deref(), params.app_ref.as_ref()) {
+            return Err(DaemonError::new(
+                "foreground_required",
+                "set_value keyboard fallback refused: the target window is not frontmost, so Ctrl+A/Ctrl+V would edit the user's foreground window. Bring it to front or use strategy='a11y'.",
+            ));
+        }
+        if let ActionTarget::Element { index } = params.target {
+            let el = self.resolve_frozen_element(&params.session_id, params.state_id.as_deref(), index)?;
             let _ = unsafe { el.handle.SetFocus() };
         }
         let (x, y) = self.resolve_target_point(
@@ -428,19 +443,33 @@ impl NativePlatform for WindowsPlatform {
     }
 
     fn select_text(&mut self, params: SelectTextParams) -> Result<(), DaemonError> {
-        if let ActionTarget::Element { index } = params.target {
-            let el = self.resolve_frozen_element(
-                &params.session_id,
-                params.state_id.as_deref(),
-                index,
-            )?;
+        let ActionTarget::Element { index } = params.target else {
+            return Err(DaemonError::new(
+                "not_selectable",
+                "select_text requires an accessibility element target",
+            ));
+        };
+        let el = self.resolve_frozen_element(&params.session_id, params.state_id.as_deref(), index)?;
+        // 修复原因（v4.2.1）：旧实现忽略 text_range，直接 SetFocus + 全局 Ctrl+A；目标不在前台时
+        // 会全选用户前台窗口的内容。优先用 UIA TextPattern 在后台精确选中（spec §4.11）。
+        if uia_select_text_range(&el.handle, params.text_range).is_ok() {
+            return Ok(());
+        }
+        // TextPattern 不可用：只有「全选」且目标已在前台时才允许 SetFocus + Ctrl+A 回退。
+        if params.text_range.is_none()
+            && self.target_is_frontmost(&params.session_id, params.state_id.as_deref(), params.app_ref.as_ref())
+        {
+            let el = self.resolve_frozen_element(&params.session_id, params.state_id.as_deref(), index)?;
             let _ = unsafe { el.handle.SetFocus() };
             send_win_key_chord("ctrl+a", 1, None)?;
             return Ok(());
         }
         Err(DaemonError::new(
             "not_selectable",
-            "select_text requires an accessibility element target",
+            format!(
+                "Element #{index} does not support UIA TextPattern selection{}; refused to send global Ctrl+A to a window that may not be frontmost.",
+                if params.text_range.is_some() { " for the requested range" } else { "" }
+            ),
         ))
     }
 
@@ -516,8 +545,7 @@ impl NativePlatform for WindowsPlatform {
     }
 
     fn release_session(&mut self, session_id: &str) {
-        self.latest_state_by_session.remove(session_id);
-        self.snapshots.retain(|_, snap| snap.session_id != session_id);
+        self.snapshots.release_session(session_id);
     }
 }
 
@@ -774,6 +802,35 @@ fn collect_uia_subtree(
         collect_uia_subtree(walker, &curr, next_depth, max_elements, out);
         child = unsafe { walker.GetNextSiblingElement(&curr).ok() };
     }
+}
+
+/// 用 UIA TextPattern 在后台选中文本：`text_range=[start,len]`（字符单位）或整个文档。
+fn uia_select_text_range(el: &IUIAutomationElement, text_range: Option<[usize; 2]>) -> Result<(), String> {
+    let pattern: IUIAutomationTextPattern = unsafe { el.GetCurrentPatternAs(UIA_TextPatternId) }
+        .map_err(|e| format!("TextPattern unavailable: {e}"))?;
+    let range = unsafe { pattern.DocumentRange() }.map_err(|e| e.to_string())?;
+    if let Some([start, len]) = text_range {
+        let start = i32::try_from(start).map_err(|_| "text_range start too large".to_string())?;
+        let len = i32::try_from(len).map_err(|_| "text_range length too large".to_string())?;
+        // 先把 End 收拢到 Start，再分别把 Start/End 向后移动 start 与 start+len 个字符
+        unsafe {
+            range
+                .MoveEndpointByRange(TextPatternRangeEndpoint_End, &range, TextPatternRangeEndpoint_Start)
+                .map_err(|e| e.to_string())?;
+            let moved_start = range
+                .MoveEndpointByUnit(TextPatternRangeEndpoint_Start, TextUnit_Character, start)
+                .map_err(|e| e.to_string())?;
+            let moved_end = range
+                .MoveEndpointByUnit(TextPatternRangeEndpoint_End, TextUnit_Character, start + len)
+                .map_err(|e| e.to_string())?;
+            if moved_start != start || moved_end != start + len {
+                return Err(format!(
+                    "text_range [{start}, {len}] is outside the element text (moved {moved_start}/{moved_end})"
+                ));
+            }
+        }
+    }
+    unsafe { range.Select() }.map_err(|e| e.to_string())
 }
 
 fn try_uia_invoke(el: &IUIAutomationElement) -> bool {
@@ -1044,9 +1101,9 @@ fn send_win_key_chord(
     let main_vk = win_vk(&main).ok_or_else(|| {
         DaemonError::new("invalid_request", format!("Unsupported Windows key token: '{main}'"))
     })?;
-    let hold = hold_seconds
-        .filter(|s| *s > 0.0)
-        .map(|s| Duration::from_secs_f64(s.min(5.0)));
+    // hold_seconds 统一校验 (0, 10]，非法值拒绝而不是静默截断（spec §4.9）
+    let hold = crate::platform::linux_support::normalize_hold_seconds(hold_seconds)
+        .map_err(|msg| DaemonError::new("invalid_request", msg))?;
 
     for i in 0..repeat {
         let mut down: Vec<INPUT> = mod_vks.iter().map(|vk| vk_input(*vk, false)).collect();

@@ -47,7 +47,8 @@ mcode --web --host 0.0.0.0 --port 3030 --no-open --workspace ~/project
 
 Mcode 启动后会定期从官网更新源 `https://mcode.hjh.im/download/latest/`（各平台 `latest*.yml`）检查新版本：
 
-- **Windows / Linux**：提示新版本后可在应用内下载，重启时自动安装。
+- **Windows**：提示新版本后可在应用内下载，重启时自动安装。
+- **Linux**：应用内下载后点击「重启以更新」，Mcode 会先在运行中完成安装（deb/rpm/pacman 弹出系统授权窗口，AppImage 直接替换文件）并核对已安装版本，成功后才重启到新版本；授权取消或安装失败时应用不退出，更新窗口会显示原因、可复制的手动安装命令与重试按钮（v4.2.1 起）。
 - **macOS**：签名构建（`MCODE_MAC_SIGNED_UPDATES=1`）原地更新；未签名构建提示新版本后会打开官网下载页，下载新 DMG 覆盖安装即可。
 
 v3.15.6 起从官网检查更新。v3.15.2 – v3.15.5 仍读取 GitHub Releases（仓库已公开，可正常检查），会先自动升级到 v3.15.6，之后改从官网更新；v3.15.1 及更早版本没有自动更新，需要手动从官网安装一次。命令行 / Web 版重新执行 `curl -fsSL https://mcode.hjh.im/install.sh | sh` 即可升级。
@@ -56,6 +57,7 @@ v3.15.6 起从官网检查更新。v3.15.2 – v3.15.5 仍读取 GitHub Releases
 
 ## 更新
 
+- 2026-12-10：v4.2.1 — ① **修复 Ubuntu / Linux 桌面版点击「重启以更新」后仍是旧版本**：根因（Docker 实测确认）是旧流程先关闭服务、再在退出阶段同步执行 pkexec，授权取消/拒绝时只能静默重启回旧版；且 Electron `app.relaunch()` 拉起的新实例带 `NoNewPrivs=1`，此后 pkexec 必然报 `must be setuid root`，形成「点更新 → 重启 → 仍旧版」循环；此外 `dpkg -i` 失败时 `apt-get -f` 成功会被误判为安装成功。现改为应用仍在运行时完成安装并核对已安装版本，成功后才退出并以保留提权能力的方式启动新版本；失败时不退出，更新窗口显示原因、手动安装命令与重试按钮。**4.0.17 / 4.2.0 的 Linux 用户需手动一次**：完全退出 Mcode 后从应用菜单重新打开再点更新，或下载后执行 `sudo apt install ./Mcode-4.2.1-linux-amd64.deb`（arm64 为 `arm64.deb`），此后即可正常应用内更新；② **收藏夹界面全面重做**：双栏列表 + 详情布局、标签筛选与搜索、存储目录菜单、回复底部按钮显示已收藏状态、手机远控下隐藏收藏入口，补齐中英文文案；收藏服务层改为串行写入、按消息去重、恢复去重与索引缓存；③ **Linux Web 在线升级 / `mcode update` 加固**：强制 SHA-256 校验、符合 SemVer 的预发布版本比较、流式下载空闲超时、旧版本清理，Web 升级下载失败时给出提示；④ **电脑控制（Computer Use）修复**：Linux / Windows 进程内凭据注入、CLI 独立模式支持 Linux、AT-SPI 状态位、租约空闲超时、快照有序淘汰、Linux 输入退出码检查、Wayland portal 与 D-Bus 超时、剪贴板图片还原、`set_value` 前台守卫、Windows UIA `select_text` 与守护进程查找安全加固；⑤ 环境负载监控失败退避重试与国际化。
 - 2026-12-09：v4.2.0 — 完整同步上游 ZCode `v4.1.2` + `v4.2.0`（commit `82a618d4`），带来 50+ 项稳定性/安全修复与重磅新功能，同时 **100% 完整保留全部 Mcode 自研特性、隐私加固与自动更新重启保护**：① 上游新功能：远程项目 Worktree 统一管理、右侧面板文本/PDF/视频/Office 附件直接预览及 >10 页 PDF 分页按需读取、同项目会话共用 MCP 进程开关、浏览器任务操控本地 Chrome/Edge、目录与变更区 Git 快速提交/推送菜单、用本应用打开文件加入会话、新增 Google Interactions 协议与 Gemini 4 / MiniMax M4 / TokenHub 模板、附件上限提至 10 个、新增西班牙语/巴西葡语等五种界面语言；② 上游核心修复：优化 Agent 输出/思考重复循环、Windows 卸载与更新清理清单校验防误删、升级数据迁移中断可恢复、默认模式修改记忆文件前请求确认、工作流脚本防伪造命令、修复更改数据目录后项目记忆读取路径、特殊字符会话卡死、切换深浅主题代码块不刷新、Linux 窗口圆角裁剪、SFTP 断连挂起、`.ts` 误判视频等；③ **自动更新与 Mcode 定制回归核对**：确认桌面端自动更新源保持 `https://mcode.hjh.im/download/latest/`、跳过 z.ai 强更门控、Windows 未签名构建通过 `shouldVerifyWindowsUpdateSignature()` 门控正常原地重启更新、macOS 默认应用内原地更新、3 分钟自动检测与 Linux Web `/api/web-update/*` + `mcode update`、本地收藏夹与 `.md`/`.txt` 导出、原生 Rust `mcode-cua-daemon`、首屏免登录直达模型配置、环境负载监控与全部隐私加固均完好无损。
 - 2026-12-09：v4.0.17 — 新增「本地收藏夹（Favorites）」与「单条回复 / 整段对话导出（`.md` / `.txt`）」全套能力（Desktop 与 Linux Web 共用）：① 每条模型回复底部新增「收藏（支持自定义标题、多标签、项目名推荐标签、备注与置顶）」和「导出为 Markdown (`.md`) / 纯文本 (`.txt`)」按钮；② 对话顶部新增「导出整段对话（`.md` / `.txt`）」下拉入口；③ 左侧导航新增「收藏夹」独立管理页，支持全文搜索、多标签组合筛选、置顶、Markdown 预览与编辑、一键引用到新任务、按筛选批量合并导出、打开/自定义本地目录；④ 所有收藏以开放标准 YAML Frontmatter `.md` 文件原子保存至 `~/.mcode/favorites/`（支持自定义到 Obsidian / iCloud 等目录），独立于程序安装目录升级重装绝不丢失，删除走 `.trash/` 软删除并支持 5 秒撤销恢复。
 - 2026-12-09：v4.0.16 — ① **首次启动免登录直达模型配置**：全新安装未配置模型时不再用全屏 Z.ai 登录页拦截无账号用户，直接进入主界面并打开「模型设置」，自由选择 OpenAI / Anthropic / Gemini / DeepSeek / Ollama / 自定义兼容模型，需要登录 Z.ai / BigModel 时再在设置内按需登录；② **自动更新检测周期缩短为 3 分钟**（桌面端与 Linux Web 版同步生效）；③ **Linux Web 版支持点击在线升级 & CLI 新增 `mcode update` 命令**：通过 `/api/web-update/*` 每 3 分钟自动检测新版本、点击下载（严格校验 SHA-256）并原地无缝重启生效；④ **清理 CLI / Web 品牌残留与引导优化**：将 CLI TUI 启动大号 ASCII 字符画由 `ZCODE` 替换为 `MCODE`，清理多语言残留 `zcode.z.ai` 链接，并在 CLI 提示中明确给出 `/login`、`mcode --web` 与 `mcode update` 引导。
@@ -90,7 +92,7 @@ v3.15.6 起从官网检查更新。v3.15.2 – v3.15.5 仍读取 GitHub Releases
 **发布铁律**：每个验证没有严重问题的版本，都必须合并到 `main`、更新 README / 文档 / 版本号，并发布 GitHub Release。完整清单见 [AGENTS.md](AGENTS.md#版本发布铁律maxhongmcode必须遵守)。
 
 1. 完成验证：`pnpm typecheck`、`pnpm lint`、受影响单测、`node --test scripts/mcode-distribution.test.mjs`。
-2. **同步上游防回归强制核查**（合并上游代码时必检）：确认桌面更新源为 `https://mcode.hjh.im/download/latest/`、跳过 z.ai 强更门控、Windows 未签名原地重启保护（`shouldVerifyWindowsUpdateSignature()`）与 macOS 原地更新保护未被覆盖、3 分钟更新检测周期与 Linux Web `/api/web-update/*` + `mcode update` 完好，并在 Release 记录中明确留痕。
+2. **同步上游防回归强制核查**（合并上游代码时必检）：确认桌面更新源为 `https://mcode.hjh.im/download/latest/`、跳过 z.ai 强更门控、Windows 未签名原地重启保护（`shouldVerifyWindowsUpdateSignature()`）与 macOS 原地更新保护未被覆盖、3 分钟更新检测周期、Linux Web `/api/web-update/*` + `mcode update` 与 Linux 桌面「先安装校验、再退出重启」（不得回退为 `app.relaunch()`）完好，并在 Release 记录中明确留痕。
 3. 修改根目录 `package.json` 的 `version`，并更新 `README.md` / `README.en.md` 的「更新」章节与相关文档。
 4. 提交到分支 → PR → 合并到 `main`。
 5. 在 `main` 上推送同名标签：`git tag v<版本> && git push origin v<版本>`。

@@ -7,6 +7,11 @@ export interface MessageFavoriteAndExportActionsProps {
   text: string;
   rowId: string;
   source?: FavoriteSourceRef;
+  /**
+   * 是否渲染「收藏」按钮（默认 true）。手机远控 Host 不暴露收藏频道，调用方传 false；
+   * 「导出 .md / .txt」不依赖收藏服务，始终保留。
+   */
+  favoriteEnabled?: boolean;
 }
 
 export interface ConversationExportMenuButtonProps {

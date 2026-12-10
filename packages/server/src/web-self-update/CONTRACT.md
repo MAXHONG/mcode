@@ -1,0 +1,8 @@
+# web-self-update
+
+Linux Web 发行版在线升级（`/api/web-update/status|apply|restart`）。
+
+- `releaseManifest.ts`：纯规则——严格 SemVer 与 SemVer §11 优先级、`mcode-<version>.tar.gz` 文件名、必填 sha256、归档 URL 布局。
+- `webSelfUpdateRoutes.ts`：在 Hono app 上注册路由；流式下载（60 秒空闲超时、边写边算 SHA-256）、解压、原子切换 `current`、清理旧版本，失败信息通过 status 的 `error` 字段返回。
+- 规则必须与 `scripts/mcode-distribution/self-update.mjs`（`mcode update`）一致；`scripts/mcode-distribution.test.mjs` 对两侧跑同一组用例。
+- 只在 `MCODE_WEB_UPGRADE_ENABLED=1`（发行包启动器）时启用；重启以退出码 75 交给启动器监管进程。

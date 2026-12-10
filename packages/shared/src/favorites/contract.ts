@@ -72,3 +72,26 @@ export interface ConversationExportTurn {
   content: string;
   createdAt?: number;
 }
+
+/**
+ * 导出文本里的元信息标签与默认标题。全部可选：未提供的字段沿用旧版中文默认值，
+ * 保证不传 labels 的调用方（含 CLI / 服务端）输出与 v4.2.0 完全一致。
+ */
+export interface FavoriteExportLabels {
+  exportedAt?: string;
+  sourceProject?: string;
+  sourceSession?: string;
+  model?: string;
+  tags?: string;
+  note?: string;
+  project?: string;
+  user?: string;
+  assistant?: string;
+  entryCount?: string;
+  image?: string;
+  untitled?: string;
+  conversationTitle?: string;
+  bundleTitle?: string;
+  /** Markdown 元信息「标签：值」之间的分隔符；中文默认全角冒号，英文传入 ": "。 */
+  markdownColon?: string;
+}

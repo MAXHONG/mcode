@@ -29,9 +29,27 @@ Sharp 的暂存与校验仍以“producer 是否声明 Sharp 依赖”为准（`
   读取清单的 `mcodeCuaPlaceholder` 字段。
 - 构建配置同步求值，判定只做一次小文件同步读取。
 
+## 运行时 producer 识别（Agent spawn env）
+
+上面的清单字段只回答“是否为占位包”，决定的是构建 / 打包步骤。Agent 进程以何种传输接入 Computer Use
+由运行时决定：开源 producer（`packages/mcode-cua`，内置原生 Rust daemon，进程内执行）从
+`broker-ports.js` 导出 `MCODE_CUA_PRODUCER_RUNTIME = "in-process-native-daemon"`；闭源真实 producer
+不导出该标记。
+
+- 唯一判定：`packages/services/src/cua-permission-broker/stableCuaTransport.ts` 的
+  `isOpenSourceCuaProducer`（以命名空间导入读取标记，缺失视为真实 producer）。
+- 消费方：`resolveCuaAgentSpawnEnv` 据此为开源 producer 在所有平台注入进程内哨兵 broker 与随机 authority，
+  真实 producer 在 darwin / win32 保持原有 broker socket 行为；设置页的权限状态与“重启 Helper”
+  也按该判定走开源 daemon 健康检查 / 重置分支。规则详见
+  `docs/cua/2026-12-09-native-rust-cua-engine-spec.md` §5.1–5.2。
+- 修复背景（v4.2.1）：旧实现只按平台注入 broker socket，开源 `createComputerUseRuntime` 忽略
+  `brokerSocketPath`，macOS 上偶然可用，Linux 则因未注入 authority 被判为不可用。
+
 ## 验收
 
 1. 闭源（真实 producer）：上述步骤行为不变。
 2. 占位包：`pnpm dev:desktop` 的准备脚本可加载，开发态插件运行时暂存返回空，Windows 不准备 Helper，
    打包不附带也不校验 Helper。
 3. 单测：`packages/desktop/test/placeholderProducerDetection.test.ts` 覆盖真实、占位、未安装三种情况与暂存跳过。
+4. 运行时识别：`packages/services/test/cuaAgentSpawnEnv.test.ts` 覆盖开源 / 真实 producer 在三平台、
+   desktopLocal 与否的 spawn env 决策。

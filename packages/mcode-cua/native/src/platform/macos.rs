@@ -1,9 +1,12 @@
 #![allow(non_upper_case_globals, non_snake_case, dead_code)]
 
 use crate::image_util::encode_rgba_screenshot;
-use crate::platform::{find_matching_app, is_interactive_kind, with_preserved_clipboard, NativePlatform};
+use crate::platform::snapshot_store::SnapshotStore;
+use crate::platform::{
+    find_matching_app, is_app_frontmost, is_interactive_kind, with_preserved_clipboard, NativePlatform,
+};
 use crate::protocol::{
-    compute_fingerprint, parse_key_chord, render_ax_tree, ActionStrategy, ActionTarget, AppInfo,
+    append_truncation_note, compute_fingerprint, parse_key_chord, render_ax_tree, ActionStrategy, ActionTarget, AppInfo,
     AppRef, AxElement, Bounds, CaptureAppParams, CaptureResult, ClickParams, DaemonError,
     DragParams, HealthResult, KeyParams, MouseButton, PasteParams, PerformActionParams,
     ScreenshotPayload, ScrollDirection, ScrollParams, SelectTextParams, SetValueParams, TypeParams,
@@ -27,7 +30,6 @@ use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
 use core_graphics::image::CGImage;
 use foreign_types_shared::ForeignType;
 use objc2_app_kit::{NSApplicationActivationPolicy, NSRunningApplication, NSWorkspace};
-use std::collections::HashMap;
 use std::ffi::c_void;
 use std::process::Command;
 use std::thread;
@@ -152,16 +154,14 @@ struct FrozenSnapshot {
 }
 
 pub struct MacOsPlatform {
-    snapshots: HashMap<String, FrozenSnapshot>,
-    latest_state_by_session: HashMap<String, String>,
+    snapshots: SnapshotStore<FrozenSnapshot>,
     seq: u64,
 }
 
 impl MacOsPlatform {
     pub fn new() -> Self {
         Self {
-            snapshots: HashMap::new(),
-            latest_state_by_session: HashMap::new(),
+            snapshots: SnapshotStore::new(),
             seq: 0,
         }
     }
@@ -181,21 +181,10 @@ impl MacOsPlatform {
         state_id: Option<&str>,
         index: usize,
     ) -> Result<&FrozenElement, DaemonError> {
-        let key = state_id
-            .map(str::to_string)
-            .or_else(|| self.latest_state_by_session.get(session_id).cloned())
-            .ok_or_else(|| {
-                DaemonError::new(
-                    "element_unavailable",
-                    "No active accessibility snapshot for this session. Observe with getAXState() first.",
-                )
-            })?;
-        let snap = self.snapshots.get(&key).ok_or_else(|| {
-            DaemonError::new(
-                "element_unavailable",
-                format!("Accessibility snapshot {key} has expired; call getAXState() again."),
-            )
-        })?;
+        let (_, snap) = self
+            .snapshots
+            .resolve(session_id, state_id)
+            .map_err(|e| e.into_daemon_error())?;
         snap.elements.get(index).ok_or_else(|| {
             DaemonError::new(
                 "element_unavailable",
@@ -234,6 +223,25 @@ impl MacOsPlatform {
             ));
         }
         Ok(())
+    }
+
+    /// 键盘回退（全局 cmd+a / cmd+v）前的前台校验：没有 app_ref 时无法确认目标，同样拒绝。
+    fn assert_target_frontmost_for_keyboard_fallback(
+        &self,
+        app_ref: Option<&AppRef>,
+        action: &str,
+    ) -> Result<(), DaemonError> {
+        let apps = list_running_apps();
+        let target = app_ref.and_then(|r| find_matching_app(&apps, Some(r)));
+        match target {
+            Some(t) if is_app_frontmost(&apps, t.pid) => Ok(()),
+            _ => Err(DaemonError::new(
+                "foreground_required",
+                format!(
+                    "{action} keyboard fallback refused: the target app is not frontmost (or app_ref was not given), so global shortcuts would edit the user's foreground window. Bring the app to front or use strategy='a11y'."
+                ),
+            )),
+        }
     }
 
     fn resolve_target_point(
@@ -362,9 +370,14 @@ impl NativePlatform for MacOsPlatform {
         if let Some(win_ax) = window_ax {
             collect_ax_subtree(&win_ax, 0, max_elements, &mut frozen);
         }
+        let truncated = frozen.len() >= max_elements;
 
         let elements: Vec<AxElement> = frozen.iter().map(|f| f.meta.clone()).collect();
-        let tree_text = render_ax_tree(&app, &window_info, &elements);
+        let mut tree_text = render_ax_tree(&app, &window_info, &elements);
+        append_truncation_note(
+            &mut tree_text,
+            truncated.then_some("element limit reached; narrow the window or use a screenshot"),
+        );
         let fingerprint = compute_fingerprint(&window_info, &elements);
 
         let mut screenshot: Option<ScreenshotPayload> = None;
@@ -383,21 +396,11 @@ impl NativePlatform for MacOsPlatform {
             params.session_id
         };
 
-        // 限制每个会话最多保留最近 4 个快照，防止长期运行内存增长
-        let old_keys: Vec<String> = self
-            .snapshots
-            .iter()
-            .filter(|(_, s)| s.session_id == session_id)
-            .map(|(k, _)| k.clone())
-            .collect();
-        if old_keys.len() >= 4 {
-            for k in old_keys.into_iter().take(2) {
-                self.snapshots.remove(&k);
-            }
-        }
-
+        // 确定性淘汰：按序号淘汰最旧，并保留会话内每个 App 的最新快照（spec §4.8）
         self.snapshots.insert(
             state_id.clone(),
+            &session_id,
+            app.pid,
             FrozenSnapshot {
                 session_id: session_id.clone(),
                 app: app.clone(),
@@ -405,7 +408,6 @@ impl NativePlatform for MacOsPlatform {
                 elements: frozen,
             },
         );
-        self.latest_state_by_session.insert(session_id, state_id.clone());
 
         Ok(CaptureResult {
             state_id,
@@ -416,6 +418,7 @@ impl NativePlatform for MacOsPlatform {
             fingerprint,
             screenshot,
             non_actionable_reason,
+            truncated,
         })
     }
 
@@ -526,6 +529,9 @@ impl NativePlatform for MacOsPlatform {
                     format!("Element #{index} refused AXValue write (AXError={err})"),
                 ));
             }
+            // auto 回退会发送全局 cmd+a / cmd+v：目标不在前台时这些按键会落到用户当前前台窗口，
+            // 必须拒绝而不是误改用户内容（spec §4.11）。
+            self.assert_target_frontmost_for_keyboard_fallback(params.app_ref.as_ref(), "set_value")?;
             // auto 回退：先设焦点，再全选并无痕粘贴
             let focus_attr = CFString::new("AXFocused");
             let _ = unsafe {
@@ -547,6 +553,7 @@ impl NativePlatform for MacOsPlatform {
             return with_preserved_clipboard(&params.value, || post_key_chord("cmd+v", 1, None));
         }
 
+        self.assert_target_frontmost_for_keyboard_fallback(params.app_ref.as_ref(), "set_value")?;
         let (x, y) = self.resolve_target_point(
             &params.session_id,
             params.state_id.as_deref(),
@@ -664,8 +671,7 @@ impl NativePlatform for MacOsPlatform {
     }
 
     fn release_session(&mut self, session_id: &str) {
-        self.latest_state_by_session.remove(session_id);
-        self.snapshots.retain(|_, snap| snap.session_id != session_id);
+        self.snapshots.release_session(session_id);
     }
 }
 
@@ -1420,6 +1426,10 @@ fn post_unicode_text(text: &str) -> Result<(), DaemonError> {
 }
 
 fn post_key_chord(chord: &str, repeat: u32, hold_seconds: Option<f64>) -> Result<(), DaemonError> {
+    // hold_seconds 统一校验 (0, 10]，非法值拒绝而不是静默截断（spec §4.9）；
+    // 在任何按键解析 / 事件创建之前校验，保证非法参数不会产生任何输入副作用。
+    let hold = crate::platform::linux_support::normalize_hold_seconds(hold_seconds)
+        .map_err(|msg| DaemonError::new("invalid_request", msg))?;
     let (mods, main) = parse_key_chord(chord);
     let mut flags = CGEventFlags::CGEventFlagNull;
     for m in &mods {
@@ -1436,8 +1446,6 @@ fn post_key_chord(chord: &str, repeat: u32, hold_seconds: Option<f64>) -> Result
     })?;
     let src = CGEventSource::new(CGEventSourceStateID::HIDSystemState)
         .map_err(|_| DaemonError::new("internal", "Failed to create CGEventSource"))?;
-
-    let hold = hold_seconds.filter(|s| *s > 0.0).map(|s| Duration::from_secs_f64(s.min(5.0)));
 
     for i in 0..repeat {
         let down = CGEvent::new_keyboard_event(src.clone(), keycode, true)

@@ -48,7 +48,14 @@ export function applyCliRuntimeEnvSanitization(
   applyCliRuntimeEnvDefaults(env, argv);
 }
 
-const STANDALONE_CUA_PLATFORMS: ReadonlySet<NodeJS.Platform> = new Set(["darwin", "win32"]);
+// v4.2.1 起包含 linux：Linux 由原生 mcode-cua-daemon（AT-SPI2 / X11 / Wayland portal）执行，
+// 旧集合缺 linux 导致终端里的 mcode 永远拿不到凭据组、node_repl 不创建 CUA runtime。
+// 影响范围只有顶层交互/headless CLI；protocol server（桌面、SSH/WSL/Docker 远程）仍不自签。
+export const STANDALONE_CUA_PLATFORMS: ReadonlySet<NodeJS.Platform> = new Set([
+  "darwin",
+  "win32",
+  "linux",
+]);
 
 /** 规则见 docs/design/v2/cua-standalone-in-process-broker.md「形态判定」。 */
 export function mintStandaloneCuaCredentialsIfEligible(input: {

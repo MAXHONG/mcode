@@ -18,41 +18,64 @@ import { toast } from "@/components/ui/toast.js";
 import { cn } from "@/components/lib/utils.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { useOptionalPlatform } from "@/hooks/usePlatform.js";
-import { useOptionalServices } from "@/hooks/useServices.js";
+import { logger } from "@/logger.js";
 import type { MessageFavoriteAndExportActionsProps } from "./contract.js";
 import { exportTextToFile } from "./exportFile.js";
 import { FavoriteSaveDialog } from "./FavoriteSaveDialog.js";
+import {
+  buildFavoriteExportLabels,
+  errorMessageOf,
+  exportMimeType,
+  isFavoritesChannelUnavailableError,
+} from "./favoritesFormat.js";
+import {
+  buildFavoriteMessageKey,
+  useFavoriteIndexStore,
+  useFavoriteMessageEntry,
+  useFavoritesService,
+} from "./useFavoriteIndex.js";
 
 export const MessageFavoriteAndExportActions = memo(function MessageFavoriteAndExportActions({
   text,
   rowId,
   source,
+  favoriteEnabled = true,
 }: MessageFavoriteAndExportActionsProps) {
   const { intl } = useMcodeIntl();
   const platform = useOptionalPlatform();
-  const favoritesService = useOptionalServices()?.favoritesService;
+  const favoritesService = useFavoritesService();
+  const indexStore = useFavoriteIndexStore();
+
+  const messageId = source?.messageId?.trim() ?? "";
+  const messageKey = messageId ? buildFavoriteMessageKey(source?.sessionId, messageId) : null;
+  // 手机远控 Host 不暴露收藏频道：由调用方按 compactForRemoteControl 关闭，不发起任何收藏请求。
+  const favoriteActive = favoriteEnabled && Boolean(favoritesService && indexStore && messageKey);
+  const { entry: savedEntry, status: indexStatus } = useFavoriteMessageEntry(
+    indexStore,
+    messageKey,
+    favoriteActive,
+  );
 
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [savedEntry, setSavedEntry] = useState<FavoriteEntry | null>(null);
-  const [availableTags, setAvailableTags] = useState<FavoriteTagStat[]>([]);
+  // 打开弹窗时冻结一份目标条目与标签候选；弹窗打开期间索引刷新不会改写正在编辑的表单。
+  const [dialogEntry, setDialogEntry] = useState<FavoriteEntry | null>(null);
+  const [availableTags, setAvailableTags] = useState<readonly FavoriteTagStat[]>([]);
 
   const handleOpenFavoriteDialog = useCallback(async () => {
-    if (!favoritesService) {
+    if (!favoritesService || !indexStore || !messageKey) {
       toast(intl.formatMessage({ id: "favorites.toast.unavailable" }), { variant: "warning" });
       return;
     }
-    try {
-      const result = await favoritesService.list();
-      setAvailableTags(result.allTags);
-      const match = source?.messageId
-        ? result.items.find((item) => item.source?.messageId === source.messageId) ?? null
-        : savedEntry;
-      setSavedEntry(match);
-    } catch {
-      // 列表读取失败仍允许打开保存弹窗
+    // 先刷新索引，拿到其它入口（收藏夹页、其它窗口）刚做的修改；refresh 永不 reject。
+    await indexStore.refresh();
+    if (indexStore.getStatus() === "unavailable") {
+      toast(intl.formatMessage({ id: "favorites.toast.unavailable" }), { variant: "warning" });
+      return;
     }
+    setDialogEntry(indexStore.getEntry(messageKey));
+    setAvailableTags(indexStore.getAllTags());
     setDialogOpen(true);
-  }, [favoritesService, intl, savedEntry, source?.messageId]);
+  }, [favoritesService, indexStore, intl, messageKey]);
 
   const handleSaveFavorite = useCallback(
     async (payload: {
@@ -64,17 +87,19 @@ export const MessageFavoriteAndExportActions = memo(function MessageFavoriteAndE
       pinned: boolean;
       source?: FavoriteSourceRef;
     }) => {
-      if (!favoritesService) return;
-      const saved = payload.id
-        ? await favoritesService.update({
+      if (!favoritesService) throw new Error("favorites_unavailable");
+      try {
+        if (payload.id) {
+          await favoritesService.update({
             id: payload.id,
             title: payload.title,
             content: payload.content,
             tags: payload.tags,
             note: payload.note,
             pinned: payload.pinned,
-          })
-        : await favoritesService.save({
+          });
+        } else {
+          await favoritesService.save({
             title: payload.title,
             content: payload.content,
             tags: payload.tags,
@@ -82,35 +107,46 @@ export const MessageFavoriteAndExportActions = memo(function MessageFavoriteAndE
             pinned: payload.pinned,
             source: payload.source,
           });
-      setSavedEntry(saved);
+        }
+      } catch (error) {
+        if (isFavoritesChannelUnavailableError(error)) indexStore?.markUnavailable();
+        throw error;
+      }
+      indexStore?.invalidate();
       toast(intl.formatMessage({ id: "favorites.toast.saved" }), { variant: "success" });
     },
-    [favoritesService, intl],
+    [favoritesService, indexStore, intl],
   );
 
   const handleRemoveFavorite = useCallback(
     async (id: string) => {
-      if (!favoritesService) return;
+      if (!favoritesService) throw new Error("favorites_unavailable");
       const res = await favoritesService.remove(id);
-      if (res.removed) {
-        setSavedEntry(null);
-        toast(intl.formatMessage({ id: "favorites.toast.removed" }), {
-          durationMs: 5000,
-          actionLabel: intl.formatMessage({ id: "favorites.action.undo" }),
-          onAction: () => {
-            void favoritesService.restore(id).then((restored) => {
-              if (restored) {
-                setSavedEntry(restored);
-                toast(intl.formatMessage({ id: "favorites.toast.restored" }), {
-                  variant: "success",
-                });
-              }
+      if (!res.removed) return;
+      indexStore?.invalidate();
+      toast(intl.formatMessage({ id: "favorites.toast.removed" }), {
+        durationMs: 5000,
+        actionLabel: intl.formatMessage({ id: "favorites.action.undo" }),
+        onAction: () => {
+          void favoritesService
+            .restore(id)
+            .then((restored) => {
+              if (!restored) return;
+              indexStore?.invalidate();
+              toast(intl.formatMessage({ id: "favorites.toast.restored" }), {
+                variant: "success",
+              });
+            })
+            .catch((error: unknown) => {
+              logger.warn("[favorites] 撤销删除失败", { error: errorMessageOf(error) });
+              toast(intl.formatMessage({ id: "favorites.toast.restoreFailed" }), {
+                variant: "warning",
+              });
             });
-          },
-        });
-      }
+        },
+      });
     },
-    [favoritesService, intl],
+    [favoritesService, indexStore, intl],
   );
 
   const handleExport = useCallback(
@@ -119,19 +155,17 @@ export const MessageFavoriteAndExportActions = memo(function MessageFavoriteAndE
         content: text,
         format,
         source,
+        labels: buildFavoriteExportLabels(intl),
       });
       const result = await exportTextToFile(platform, {
         filename: formatted.filename,
         text: formatted.text,
-        mimeType: format === "md" ? "text/markdown;charset=utf-8" : "text/plain;charset=utf-8",
+        mimeType: exportMimeType(format),
       });
       if (result.cancelled) return;
       if (result.ok) {
         toast(
-          intl.formatMessage(
-            { id: "favorites.toast.exported" },
-            { filename: formatted.filename },
-          ),
+          intl.formatMessage({ id: "favorites.toast.exported" }, { filename: formatted.filename }),
           { variant: "success" },
         );
       } else {
@@ -141,6 +175,7 @@ export const MessageFavoriteAndExportActions = memo(function MessageFavoriteAndE
     [intl, platform, source, text],
   );
 
+  const showFavoriteButton = favoriteActive && indexStatus !== "unavailable";
   const favoriteLabel = intl.formatMessage({
     id: savedEntry ? "favorites.action.saved" : "favorites.action.favorite",
   });
@@ -148,13 +183,14 @@ export const MessageFavoriteAndExportActions = memo(function MessageFavoriteAndE
 
   return (
     <>
-      {favoritesService ? (
+      {showFavoriteButton ? (
         <MessageAction
           aria-label={favoriteLabel}
           aria-pressed={Boolean(savedEntry)}
           label={favoriteLabel}
           tooltip={favoriteLabel}
           data-testid={`v4-favorite-${rowId}`}
+          data-favorited={savedEntry ? "true" : "false"}
           className={cn(savedEntry && "!bg-primary/10 text-primary")}
           onClick={() => void handleOpenFavoriteDialog()}
         >
@@ -173,13 +209,13 @@ export const MessageFavoriteAndExportActions = memo(function MessageFavoriteAndE
             <DownloadIcon className="size-3.5" />
           </MessageAction>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="min-w-[180px]">
+        <DropdownMenuContent align="start" className="min-w-44">
           <DropdownMenuItem onSelect={() => void handleExport("md")}>
-            <FileCode2Icon className="mr-2 size-3.5 text-foreground-subtle" />
+            <FileCode2Icon className="size-3.5 text-foreground-subtle" />
             {intl.formatMessage({ id: "favorites.export.markdown" })}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => void handleExport("txt")}>
-            <FileTextIcon className="mr-2 size-3.5 text-foreground-subtle" />
+            <FileTextIcon className="size-3.5 text-foreground-subtle" />
             {intl.formatMessage({ id: "favorites.export.plainText" })}
           </DropdownMenuItem>
         </DropdownMenuContent>
@@ -189,7 +225,7 @@ export const MessageFavoriteAndExportActions = memo(function MessageFavoriteAndE
         <FavoriteSaveDialog
           open={dialogOpen}
           onOpenChange={setDialogOpen}
-          existingEntry={savedEntry}
+          existingEntry={dialogEntry}
           initialContent={text}
           source={source}
           availableTags={availableTags}

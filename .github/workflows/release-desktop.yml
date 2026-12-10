@@ -55,6 +55,8 @@ env:
   MCODE_SKIP_REMOTE_ASSETS: "1"
   CSC_IDENTITY_AUTO_DISCOVERY: "false"
   NODE_OPTIONS: --max-old-space-size=6144
+  # 发布包必须内置原生 Computer Use 守护进程；缺失时 electron-builder 配置直接失败，不静默降级。
+  MCODE_REQUIRE_CUA_DAEMON: "1"
 
 jobs:
   # 计算构建矩阵：mac_only 手动触发时只构建 macOS，节省 Runner 费用。

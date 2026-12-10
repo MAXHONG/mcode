@@ -20,6 +20,7 @@ import { useOptionalPlatform } from "@/hooks/usePlatform.js";
 import { useOptionalServices } from "@/hooks/useServices.js";
 import type { ConversationExportMenuButtonProps } from "./contract.js";
 import { exportTextToFile } from "./exportFile.js";
+import { buildFavoriteExportLabels, exportMimeType } from "./favoritesFormat.js";
 
 function deriveProjectName(workspacePath: string): string | undefined {
   const normalized = workspacePath.replace(/[\\/]+$/u, "");
@@ -69,11 +70,12 @@ export const ConversationExportMenuButton = memo(function ConversationExportMenu
           projectName: projectName ?? deriveProjectName(workspacePath),
           turns,
           format,
+          labels: buildFavoriteExportLabels(intl),
         });
         const result = await exportTextToFile(platform, {
           filename: formatted.filename,
           text: formatted.text,
-          mimeType: format === "md" ? "text/markdown;charset=utf-8" : "text/plain;charset=utf-8",
+          mimeType: exportMimeType(format),
         });
         if (result.cancelled) return;
         if (result.ok) {
@@ -95,7 +97,17 @@ export const ConversationExportMenuButton = memo(function ConversationExportMenu
         setExporting(false);
       }
     },
-    [exporting, intl, platform, projectName, sessionId, title, workspaceIdentity, workspacePath, zcodeSessionService],
+    [
+      exporting,
+      intl,
+      platform,
+      projectName,
+      sessionId,
+      title,
+      workspaceIdentity,
+      workspacePath,
+      zcodeSessionService,
+    ],
   );
 
   const label = intl.formatMessage({ id: "favorites.export.conversationTrigger" });
@@ -117,7 +129,7 @@ export const ConversationExportMenuButton = memo(function ConversationExportMenu
           </Button>
         </DropdownMenuTrigger>
       </ControlHintTooltip>
-      <DropdownMenuContent align="end" className="min-w-[200px]">
+      <DropdownMenuContent align="end" className="min-w-52">
         <DropdownMenuItem onSelect={() => void handleExport("md")}>
           <FileCode2Icon className="mr-2 size-3.5 text-foreground-subtle" />
           {intl.formatMessage({ id: "favorites.export.conversationMarkdown" })}

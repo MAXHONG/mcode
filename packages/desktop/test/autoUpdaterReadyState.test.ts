@@ -104,6 +104,25 @@ vi.mock("../scripts/powershell-command.mjs", () => ({
   verifyWindowsAuthenticodeSignature: vi.fn(async () => null),
 }));
 
+const linuxInstallerMock = vi.hoisted(() => ({
+  detectLinuxUpdatePackageKind: vi.fn(async () => null as string | null),
+  installLinuxUpdate: vi.fn(
+    async (): Promise<unknown> => ({ ok: false, reason: "unknown", detail: "" }),
+  ),
+  relaunchAppPreservingPrivileges: vi.fn(),
+}));
+
+// Linux 安装器的命令构造与失败映射由 linuxUpdateInstaller.test.ts 覆盖；这里只验证 main 状态机的顺序与副作用。
+vi.mock("../src/main/linux-update-installer/index.js", () => ({
+  detectLinuxUpdatePackageKind: linuxInstallerMock.detectLinuxUpdatePackageKind,
+  installLinuxUpdate: linuxInstallerMock.installLinuxUpdate,
+  // 非 Linux 平台由真实实现回退 app.relaunch()；测试替身保持同样语义，让既有用例断言 appMock.relaunch。
+  relaunchAppPreservingPrivileges: (...args: [{ relaunch: () => void }, unknown?]) => {
+    linuxInstallerMock.relaunchAppPreservingPrivileges(...args);
+    if (process.platform !== "linux") args[0].relaunch();
+  },
+}));
+
 const { shellOpenExternal } = vi.hoisted(() => ({ shellOpenExternal: vi.fn() }));
 
 vi.mock("electron", () => ({
@@ -264,6 +283,11 @@ describe("autoUpdater ready state sync", () => {
     delete process.env["MCODE_AUTO_UPDATE_DEV_VERSION"];
     readFileMock.mockReset();
     readFileMock.mockRejectedValue(new Error("missing update config"));
+    linuxInstallerMock.detectLinuxUpdatePackageKind.mockReset();
+    linuxInstallerMock.detectLinuxUpdatePackageKind.mockResolvedValue(null);
+    linuxInstallerMock.installLinuxUpdate.mockReset();
+    linuxInstallerMock.relaunchAppPreservingPrivileges.mockReset();
+    delete process.env["APPIMAGE"];
   });
 
   it("Preview 禁用更新器时不注册 IPC、事件或启动检查", async () => {
@@ -2077,6 +2101,149 @@ describe("autoUpdater ready state sync", () => {
 
     expect(onBeforeQuitAndInstall).toHaveBeenCalledTimes(1);
     expect(autoUpdaterMock.quitAndInstall).toHaveBeenCalledTimes(1);
+  });
+
+  describe("Linux 先安装校验再退出（docs/desktop/linux-update-install-first.md）", () => {
+    async function setupLinuxReady(installResult: unknown) {
+      mockProcessPlatform("linux");
+      appMock.isPackaged = true;
+      process.env["APPIMAGE"] = "";
+      autoUpdaterMock.downloadedUpdateHelper = {
+        file: "/home/u/.cache/mcode-updater/pending/Mcode-4.2.1-linux-amd64.deb",
+        downloadedFileInfo: { isAdminRightsRequired: false },
+      } as never;
+      linuxInstallerMock.detectLinuxUpdatePackageKind.mockResolvedValue("deb");
+      linuxInstallerMock.installLinuxUpdate.mockResolvedValue(installResult);
+      const onBeforeQuitAndInstall = vi.fn().mockResolvedValue(undefined);
+      const onInstallVerificationFailed = vi.fn();
+      const module = await importAutoUpdaterWithLocale();
+      await module.initAutoUpdater({ onBeforeQuitAndInstall, onInstallVerificationFailed });
+      // 只发 update-downloaded：打包态 Linux 的 update-available 会进入异步检查/下载链路，
+      // 让 ready 先挂成 pending，与本组要验证的安装顺序无关。
+      autoUpdaterMock.emit("update-downloaded", { version: "4.2.1" });
+      await vi.waitFor(() =>
+        expect(module.getAutoUpdaterState()).toMatchObject({ kind: "update-downloaded" }),
+      );
+      const quitAndInstallHandler = ipcMainHandle.mock.calls.find(
+        ([channel]: [string, unknown]) => channel === PlatformChannels.QuitAndInstallUpdate,
+      )?.[1] as (() => Promise<void>) | undefined;
+      return { module, onBeforeQuitAndInstall, onInstallVerificationFailed, quitAndInstallHandler };
+    }
+
+    it("安装成功后才执行退出准备，并以 detached 重启代替 app.relaunch()", async () => {
+      const order: string[] = [];
+      const { onBeforeQuitAndInstall, quitAndInstallHandler, module } = await setupLinuxReady(null);
+      linuxInstallerMock.installLinuxUpdate.mockImplementation(async () => {
+        order.push("install");
+        return { ok: true, relaunchPath: "/opt/Mcode/mcode", installedVersion: "4.2.1" };
+      });
+      onBeforeQuitAndInstall.mockImplementation(async () => {
+        order.push("prepare");
+      });
+      linuxInstallerMock.relaunchAppPreservingPrivileges.mockImplementation(() => {
+        order.push("relaunch");
+      });
+
+      await expect(quitAndInstallHandler?.()).resolves.toBeUndefined();
+
+      expect(order).toEqual(["install", "prepare", "relaunch"]);
+      expect(linuxInstallerMock.installLinuxUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: "deb",
+          version: "4.2.1",
+          installerPath: "/home/u/.cache/mcode-updater/pending/Mcode-4.2.1-linux-amd64.deb",
+        }),
+        expect.anything(),
+      );
+      expect(linuxInstallerMock.relaunchAppPreservingPrivileges).toHaveBeenCalledWith(
+        appMock,
+        expect.objectContaining({ executablePath: "/opt/Mcode/mcode" }),
+      );
+      // Linux 不再走 electron-updater 在退出阶段同步执行的 DebUpdater 安装。
+      expect(autoUpdaterMock.quitAndInstall).not.toHaveBeenCalled();
+      expect(appMock.relaunch).not.toHaveBeenCalled();
+      expect(appMock.exit).toHaveBeenCalledWith(0);
+      expect(module.getAutoUpdaterState()).toMatchObject({
+        kind: "update-downloaded",
+        installVerification: { kind: "installing" },
+      });
+    });
+
+    it("授权取消时应用不退出、不清理服务，保留已下载包并展示原因与手动命令", async () => {
+      const { onBeforeQuitAndInstall, quitAndInstallHandler, module } = await setupLinuxReady({
+        ok: false,
+        reason: "cancelled",
+        detail: "code=126",
+        manualCommand: "sudo apt install '/x.deb'",
+      });
+
+      await expect(quitAndInstallHandler?.()).rejects.toThrow("System authorization was cancelled");
+
+      expect(onBeforeQuitAndInstall).not.toHaveBeenCalled();
+      expect(appMock.relaunch).not.toHaveBeenCalled();
+      expect(appMock.exit).not.toHaveBeenCalled();
+      expect(linuxInstallerMock.relaunchAppPreservingPrivileges).not.toHaveBeenCalled();
+      expect(module.getAutoUpdaterState()).toEqual(
+        expect.objectContaining({
+          kind: "update-downloaded",
+          version: "4.2.1",
+          installVerification: {
+            kind: "install-failed",
+            reason: "cancelled",
+            manualCommand: "sudo apt install '/x.deb'",
+          },
+        }),
+      );
+    });
+
+    it("失败后可直接重试，第二次成功即退出重启", async () => {
+      const { onBeforeQuitAndInstall, quitAndInstallHandler } = await setupLinuxReady({
+        ok: false,
+        reason: "package-manager",
+        detail: "dpkg lock",
+      });
+      await expect(quitAndInstallHandler?.()).rejects.toThrow();
+
+      linuxInstallerMock.installLinuxUpdate.mockResolvedValue({
+        ok: true,
+        relaunchPath: "/opt/Mcode/mcode",
+      });
+      await expect(quitAndInstallHandler?.()).resolves.toBeUndefined();
+
+      expect(linuxInstallerMock.installLinuxUpdate).toHaveBeenCalledTimes(2);
+      expect(onBeforeQuitAndInstall).toHaveBeenCalledTimes(1);
+      expect(appMock.exit).toHaveBeenCalledWith(0);
+    });
+
+    it("退出被数据迁移推迟时提示新版本已安装，不重启", async () => {
+      const { onBeforeQuitAndInstall, quitAndInstallHandler, module } = await setupLinuxReady({
+        ok: true,
+        relaunchPath: "/opt/Mcode/mcode",
+      });
+      onBeforeQuitAndInstall.mockResolvedValue(false);
+
+      await expect(quitAndInstallHandler?.()).rejects.toThrow();
+
+      expect(appMock.exit).not.toHaveBeenCalled();
+      expect(module.getAutoUpdaterState()).toMatchObject({
+        installVerification: { kind: "install-failed", reason: "installed-restart-pending" },
+      });
+    });
+
+    it("菜单入口安装失败时打开更新窗口展示原因", async () => {
+      const { onInstallVerificationFailed } = await setupLinuxReady({
+        ok: false,
+        reason: "restart-required",
+        detail: "NoNewPrivs=1",
+      });
+      const quitHandler = ipcMainOn.mock.calls.find(
+        ([channel]: [string, unknown]) => channel === PlatformChannels.QuitAndInstallUpdate,
+      )?.[1] as (() => void) | undefined;
+
+      quitHandler?.();
+      await vi.waitFor(() => expect(onInstallVerificationFailed).toHaveBeenCalledTimes(1));
+      expect(appMock.exit).not.toHaveBeenCalled();
+    });
   });
 
   it("已发现更新后 2 分钟轮询会换成更高版本，且入口不进入 checking", async () => {

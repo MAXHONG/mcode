@@ -1,6 +1,7 @@
 # 独立 CLI 的 Computer Use：进程内 broker
 
 状态：第一阶段（macOS、Windows；darwin / win SEA 单文件发布物可直接用；源码运行需显式指定 addon）。
+2026-12-10（v4.2.1）：Linux 纳入自签平台；桌面 Agent 在开源 producer 与 Linux 下也使用同一哨兵凭据组（见下文「开源 producer」）。
 
 ## 背景
 
@@ -39,8 +40,20 @@ macOS 的 TCC 主体：启动 mcode 的终端 App；Windows 没有 TCC
 同时满足以下条件时，CLI 自签凭据组：
 
 1. 顶层 CLI 进程：不是 protocol server（`app-server` / `agent-server` / 存储迁移），不是 `__mcode-plugin-host`；
-2. `process.platform` 是 `darwin` 或 `win32`；
+2. `process.platform` 是 `darwin`、`win32` 或 `linux`（`STANDALONE_CUA_PLATFORMS`）；
 3. 入口清洗后没有捕获到宿主凭据。
+
+Linux 的影响边界：只影响用户在 Linux 终端里直接运行的顶层 `mcode`（TUI / headless）。SSH/WSL/Docker 远程、
+桌面拉起的 Agent 都是 protocol server，不自签；linux SEA 不内置 `computer-use` 插件，因此 SEA 上即使自签也不会
+暴露 CUA。没有图形会话（无 `DISPLAY` / `WAYLAND_DISPLAY`）时 daemon 的 `request_access` 如实返回 `ready: false`。
+
+### 开源 producer（`mcodeCuaPlaceholder: true`）
+
+开源导出的 `@mcode/mcode-cua` 没有闭源 addon 与 Helper：`startInProcessComputerUseBroker` 不监听任何 socket，
+`createComputerUseRuntime` 忽略 `brokerSocketPath`，直接经 `runtime/daemon-client.js` 驱动原生 `mcode-cua-daemon`
+（stdio 子进程）。因此开源构建下哨兵凭据只是「在本进程内运行 CUA」的开关，不存在下文所述的本机 socket 暴露面；
+桌面 Agent 在开源 producer（darwin/win32/linux）与 Linux 上也由 Host 注入同一组哨兵凭据
+（`docs/cua/2026-12-09-native-rust-cua-engine-spec.md` §5.1）。
 
 protocol server 一律不自签：桌面、SSH/WSL/Docker 远程都走 protocol server，远程机器上的 CLI
 不得因为缺少凭据就去控制远程桌面。凭据只存在进程内快照里，不写回任何子进程 env；
@@ -123,7 +136,9 @@ controller lease 是用户级文件锁。谁参与了它，谁才互斥：
 
 - macOS、Windows：本阶段支持。Windows 桌面 Helper 本身就是 node 进程跑 `runHelper`，进程内 broker 与它是同一份实现，
   只是不经 fork、不经 Windows Helper 组合根（`runWindowsDevHelper`）。
-- Linux：不自签，行为不变（CUA 不可用）。
+- Linux：自签（v4.2.1 起），由原生 `mcode-cua-daemon`（AT-SPI2 + X11/XTest + Wayland portal）执行。
+  controller lease 由 Runtime Dispatcher 的空闲 TTL 释放（默认 120s，`MCODE_CUA_LEASE_IDLE_MS`），
+  不再要求退出 `mcode` 才能让其它会话接管。
 
 ## 发布物（SEA）
 
@@ -175,7 +190,8 @@ Windows：`.\mcode.exe login` 后直接使用；SmartScreen 拦截时选「仍�
 
 - `node-repl-host`：哨兵值走进程内 broker；真实 socket 走外部 Helper（原行为）。
 - `shared`：自签只在无宿主凭据时生效，不覆盖宿主凭据。
-- CLI：protocol server 与 plugin-host 不自签。
+- CLI：protocol server 与 plugin-host 不自签；darwin / win32 / linux 顶层进程自签，其它平台不自签
+  （`tests/standalone-cua-credentials.node-test.ts`）。
 - SEA：darwin / win target 的 seed 含 `native/ax_native.node` 与 sharp；linux 不含 `computer-use`；addon 架构不符时构建失败。
 - Windows：在真实 Windows 上用 node_repl MCP 的 `js` 工具调用 `list_apps` / `get_app_state` / 点击（预览 VM 访问不到模型接口，所以不经模型）。**尚未完成。**
 - 端到端：终端运行 `mcode`（源码与 SEA 二进制各一次），让模型调 `list_apps` / `get_app_state`。

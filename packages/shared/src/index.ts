@@ -301,6 +301,8 @@ export type {
   SSHConfigAliasOption,
   TaskNotificationPayload,
   UpdateCheckResultPayload,
+  UpdateInstallVerificationState,
+  LinuxUpdateInstallFailureReason,
   UpdateStatePayload,
   WSLDistro,
   WindowControlsOverlayReadyPayload,
