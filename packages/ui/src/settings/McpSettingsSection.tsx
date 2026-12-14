@@ -35,7 +35,7 @@ import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { logger } from "@/logger.js";
 import { McpServerForm } from "@/settings/McpServerForm.js";
-import { McpServerList, McpStatusDot } from "@/settings/McpServerList.js";
+import { McpServerList, McpStatusDot, McpToolCatalog } from "@/settings/McpServerList.js";
 import {
   formToConfig,
   type FormState,
@@ -82,6 +82,8 @@ import { SettingsSegmentedTabs } from "@/settings/SettingsSegmentedTabs.js";
 import { selectPluginsForScope } from "@/settings/pluginCapabilityProjection.js";
 
 const DEFAULT_MCP_SOURCE: ServerScope = "zcodeagentmcp";
+const EMPTY_MCP_SERVERS: McodeMcpServer[] = [];
+const EMPTY_MCP_STATUSES: Record<string, McodeMcpServerStatusSnapshot> = {};
 const MCP_OAUTH_AUTHORIZATION_STATUS_REFRESH_MS = 1_000;
 const MCP_OAUTH_AUTHORIZATION_STATUS_REFRESH_DURATION_MS = 5 * 60_000;
 const MCP_OAUTH_AUTHORIZATION_FOLLOWUP_REFRESH_ATTEMPTS = 10;
@@ -112,6 +114,7 @@ export function isMcpOAuthAuthorizationStatusRefreshExpired(
 
 export type McpServerStatusListRefreshOutcome =
   | "refreshed"
+  | "pending"
   | "stale-workspace"
   | "status-mode-unsupported";
 
@@ -154,6 +157,7 @@ export async function refreshMcpServerStatusList({
   const requestEpoch = beginServerStatusListRefresh(refreshMode);
   try {
     const result = await mcpSyncService.listWorkspaceMcpServerStatuses({
+      progressive: true,
       workspacePath,
       ...(workspaceIdentity ? { workspaceIdentity } : {}),
       ...(mcpServers !== undefined ? { mcpServers } : {}),
@@ -163,7 +167,7 @@ export async function refreshMcpServerStatusList({
       return "stale-workspace";
     }
     mergeServerStatusSnapshots(result.statuses, requestEpoch, refreshMode);
-    return "refreshed";
+    return result.pending ? "pending" : "refreshed";
   } catch (error) {
     if (getCurrentWorkspaceKey() !== requestedWorkspaceKey) {
       return "stale-workspace";
@@ -257,7 +261,7 @@ export function transitionMcpOAuthAuthorizationPendingRefresh({
 }
 
 interface McpStatusListRefreshQueue {
-  request: (runLatest: () => Promise<void>) => Promise<void>;
+  request: (runLatest: () => Promise<void>, mode?: McodeMcpListMode) => Promise<void>;
 }
 
 /** 刷新来源：manual 是用户点了刷新按钮，auto 是列表/配置变化驱动的自动刷新。 */
@@ -304,11 +308,15 @@ export function resolveMcpStatusListRefreshSkipReason({
 export function createMcpStatusListRefreshQueue(): McpStatusListRefreshQueue {
   let inFlight: Promise<void> | null = null;
   let latestRun: (() => Promise<void>) | null = null;
+  let queuedConnect = false;
   let rerunAfterCurrent = false;
 
   return {
-    async request(runLatest) {
+    async request(runLatest, mode = "connect") {
+      // 只读轮询不能覆盖等待执行的配置替换，否则新加的服务始终不会启动。
+      if (queuedConnect && mode === "status") return;
       latestRun = runLatest;
+      queuedConnect = mode === "connect";
       if (inFlight) {
         rerunAfterCurrent = true;
         await inFlight;
@@ -321,6 +329,7 @@ export function createMcpStatusListRefreshQueue(): McpStatusListRefreshQueue {
             rerunAfterCurrent = false;
             const run = latestRun ?? runLatest;
             latestRun = null;
+            queuedConnect = false;
             await run();
           } while (rerunAfterCurrent);
         } finally {
@@ -488,56 +497,75 @@ function PluginMcpServerList({
       renderItem={(item) => {
         const statusDescription = resolveStatusDescription(item);
         return (
-          <div
-            className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 transition-colors hover:bg-hover"
-            data-mcp-status={item.status ?? ""}
-            data-mcp-tool-count={item.toolCount}
-            data-testid={testId(TID_PLUGIN_MCP_SERVER_ROW, item.runtimeServerName)}
+          <McpToolCatalog
+            name={item.runtimeServerName}
+            enabled={item.pluginEnabled && item.active}
+            server={item}
           >
-            <div className="relative size-9 shrink-0" data-mcp-status-dot-placement="icon-corner">
-              <PluginStoreAvatar
-                item={{
-                  name: item.pluginName,
-                  listing: pluginListingById.get(item.pluginId),
-                }}
-                className="size-9 bg-background"
-              />
-              <span className="absolute -right-1 -bottom-1 flex size-4 items-center justify-center rounded-full bg-background">
-                <McpStatusDot
-                  status={item.status}
-                  attention={Boolean(item.authorization?.authorizationUrl)}
-                  disabled={!item.pluginEnabled}
-                  reason={statusDescription}
-                />
-              </span>
-            </div>
-            <div className="min-w-0">
-              <div className="truncate text-ui-base font-medium text-foreground">{item.name}</div>
-              {item.status === "error" ? (
-                <McpFailurePresentation error={item.error} failureKind={item.failureKind} />
-              ) : (
-                <div className="mt-0.5 truncate text-ui-sm text-foreground-subtle">
-                  {statusDescription}
-                </div>
-              )}
-            </div>
-            {item.authorization?.authorizationUrl ? (
-              <div className="flex min-w-0 max-w-full shrink-0 items-center gap-2">
-                <Button
-                  variant="link"
-                  size="sm"
-                  className="text-sky-500 hover:text-sky-600 dark:text-sky-400 dark:hover:text-sky-300"
-                  aria-label={openAuthorizationLabel}
-                  data-testid={testId(TID_MCP_OPEN_AUTHORIZATION_BUTTON, item.runtimeServerName)}
-                  title={openAuthorizationLabel}
-                  onClick={() => onOpenAuthorization?.(item)}
+            {(trigger) => (
+              <div
+                className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 transition-colors hover:bg-hover"
+                data-mcp-status={item.status ?? ""}
+                data-mcp-tool-count={item.toolCount}
+                data-testid={testId(TID_PLUGIN_MCP_SERVER_ROW, item.runtimeServerName)}
+              >
+                <div
+                  className="relative size-9 shrink-0"
+                  data-mcp-status-dot-placement="icon-corner"
                 >
-                  <ExternalLink className="size-4" aria-hidden="true" />
-                  <span className="hidden sm:inline">{openAuthorizationLabel}</span>
-                </Button>
+                  <PluginStoreAvatar
+                    item={{
+                      name: item.pluginName,
+                      listing: pluginListingById.get(item.pluginId),
+                    }}
+                    className="size-9 bg-background"
+                  />
+                  <span className="absolute -right-1 -bottom-1 flex size-4 items-center justify-center rounded-full bg-background">
+                    <McpStatusDot
+                      status={item.status}
+                      attention={Boolean(item.authorization?.authorizationUrl)}
+                      disabled={!item.pluginEnabled}
+                      reason={statusDescription}
+                    />
+                  </span>
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="truncate text-ui-base font-medium text-foreground">
+                      {item.name}
+                    </span>
+                    {trigger}
+                  </div>
+                  {item.status === "error" ? (
+                    <McpFailurePresentation error={item.error} failureKind={item.failureKind} />
+                  ) : (
+                    <div className="mt-0.5 truncate text-ui-sm text-foreground-subtle">
+                      {statusDescription}
+                    </div>
+                  )}
+                </div>
+                {item.authorization?.authorizationUrl ? (
+                  <div className="flex min-w-0 max-w-full shrink-0 items-center gap-2">
+                    <Button
+                      variant="link"
+                      size="sm"
+                      className="text-sky-500 hover:text-sky-600 dark:text-sky-400 dark:hover:text-sky-300"
+                      aria-label={openAuthorizationLabel}
+                      data-testid={testId(
+                        TID_MCP_OPEN_AUTHORIZATION_BUTTON,
+                        item.runtimeServerName,
+                      )}
+                      title={openAuthorizationLabel}
+                      onClick={() => onOpenAuthorization?.(item)}
+                    >
+                      <ExternalLink className="size-4" aria-hidden="true" />
+                      <span className="hidden sm:inline">{openAuthorizationLabel}</span>
+                    </Button>
+                  </div>
+                ) : null}
               </div>
-            ) : null}
-          </div>
+            )}
+          </McpToolCatalog>
         );
       }}
     />
@@ -619,8 +647,10 @@ export function McpSettingsSection({
   // snapshot 投影到 B，更不能让后续 effect 把这些敏感配置发送给 B 的 Agent。
   const mcpStoreMatchesActiveWorkspace =
     Boolean(activeWorkspaceKey) && currentMcpStoreWorkspaceKey === activeWorkspaceKey;
-  const servers = mcpStoreMatchesActiveWorkspace ? storedServers : [];
-  const statusSnapshots = mcpStoreMatchesActiveWorkspace ? storedStatusSnapshots : {};
+  const servers = mcpStoreMatchesActiveWorkspace ? storedServers : EMPTY_MCP_SERVERS;
+  const statusSnapshots = mcpStoreMatchesActiveWorkspace
+    ? storedStatusSnapshots
+    : EMPTY_MCP_STATUSES;
   const isConfigLoaded = useMcpStore((s) => s.isConfigLoaded);
   const ensureLoadedForWorkspace = useMcpStore((s) => s.ensureLoadedForWorkspace);
   const loadMcpFromUserDirectory = useMcpStore((s) => s.loadMcpFromUserDirectory);
@@ -730,6 +760,11 @@ export function McpSettingsSection({
   const lastPendingMcpOAuthAuthorizationRefreshRef =
     useRef<McpOAuthAuthorizationPendingRefresh | null>(null);
   const lastAutoStatusListRefreshKeyRef = useRef("");
+  const [progress, setProgress] = useState<{
+    workspaceKey: string;
+    started: number;
+    attempts: number;
+  } | null>(null);
   const requestMcpServerStatusList = useCallback(
     async (options?: {
       mcpServers?: McodeAgentMcpServer[];
@@ -743,7 +778,8 @@ export function McpSettingsSection({
       // active/store/readiness 三个 key 必须仍一致，才能发送请求或合并结果。
       const getCurrentRefreshWorkspaceKey = () => {
         const latest = latestStatusListRefreshInputRef.current;
-        return latest.activeWorkspaceKey === latest.storeWorkspaceKey &&
+        return latest.serverStatusListKey === requestedInput.serverStatusListKey &&
+          latest.activeWorkspaceKey === latest.storeWorkspaceKey &&
           latest.configReadyWorkspaceKey === latest.activeWorkspaceKey
           ? latest.activeWorkspaceKey
           : "";
@@ -811,6 +847,19 @@ export function McpSettingsSection({
         if (outcome === "stale-workspace" || !isRequestCurrent()) {
           return;
         }
+        const now = Date.now();
+        setProgress((current) => {
+          const previous =
+            options?.mode === "status" && current?.workspaceKey === requestedWorkspaceKey
+              ? current
+              : null;
+          if (outcome !== "pending" && !(previous && outcome === "failed")) return null;
+          return {
+            workspaceKey: requestedWorkspaceKey,
+            started: previous?.started ?? now,
+            attempts: (previous?.attempts ?? 0) + 1,
+          };
+        });
         if (outcome === "status-mode-unsupported") {
           // 旧 Agent 会稳定拒绝 mode=status；继续 pending 定时器和焦点监听
           // 只会每秒制造同一条协议错误，且不可能推进 OAuth 状态。
@@ -824,11 +873,11 @@ export function McpSettingsSection({
           toast(intl.formatMessage({ id: "settings.mcp.statusOnlyUnsupported" }), {
             durationMs: 8_000,
           });
-        } else if (outcome === "refreshed" && options?.mode !== "status") {
+        } else if (outcome !== "failed" && options?.mode !== "status") {
           mcpStatusOnlyUnsupportedRef.current = false;
           setMcpStatusOnlyUnsupported(false);
         }
-      });
+      }, options?.mode);
     },
     [
       activeWorkspaceKey,
@@ -886,6 +935,7 @@ export function McpSettingsSection({
 
   useEffect(() => {
     lastPendingMcpOAuthAuthorizationRefreshRef.current = null;
+    setProgress(null);
     setMcpOAuthAuthorizationFollowupRefresh(null);
     mcpStatusOnlyUnsupportedRef.current = false;
     setMcpStatusOnlyUnsupported(false);
@@ -964,6 +1014,45 @@ export function McpSettingsSection({
     }
     void requestMcpServerStatusList();
   }, [autoStatusListRefreshKey, requestMcpServerStatusList]);
+
+  // 新批次登记后快速读一次，慢服务退到每秒一次。只有上一轮结束才安排下一轮；
+  // OAuth 已有独立只读轮询，同一工作区不重复查询。
+  useEffect(() => {
+    if (
+      !progress ||
+      progress.workspaceKey !== activeWorkspaceKey ||
+      pendingMcpOAuthAuthorizationRefreshKey ||
+      mcpStatusOnlyUnsupported ||
+      !autoStatusListRefreshKey
+    )
+      return;
+    if (Date.now() - progress.started >= MCP_OAUTH_AUTHORIZATION_STATUS_REFRESH_DURATION_MS) {
+      const epoch = beginServerStatusListRefresh("connect");
+      markServerStatusListRefreshFailed(
+        intl.formatMessage({ id: "settings.mcp.failure.status_unavailable" }),
+        epoch,
+      );
+      setProgress(null);
+      return;
+    }
+    const timer = window.setTimeout(
+      () => {
+        void requestMcpServerStatusList({ mode: "status" });
+      },
+      progress.attempts <= 3 ? 200 : 1_000,
+    );
+    return () => window.clearTimeout(timer);
+  }, [
+    activeWorkspaceKey,
+    autoStatusListRefreshKey,
+    beginServerStatusListRefresh,
+    intl,
+    markServerStatusListRefreshFailed,
+    mcpStatusOnlyUnsupported,
+    pendingMcpOAuthAuthorizationRefreshKey,
+    progress,
+    requestMcpServerStatusList,
+  ]);
 
   useEffect(() => {
     if (!activeWorkspaceKey || mcpConfigReadyWorkspaceKey !== activeWorkspaceKey) {
@@ -1253,8 +1342,17 @@ export function McpSettingsSection({
     },
   });
 
+  function reportWriteFailure() {
+    toast(intl.formatMessage({ id: "settings.mcp.writeFailed" }), { variant: "warning" });
+  }
+
   async function handleToggle(id: string, enabled: boolean) {
-    await toggleServer(id, enabled);
+    try {
+      await toggleServer(id, enabled);
+    } catch {
+      reportWriteFailure();
+      return;
+    }
 
     if (!enabled) {
       // 禁用后的 unknown 只是本地展示态；toggleServer 已经作废旧请求，
@@ -1277,7 +1375,6 @@ export function McpSettingsSection({
     updateServerStatus(id, "connecting", undefined, {
       invalidateStatusListRequests: false,
     });
-    void requestMcpServerStatusList();
   }
 
   const trustTargetRef = useRef({
@@ -1355,6 +1452,7 @@ export function McpSettingsSection({
 
   async function handleSave(form: FormState, prev?: McodeMcpServer) {
     if (!activeWorkspacePath) {
+      reportWriteFailure();
       return;
     }
     const loaded = await ensureLoadedForWorkspace(
@@ -1364,20 +1462,27 @@ export function McpSettingsSection({
       cacheAuthorityKey,
     );
     if (!loaded) {
+      reportWriteFailure();
       return;
     }
     const config = {
       ...formToConfig(form),
-      ...(prev?.enabled === false ? { enable: false } : {}),
+      ...(prev?.enabled === false ? { enabled: false } : {}),
     };
     // 表单 Scope 可以独立于父页面切换，不能继续读取可能仍属于旧目标的
     // currentProjectPath；保存目标必须使用表单已解析并完成加载的 workspace props。
     const projectPath = formScopeKey === "user" ? undefined : activeWorkspacePath;
 
-    if (prev) {
-      await updateScopedMcpServer(DEFAULT_MCP_SOURCE, prev.name, config, projectPath);
-    } else {
-      await addScopedMcpServer(DEFAULT_MCP_SOURCE, form.name, config, projectPath);
+    try {
+      if (prev) {
+        await updateScopedMcpServer(DEFAULT_MCP_SOURCE, prev.name, config, projectPath);
+      } else {
+        await addScopedMcpServer(DEFAULT_MCP_SOURCE, form.name, config, projectPath);
+      }
+    } catch {
+      // 写入失败保留表单，不能把未落盘配置交给设置页探测。
+      reportWriteFailure();
+      return;
     }
 
     setShowForm(false);
@@ -1402,7 +1507,12 @@ export function McpSettingsSection({
       return;
     }
 
-    await deleteScopedMcpServer(server.source, server.name, server.projectPath);
+    try {
+      await deleteScopedMcpServer(server.source, server.name, server.projectPath);
+    } catch {
+      reportWriteFailure();
+      return;
+    }
     setEditingServer(null);
     setShowForm(false);
     setEditorMode("form");

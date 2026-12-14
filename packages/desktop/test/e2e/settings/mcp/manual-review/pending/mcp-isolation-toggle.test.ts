@@ -28,6 +28,7 @@ const E2E_PATHS = getE2EAppDataPaths();
 const CLI_CONFIG_FILE = join(E2E_PATHS.storageRoot, "cli", "config.json");
 const CASE_ROOT = join(E2E_PATHS.workspace, "mcp-isolation-toggle-e2e");
 const WIRE_LOG = join(CASE_ROOT, "wire.ndjson");
+const EXTRA_ARGS = [String.raw`C:\Program Files\项目\local server.js`, "", 'a"b'];
 const VERSION_SERVER_SCRIPT = resolve(
   process.cwd(),
   "test/e2e/fixtures/mcp/dual-era-version-server.mjs",
@@ -58,6 +59,25 @@ describe("MCP 设置页「同项目会话共用进程」开关 E2E", () => {
     const rowTestId = testId(TID_MCP_SERVER_ROW, SERVER_NAME);
     await waitForTestIdByDom(rowTestId, { timeout: 30_000 });
 
+    // MCP-TOOLS-01：使用真实 stdio 的 tools/list，展开和筛选都不能触发行编辑。
+    const toggle = testId("mcp-tools-toggle", SERVER_NAME);
+    await clickTestIdByDom(toggle);
+    const panel = await browser.$(`[data-testid="${testId("mcp-tools-panel", SERVER_NAME)}"]`);
+    await browser.waitUntil(
+      async () => (await panel.getText()).includes("Return a real MCP E2E pong marker"),
+      {
+        timeout: 35_000,
+        timeoutMsg: "没有展示 MCP 真实工具说明",
+      },
+    );
+    const search = await panel.$("input");
+    await search.setValue("no-matching-tool");
+    expect(await panel.$$("li")).toHaveLength(0);
+    await search.setValue("PING");
+    expect(await panel.$$("li")).toHaveLength(1);
+    await clickTestIdByDom(toggle);
+    expect(await panel.isExisting()).toBe(false);
+
     // (a) 编辑后不改直接保存：isolation 仍为 workspace。
     await clickTestIdByDom(rowTestId);
     await waitForTestIdByDom(TID_MCP_FORM_ISOLATION_SWITCH);
@@ -82,7 +102,9 @@ describe("MCP 设置页「同项目会话共用进程」开关 E2E", () => {
     // 其余字段不能被表单链路吞掉。
     expect(await readServerConfig()).toMatchObject({
       command: process.execPath,
-      args: [VERSION_SERVER_SCRIPT],
+      args: [VERSION_SERVER_SCRIPT, ...EXTRA_ARGS],
+      cwd: CASE_ROOT,
+      alwaysLoad: true,
       timeoutMs: 30_000,
     });
 
@@ -122,7 +144,9 @@ async function writeIsolationFixture(): Promise<void> {
     [SERVER_NAME]: {
       type: "stdio",
       command: process.execPath,
-      args: [VERSION_SERVER_SCRIPT],
+      args: [VERSION_SERVER_SCRIPT, ...EXTRA_ARGS],
+      cwd: CASE_ROOT,
+      alwaysLoad: true,
       env: {
         E2E_MCP_VERSION_MODE: "modern",
         E2E_MCP_VERSION_WIRE_LOG: WIRE_LOG,

@@ -120,13 +120,14 @@ export function buildServerList(
       id: serverId,
       name,
       config: serverConfig,
-      enabled: enabledStates[serverId] ?? prev?.enabled ?? enabledBySource ?? true,
+      enabled: enabledStates[serverId] ?? enabledBySource ?? prev?.enabled ?? true,
       // MCP 配置保存后会触发设置页状态刷新；如果继续沿用旧健康状态，
       // 用户修改 timeoutMs 后会短暂看到上一版连接结果，依赖 changed 的检查也不会重新执行。
       changed: prev ? prev.changed || configChanged : true,
       status: configChanged ? "unknown" : (prev?.status ?? "unknown"),
       error: configChanged ? undefined : prev?.error,
       toolCount: configChanged ? undefined : prev?.toolCount,
+      tools: configChanged ? undefined : prev?.tools,
       lastConnected: configChanged ? undefined : prev?.lastConnected,
       source,
       scope,
@@ -165,7 +166,8 @@ function isSameMcpServerConfig(left: McpServerConfig, right: McpServerConfig): b
 }
 
 export function getServerPriority(server: McodeMcpServer): number {
-  if (server.scope === "workspace") return 2;
-  if (server.scope === "user") return 1;
+  // CLI 的首次发现和热加载都由同名用户配置覆盖项目配置，设置页必须探测同一实例。
+  if (server.scope === "user") return 2;
+  if (server.scope === "workspace") return 1;
   return 0;
 }

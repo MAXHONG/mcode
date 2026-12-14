@@ -222,6 +222,7 @@ function createWebSelfUpdateBridge(enabledByEnvironment: boolean) {
 
 export function createWebPlatform(options?: {
   externalWebRemoteControlProxy?: WebRemoteControlPlatformProxy;
+  mcpDirectory?: Required<Pick<IPlatformService, "loadMcpFromUserDirectory" | "saveMcpToUserDirectory">>;
   /** Mcode：Linux Web 发行版由服务端发起手机扫码远控（/api/server-info 声明 webRemoteControl）。 */
   serverWebRemoteControl?: boolean;
   /** Mcode：Linux Web 发行版账号密码登录。 */
@@ -313,11 +314,11 @@ export function createWebPlatform(options?: {
     loadMcpFromUserDirectory: (payload) =>
       platformProxy
         ? platformProxy.requestPlatformMethod("loadMcpFromUserDirectory", payload)
-        : Promise.resolve({ servers: [] }),
+        : options?.mcpDirectory?.loadMcpFromUserDirectory(payload) ?? Promise.resolve({ servers: [] }),
     saveMcpToUserDirectory: (payload) =>
       platformProxy
         ? platformProxy.requestPlatformMethod("saveMcpToUserDirectory", payload)
-        : Promise.resolve({
+        : options?.mcpDirectory?.saveMcpToUserDirectory(payload) ?? Promise.resolve({
             success: false,
             error: "MCP native directory management requires a desktop attachment",
           }),

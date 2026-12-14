@@ -1,6 +1,8 @@
 # 03 — 同名 MCP server 的优先级，设置页与 CLI 相反
 
-Status: needs-triage
+Status: resolved in Mcode v4.3.0
+
+设置页与 CLI 均优先选择同名用户配置，再检查启用状态。其他作用域不复用该实例的工具目录。以下为原始复现记录。
 
 ## 现象
 

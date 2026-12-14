@@ -95,7 +95,7 @@ interface McpStoreState {
     config: McpServerConfig,
     projectPath?: string,
   ) => Promise<void>;
-  deleteScopedMcpServer: (source: McpSource, name: string, projectPath?: string) => void;
+  deleteScopedMcpServer: (source: McpSource, name: string, projectPath?: string) => Promise<void>;
   addZCodeAgentMcpServer: (name: string, config: McpServerConfig, projectPath?: string) => void;
   updateZCodeAgentMcpServer: (name: string, config: McpServerConfig, projectPath?: string) => void;
   deleteZCodeAgentMcpServer: (name: string, projectPath?: string) => void;
@@ -254,15 +254,15 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
       return;
     }
 
-    try {
-      await persistCliMcpToUserDirectory(
-        mcpPlatformService,
-        payload,
-        resolveTargetDirectoryService(),
-      );
-    } catch (error) {
-      logger.warn(`[mcpStore] persist ${source} MCP failed`, String(error));
-    }
+    // 只有写入成功后才允许更新 UI。仅在内存里添加会导致设置页可用而新会话找不到。
+    const target = currentTargetKey();
+    const saved = await persistCliMcpToUserDirectory(
+      mcpPlatformService,
+      payload,
+      resolveTargetDirectoryService(),
+    );
+    if (!saved) throw new Error("mcp_directory_unavailable");
+    if (target !== currentTargetKey()) throw new Error("mcp_target_changed");
   }
 
   return {
@@ -433,10 +433,10 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
       });
       updateNativeServer(targetSource, name, config, projectPath);
     },
-    deleteScopedMcpServer: (source, name, projectPath) => {
+    deleteScopedMcpServer: async (source, name, projectPath) => {
       invalidateStatusListRequests();
       const targetSource: CliMcpSource = source === "mcp" ? "zcodeagentmcp" : source;
-      persistScopedChange(targetSource, {
+      await persistScopedChange(targetSource, {
         action: "delete",
         source: targetSource,
         name,
@@ -487,29 +487,28 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
       get().deleteScopedMcpServer("zcodeagentmcp", name, projectPath),
 
     toggleServer: async (id, enabled) => {
-      invalidateStatusListRequests();
+      const target = currentTargetKey();
       const targetServer = get().servers.find((server) => server.id === id);
       if (targetServer && targetServer.source !== "mcp") {
         // 开关变化会触发 agent 侧 mcp/list 读取磁盘配置做真实连接。
         // 必须先等 enable 状态落盘，再更新本地列表驱动刷新，否则 agent 会读到旧开关。
-        try {
-          await persistCliMcpToUserDirectory(
-            mcpPlatformService,
-            {
-              action: "set-enabled",
-              source: targetServer.source,
-              name: targetServer.name,
-              enabled,
-              projectPath: targetServer.projectPath,
-              location: targetServer.location,
-            },
-            resolveTargetDirectoryService(),
-          );
-        } catch (error) {
-          logger.warn("[mcpStore] persist MCP enabled override failed", String(error));
-        }
+        const saved = await persistCliMcpToUserDirectory(
+          mcpPlatformService,
+          {
+            action: "set-enabled",
+            source: targetServer.source,
+            name: targetServer.name,
+            enabled,
+            projectPath: targetServer.projectPath,
+            location: targetServer.location,
+          },
+          resolveTargetDirectoryService(),
+        );
+        if (!saved) throw new Error("mcp_directory_unavailable");
       }
 
+      if (target !== currentTargetKey()) throw new Error("mcp_target_changed");
+      invalidateStatusListRequests();
       set((state) => {
         const nextEnabledStates = { ...state.enabledStates, [id]: enabled };
         return {
@@ -534,6 +533,7 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
                 failureKind: status === "error" ? "connection_failed" : undefined,
                 serverRequestId: undefined,
                 toolCount: status === "connected" ? s.toolCount : undefined,
+                tools: status === "connected" ? s.tools : undefined,
                 changed: status === "error" ? s.changed : false,
                 lastConnected: status === "connected" ? new Date() : s.lastConnected,
               }
@@ -550,8 +550,7 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
         // authorization/toolCount 或把用户同时编辑的其他 MCP 投影成 connecting。
         return requestEpoch;
       }
-      // agent 侧 mcp/list 会等待所有 MCP 连接完成才返回；如果插件 MCP 还在 30s 超时中，
-      // 修改 timeoutMs 后本地列表会长时间停在 unknown，看起来像没有立即重新检查。
+      // 配置保存后先投影为连接中，等 Agent 的真实快照逐项更新。不能沿用旧配置的目录。
       set((state) => ({
         servers: state.servers.map((server) => {
           const enabled = state.enabledStates[server.id] ?? server.enabled;
@@ -570,6 +569,7 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
             failureKind: undefined,
             serverRequestId: undefined,
             toolCount: undefined,
+            tools: undefined,
           };
         }),
       }));
@@ -597,6 +597,7 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
             failureKind: "status_unavailable",
             serverRequestId: undefined,
             toolCount: undefined,
+            tools: undefined,
           };
         }),
       }));
@@ -669,8 +670,6 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
       const candidates = new Map<string, McodeMcpServer>();
 
       for (const server of servers) {
-        const isEnabled = enabledStates[server.id] ?? server.enabled;
-        if (!isEnabled) continue;
         if (server.source !== "zcodeagentmcp") continue;
         if (server.scope === "workspace" && server.projectPath !== currentProjectPath) continue;
 
@@ -682,6 +681,7 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
 
       const result: McodeAgentMcpServer[] = [];
       for (const server of candidates.values()) {
+        if (!(enabledStates[server.id] ?? server.enabled)) continue;
         const mcodeAgentServer = convertToMcodeAgentMcpServer(
           server.name,
           server.config,
@@ -730,12 +730,12 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
           config: cfg,
           enabled: true,
         });
-        persistScopedChange(targetSource, {
+        void persistScopedChange(targetSource, {
           action: "upsert",
           source: targetSource,
           name,
           config: cfg,
-        });
+        }).catch(() => logger.warn("[mcpStore] persist preload failed"));
         changed = true;
       }
 
@@ -746,7 +746,11 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
     deletePreloadedMcpServer: (source, name) => {
       const targetSource: CliMcpSource = source === "mcp" ? "zcodeagentmcp" : source;
       const key = makeServerId(targetSource, name);
-      persistScopedChange(targetSource, { action: "delete", source: targetSource, name });
+      void persistScopedChange(targetSource, {
+        action: "delete",
+        source: targetSource,
+        name,
+      }).catch(() => logger.warn("[mcpStore] delete preload failed"));
       set((state) => {
         const nextDeleted = new Set(state.deletedPreloadMcpServers);
         nextDeleted.add(key);

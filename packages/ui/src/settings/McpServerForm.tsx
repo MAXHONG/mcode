@@ -21,6 +21,7 @@ import {
   EMPTY_FORM,
   formToJsonDraft,
   jsonDraftToForm,
+  parseMcpArguments,
   serverToForm,
   type FormState,
   type McpEditorMode,
@@ -135,9 +136,13 @@ export function McpServerForm({
     }
 
     if (editorMode === "json") {
-      setJsonDraft(formToJsonDraft(formRef.current));
-      setJsonError(null);
-      previousEditorModeRef.current = editorMode;
+      try {
+        setJsonDraft(formToJsonDraft(formRef.current));
+        setJsonError(null);
+        previousEditorModeRef.current = editorMode;
+      } catch {
+        onEditorModeChange(previousMode);
+      }
       return;
     }
 
@@ -179,10 +184,21 @@ export function McpServerForm({
     onSave(form, initial);
   }
 
+  const validArguments = (() => {
+    if (form.type !== "stdio" || editorMode === "json") return true;
+    try {
+      parseMcpArguments(form.args);
+      return true;
+    } catch {
+      return false;
+    }
+  })();
   const canSave = (() => {
     if (editorMode !== "json") {
       return Boolean(
-        form.name.trim() && (form.type === "stdio" ? form.command.trim() : form.url.trim()),
+        validArguments &&
+        form.name.trim() &&
+        (form.type === "stdio" ? form.command.trim() : form.url.trim()),
       );
     }
     if (!jsonDraft.trim()) return false;
@@ -385,8 +401,22 @@ export function McpServerForm({
                   size="lg"
                   placeholder="-y @modelcontextprotocol/server-memory"
                   value={form.args}
+                  aria-invalid={!validArguments}
                   onChange={(e) => update({ args: e.target.value })}
                 />
+                <p
+                  className={
+                    validArguments
+                      ? "text-ui-sm text-foreground-subtle"
+                      : "text-ui-sm text-destructive"
+                  }
+                >
+                  {intl.formatMessage({
+                    id: validArguments
+                      ? "settings.mcp.form.argsHint"
+                      : "settings.mcp.form.invalidArgs",
+                  })}
+                </p>
               </div>
             </>
           ) : (
