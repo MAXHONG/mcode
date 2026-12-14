@@ -49,10 +49,12 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec tsc -b packages/shared
       - run: pnpm --filter "@mcode/bootstrap..." build
-      - name: Check Windows Path handling and live stdio tool discovery
-        run: |
-          pnpm --dir apps/mcode-cli/packages/adapters exec vitest run tests/mcp-node-fallback.test.ts tests/mcp-connection-pool.test.ts
-          pnpm --dir apps/mcode-cli/packages/bootstrap exec vitest run tests/mcp-settings-workspace-switch.test.ts tests/mcp-protocol.test.ts
+      - name: Check signed and unsigned Windows packaging settings
+        run: pnpm test:engineering packages/desktop/test/electronBuilderSecurity.test.ts -t "MCODE_ENABLE_WINDOWS_SIGN"
+      - name: Check Windows Path handling and connection pooling
+        run: pnpm --dir apps/mcode-cli/packages/adapters exec vitest run tests/mcp-node-fallback.test.ts tests/mcp-connection-pool.test.ts
+      - name: Check live stdio tool discovery
+        run: pnpm --dir apps/mcode-cli/packages/bootstrap exec vitest run tests/mcp-settings-workspace-switch.test.ts tests/mcp-protocol.test.ts
 
   checks:
     name: Lint / architecture / typecheck
