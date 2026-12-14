@@ -212,6 +212,8 @@ export function FavoritesPage({ onUseInNewTask, isDesktop = false }: FavoritesPa
       return;
     }
     toast(intl.formatMessage({ id: "favorites.toast.removed" }), {
+      // 默认提示只显示文本，使用支持操作按钮的 info 才能点击「撤销」。
+      variant: "info",
       durationMs: 5000,
       actionLabel: intl.formatMessage({ id: "favorites.action.undo" }),
       onAction: () => {

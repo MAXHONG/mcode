@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Logger } from "@mcode/contracts";
+import * as sharedNode from "@mcode/shared/node";
 import { createMcpAdapter } from "../src/mcp/index.js";
 import {
   applyMcpNodeFallbackEnv,
@@ -139,6 +140,30 @@ describe("ensureNodeFallbackShimDir", () => {
 
     for (const shim of renderNodeFallbackShims(process.platform)) {
       expect(await readFile(join(binDir, shim.name), "utf8")).toBe(shim.content);
+    }
+  });
+
+  it("Windows 的并发冷启动只发布一次每个 cmd，热启动无需争锁", async () => {
+    const binDir = join(await makeTempRoot("mcode-node-fallback-concurrent-"), "bin");
+    const write = vi.spyOn(sharedNode, "atomicWritePrivateTextFile");
+    const lock = vi.spyOn(sharedNode, "withFileLock");
+    try {
+      await Promise.all(
+        Array.from({ length: 12 }, () => ensureNodeFallbackShimDir(binDir, "win32")),
+      );
+      const shims = renderNodeFallbackShims("win32");
+      expect(write.mock.calls.map(([path]) => path).sort()).toEqual(
+        shims.map((shim) => join(binDir, shim.name)).sort(),
+      );
+      lock.mockClear();
+      await ensureNodeFallbackShimDir(binDir, "win32");
+      expect(lock).not.toHaveBeenCalled();
+      for (const shim of shims) {
+        expect(await readFile(join(binDir, shim.name), "utf8")).toBe(shim.content);
+      }
+    } finally {
+      write.mockRestore();
+      lock.mockRestore();
     }
   });
 });
@@ -476,3 +501,13 @@ function resolveRunningNodeNpmRoot(): string | undefined {
       existsSync(join(candidate, "bin", "npx-cli.js")),
   );
 }
+
+it("Windows 没有内置 Node 回退时仍统一服务器 Path 与宿主 PATH", () => {
+  const env = { PATH: "C:\\Windows", Path: "C:\\Users\\Test User\\bin", EXTRA: "1" };
+  expect(applyMcpNodeFallbackEnv(env, undefined, "win32")).toEqual({
+    PATH: env.Path,
+    EXTRA: "1",
+  });
+  expect(applyMcpNodeFallbackEnv({ OTHER: "1" }, undefined, "win32")).toEqual({ OTHER: "1" });
+  expect(applyMcpNodeFallbackEnv(env, undefined, "linux")).toEqual(env);
+});

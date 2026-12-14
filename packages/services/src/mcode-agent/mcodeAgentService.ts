@@ -5329,6 +5329,8 @@ export function createMcodeAgentService(
               ? { mcpServers: params.mcpServers }
               : {}),
             ...(params.mode !== undefined && !options?.omitMode ? { mode: params.mode } : {}),
+            // 只有首次请求带增量能力。旧 Agent 严格校验失败后沿用原先的批量响应。
+            ...(params.progressive && !options ? { progressive: true } : {}),
           },
           mcodeMcpListResultSchema,
         );
@@ -5348,6 +5350,7 @@ export function createMcodeAgentService(
           throw new McodeAgentMcpStatusModeUnsupportedError();
         }
         if (
+          (params.progressive && unrecognizedKeys.includes("progressive")) ||
           (params.mode !== undefined && unrecognizedKeys.includes("mode")) ||
           (params.mcpServers !== undefined && unrecognizedKeys.includes("mcpServers"))
         ) {

@@ -98,6 +98,13 @@ const modelApiRules: readonly McodeModelApiMatchRuleData[] = [
 ];
 
 const modelApiOverrides: readonly McodeModelApiMatchRuleData[] = [
+  // 上游 Gemini 4 的具体映射会覆盖前面合成的 includeThoughts。只修正遗漏摘要的
+  // generateContent 映射，保留各型号原有的档位和用户显式覆盖。
+  {
+    modelMatch: `${OPTIONAL_PATH_PREFIX}gemini-4-(?:carbon|neon|hydrogen|argon)${SAME_SEGMENT_SUFFIX}`,
+    apiTypeMatch: GOOGLE_GENERATIVE_AI_API_TYPE,
+    config: { optionSpecs: { reasoningLevel: { map: GOOGLE_THINKING_LEVEL_MAP } } },
+  },
   // Claude 4.6/4.7/4.8/5/5.5 等支持 adaptive thinking 的型号显式开启 display: "summarized"，
   // 覆盖上游具体规则里遗漏的 display 字段，避免新版 Anthropic 模型默认 omitted 看不到思考过程。
   {
@@ -114,7 +121,7 @@ const modelApiOverrides: readonly McodeModelApiMatchRuleData[] = [
 ];
 
 export const MCODE_MODEL_RULES: McodeModelRulesData = Object.freeze({
-  revision: 2,
+  revision: 3,
   modelRules: Object.freeze(modelRules),
   modelApiRules: Object.freeze(modelApiRules),
   modelApiOverrides: Object.freeze(modelApiOverrides),

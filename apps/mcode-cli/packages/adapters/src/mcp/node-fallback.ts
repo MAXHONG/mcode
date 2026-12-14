@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { access, chmod, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join, posix, win32 } from "node:path";
 import type { Logger } from "@mcode/contracts";
+import { atomicWritePrivateTextFile, withFileLock } from "@mcode/shared/node";
 
 /**
  * 桌面 agent 跑在 Electron Node 上时，stdio MCP 的 `node` / `npm` / `npx` 在用户机器没装 Node 时
@@ -135,7 +136,7 @@ function renderWindowsEnvGuard(envKey: string): string[] {
 
 /**
  * 内容一致（POSIX 还要求可执行位齐全）时不触碰文件；否则写唯一临时文件再 rename。
- * 并发的 agent 写入的是同一份字节，rename 谁赢都正确。
+ * Windows 的批处理文件只由一个写入者发布，避免多个 Agent 相互覆盖。
  */
 export async function ensureNodeFallbackShimDir(
   binDir: string,
@@ -149,13 +150,22 @@ async function ensureShimFile(binDir: string, shim: NodeFallbackShimFile): Promi
   const shimPath = join(binDir, shim.name);
   if (await isShimCurrent(shimPath, shim)) return;
 
+  if (!shim.executable) {
+    // Windows 上多个 Agent 同时替换 npm.cmd 会触发 EPERM，使进程一直缺少内置 Node。
+    // 只给冷启动和修复加锁，锁内复查，短暂占用由共享原子写入器重试。
+    await withFileLock(shimPath, async () => {
+      if (!(await isShimCurrent(shimPath, shim))) {
+        await atomicWritePrivateTextFile(shimPath, shim.content);
+      }
+    });
+    return;
+  }
+
   const temporaryPath = `${shimPath}.tmp-${process.pid}-${randomUUID()}`;
   try {
-    await writeFile(temporaryPath, shim.content, {
-      mode: shim.executable ? SHIM_EXECUTABLE_MODE : undefined,
-    });
+    await writeFile(temporaryPath, shim.content, { mode: SHIM_EXECUTABLE_MODE });
     // writeFile 的 mode 受 umask 影响，显式 chmod 保证可执行位。
-    if (shim.executable) await chmod(temporaryPath, SHIM_EXECUTABLE_MODE);
+    await chmod(temporaryPath, SHIM_EXECUTABLE_MODE);
     await rename(temporaryPath, shimPath);
   } catch (error) {
     await rm(temporaryPath, { force: true });
@@ -251,7 +261,7 @@ export function applyMcpNodeFallbackEnv(
   fallback: McpNodeFallback | undefined,
   platform: NodeJS.Platform = process.platform,
 ): Record<string, string> {
-  if (!fallback) return env;
+  if (!fallback && platform !== "win32") return env;
 
   const pathApi = platform === "win32" ? win32 : posix;
   const pathDelimiter = platform === "win32" ? win32.delimiter : posix.delimiter;
@@ -261,6 +271,14 @@ export function applyMcpNodeFallbackEnv(
   );
   // 插入顺序最后的键是后合并进来的值（server 自己的 PATH 覆盖宿主 `Path` 时就是它）。
   const currentPath = (pathKeys.length > 0 ? env[pathKeys[pathKeys.length - 1]!] : undefined) ?? "";
+  // Windows 下即使没有内置 shim，SDK 注入的 PATH 也会遮住服务显式设置的 Path。
+  // 启动器和子进程要看见相同的搜索路径，且不能在未指定时把 SDK 默认 PATH 置空。
+  if (!fallback) {
+    if (!pathKeys.length) return env;
+    const normalized = { ...env };
+    for (const key of pathKeys) delete normalized[key];
+    return { ...normalized, PATH: currentPath };
+  }
   const entries = currentPath.split(pathDelimiter).filter(Boolean);
   const normalize = (value: string) => {
     const normalized = pathApi.normalize(value).replace(/[\\/]+$/, "");

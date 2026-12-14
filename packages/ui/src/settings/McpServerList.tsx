@@ -1,3 +1,5 @@
+import { useId, useState, type ReactNode } from "react";
+import { SettingsSearchInput } from "@/settings/SettingsSearchInput.js";
 import { type McpServerStatus, type McodeMcpServer } from "@mcode/shared";
 import {
   TID_MCP_OPEN_AUTHORIZATION_BUTTON,
@@ -16,7 +18,15 @@ import {
 } from "@/settings/McpFailurePresentation.js";
 import { SettingsResourceList } from "@/settings/SettingsResourceGroup.js";
 import { runUserAction } from "@/lib/userActionTelemetry.js";
-import { CircleIcon, Cable, LoaderCircle, ExternalLink, Plus } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  CircleIcon,
+  Cable,
+  LoaderCircle,
+  ExternalLink,
+  Plus,
+} from "lucide-react";
 
 export function McpStatusDot({
   status,
@@ -58,6 +68,133 @@ export function McpStatusDot({
 function ScopeBadge({ scope }: { scope?: string }) {
   const normalizedScope = scope === "workspace" ? "workspace" : "user";
   return <SettingsScopeBadge scope={normalizedScope} includeMcpTestAttribute />;
+}
+
+/** 目录是连接快照的只读投影；编辑、信任和开关仍由原行处理。 */
+export function McpToolCatalog({
+  name,
+  enabled,
+  server,
+  children,
+}: {
+  name: string;
+  enabled: boolean;
+  server: Pick<McodeMcpServer, "status" | "authorization" | "toolCount" | "tools">;
+  children: (trigger: ReactNode) => ReactNode;
+}) {
+  const { intl } = useMcodeIntl();
+  const panelId = useId();
+  const [expanded, setExpanded] = useState(false);
+  const [query, setQuery] = useState("");
+  const label = (id: string) => intl.formatMessage({ id: `settings.mcp.catalog.${id}` });
+  const state = !enabled
+    ? "disabled"
+    : server.authorization?.authorizationUrl
+      ? "authorization"
+      : (server.status ?? "unknown");
+  const ready = state === "connected";
+  const tools = ready ? server.tools : undefined;
+  const count = tools?.length ?? server.toolCount;
+  const total =
+    ready && count !== undefined
+      ? intl.formatMessage({ id: "settings.mcp.status.toolCount" }, { count })
+      : label("tools");
+  const filter = query.trim().toLowerCase();
+  const results =
+    expanded && tools && filter
+      ? tools.filter(
+          (tool) =>
+            tool.name.toLowerCase().includes(filter) ||
+            tool.description?.toLowerCase().includes(filter),
+        )
+      : tools;
+  const Chevron = expanded ? ChevronDown : ChevronRight;
+  const trigger = (
+    <Button
+      type="button"
+      size="sm"
+      variant="ghost"
+      aria-expanded={expanded}
+      aria-controls={expanded ? panelId : undefined}
+      aria-label={intl.formatMessage({ id: "settings.mcp.catalog.toggle" }, { name, total })}
+      data-testid={testId("mcp-tools-toggle", name)}
+      className="max-w-full gap-1 text-ui-sm text-foreground-subtle"
+      onClick={(event) => {
+        event.stopPropagation();
+        if (expanded) setQuery("");
+        setExpanded(!expanded);
+      }}
+    >
+      <span>{label(state)}</span>
+      <span aria-hidden="true" className="text-foreground-subtlest">
+        ·
+      </span>
+      <span>{total}</span>
+      <Chevron className="size-3.5 shrink-0" aria-hidden="true" />
+    </Button>
+  );
+
+  return (
+    <>
+      {children(trigger)}
+      {expanded ? (
+        <section
+          id={panelId}
+          data-testid={testId("mcp-tools-panel", name)}
+          aria-label={intl.formatMessage({ id: "settings.mcp.catalog.toggle" }, { name, total })}
+          className="mx-3 mb-3 min-w-0 space-y-3 rounded-lg border border-border bg-background p-3 sm:ml-16"
+        >
+          {!tools?.length ? (
+            <p role="status" className="text-ui-sm text-foreground-subtle">
+              {label(ready ? (tools || count === 0 ? "empty" : "legacy") : state + "Hint")}
+            </p>
+          ) : (
+            <>
+              <SettingsSearchInput
+                placeholder={label("search")}
+                aria-label={label("search")}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                onClear={() => setQuery("")}
+                clearLabel={intl.formatMessage({ id: "settings.search.clear" })}
+              />
+              {results?.length ? (
+                <ul className="max-h-80 divide-y divide-border overflow-y-auto overscroll-contain select-text">
+                  {results.map((tool, index) => (
+                    <li
+                      key={`${tool.name}:${index}`}
+                      className="space-y-1 py-2 first:pt-0 last:pb-0"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <code
+                          dir="auto"
+                          className="min-w-0 text-ui-sm font-medium break-all text-foreground"
+                        >
+                          {tool.name}
+                        </code>
+                        {tool.appOnly ? (
+                          <span className="rounded-md bg-surface px-1.5 text-ui-xs text-foreground-subtle">
+                            {label("appOnly")}
+                          </span>
+                        ) : null}
+                      </div>
+                      <p dir="auto" className="text-ui-sm wrap-anywhere text-foreground-subtle">
+                        {tool.description || label("noDescription")}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p role="status" className="text-ui-sm text-foreground-subtle">
+                  {label("noMatches")}
+                </p>
+              )}
+            </>
+          )}
+        </section>
+      ) : null}
+    </>
+  );
 }
 
 function McpServerItem({
@@ -110,99 +247,98 @@ function McpServerItem({
           : typeLabel;
 
   return (
-    <div
-      className={`grid cursor-default ${server.scope === "workspace" && onTrust ? "grid-cols-[auto_minmax(0,1fr)] sm:grid-cols-[auto_minmax(0,1fr)_auto]" : "grid-cols-[auto_minmax(0,1fr)_auto]"} items-center gap-3 px-4 py-3 transition-colors ${canEdit ? "hover:bg-hover" : ""}`}
-      {...settingsResourceRowInteraction(canEdit ? () => onEdit(server) : undefined)}
-      data-mcp-status={server.status ?? ""}
-      data-mcp-tool-count={server.toolCount}
-      data-testid={testId(TID_MCP_SERVER_ROW, server.name)}
-    >
-      <div
-        className="relative flex size-9 shrink-0 items-center justify-center rounded-xl bg-background text-foreground-subtle"
-        data-mcp-status-dot-placement="icon-corner"
-      >
-        <Cable className="size-4" aria-hidden="true" />
-        <span className="absolute -right-1 -bottom-1 flex size-4 items-center justify-center rounded-full bg-background">
-          <McpStatusDot status={server.status} reason={statusReason} />
-        </span>
-      </div>
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="truncate text-ui-base font-medium text-foreground">{server.name}</span>
-          {!hideMetadata ? <ScopeBadge scope={server.scope} /> : null}
-          {!hideMetadata && typeof server.toolCount === "number" && (
-            <span className="inline-flex rounded-md bg-surface px-1.5 py-0.5 text-ui-sm text-foreground-subtle ring-1 ring-border">
-              {intl.formatMessage(
-                { id: "settings.mcp.status.toolCount" },
-                { count: String(server.toolCount) },
-              )}
-            </span>
-          )}
-        </div>
-        <div className="mt-1 truncate text-ui-sm text-foreground-subtle">{description}</div>
-        {server.scope === "workspace" &&
-        (server.workspaceTrust || server.status === "untrusted") ? (
+    <McpToolCatalog name={server.name} enabled={server.enabled} server={server}>
+      {(trigger) => (
+        <div
+          className={`grid cursor-default ${server.scope === "workspace" && onTrust ? "grid-cols-[auto_minmax(0,1fr)] sm:grid-cols-[auto_minmax(0,1fr)_auto]" : "grid-cols-[auto_minmax(0,1fr)_auto]"} items-center gap-3 px-4 py-3 transition-colors ${canEdit ? "hover:bg-hover" : ""}`}
+          {...settingsResourceRowInteraction(canEdit ? () => onEdit(server) : undefined)}
+          data-mcp-status={server.status ?? ""}
+          data-mcp-tool-count={server.toolCount}
+          data-testid={testId(TID_MCP_SERVER_ROW, server.name)}
+        >
           <div
-            className="mt-1 text-ui-sm text-foreground-subtle"
-            data-mcp-trusted={server.workspaceTrust?.trusted ?? false}
+            className="relative flex size-9 shrink-0 items-center justify-center rounded-xl bg-background text-foreground-subtle"
+            data-mcp-status-dot-placement="icon-corner"
           >
-            {intl.formatMessage({
-              id: server.workspaceTrust?.trusted
-                ? "settings.mcp.trust.trusted"
-                : "settings.mcp.trust.pending",
-            })}
+            <Cable className="size-4" aria-hidden="true" />
+            <span className="absolute -right-1 -bottom-1 flex size-4 items-center justify-center rounded-full bg-background">
+              <McpStatusDot status={server.status} reason={statusReason} />
+            </span>
           </div>
-        ) : null}
-        {server.status === "error" ? (
-          <McpFailurePresentation error={server.error} failureKind={server.failureKind} />
-        ) : null}
-      </div>
-      {/* 手机窄屏把新增信任按钮放到下一行，避免挤压声明名称和信任状态。 */}
-      <div
-        className={`flex shrink-0 items-center gap-2 ${server.scope === "workspace" && onTrust ? "col-span-2 justify-self-end sm:col-span-1" : ""}`}
-      >
-        {server.scope === "workspace" && onTrust ? (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!server.workspaceTrust}
-            data-testid={testId("mcp-workspace-trust", server.name)}
-            onClick={(event) => {
-              event.stopPropagation();
-              onTrust(server);
-            }}
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="truncate text-ui-base font-medium text-foreground">
+                {server.name}
+              </span>
+              {!hideMetadata ? <ScopeBadge scope={server.scope} /> : null}
+              {trigger}
+            </div>
+            <div className="mt-1 truncate text-ui-sm text-foreground-subtle">{description}</div>
+            {server.scope === "workspace" &&
+            (server.workspaceTrust || server.status === "untrusted") ? (
+              <div
+                className="mt-1 text-ui-sm text-foreground-subtle"
+                data-mcp-trusted={server.workspaceTrust?.trusted ?? false}
+              >
+                {intl.formatMessage({
+                  id: server.workspaceTrust?.trusted
+                    ? "settings.mcp.trust.trusted"
+                    : "settings.mcp.trust.pending",
+                })}
+              </div>
+            ) : null}
+            {server.status === "error" ? (
+              <McpFailurePresentation error={server.error} failureKind={server.failureKind} />
+            ) : null}
+          </div>
+          {/* 手机窄屏把新增信任按钮放到下一行，避免挤压声明名称和信任状态。 */}
+          <div
+            className={`flex shrink-0 items-center gap-2 ${server.scope === "workspace" && onTrust ? "col-span-2 justify-self-end sm:col-span-1" : ""}`}
           >
-            {intl.formatMessage({
-              id: server.workspaceTrust?.trusted
-                ? "settings.mcp.trust.revoke"
-                : "settings.mcp.trust.action",
-            })}
-          </Button>
-        ) : null}
-        {canOpenAuthorization && (
-          <Button
-            variant="link"
-            size="sm"
-            className="text-sky-500 hover:text-sky-600 dark:text-sky-400 dark:hover:text-sky-300"
-            aria-label={openAuthorizationLabel}
-            data-testid={testId(TID_MCP_OPEN_AUTHORIZATION_BUTTON, server.name)}
-            title={openAuthorizationLabel}
-            onClick={() =>
-              runUserAction({
-                input: { featureId: "extension.mcp", action: "authorize", trigger: "button" },
-                operation: () => onOpenAuthorization?.(server),
-                completed: { resultSource: "platform_result" },
-                failureStage: "mcp_authorize",
-              })
-            }
-          >
-            <ExternalLink className="size-4" aria-hidden="true" />
-            <span className="hidden sm:inline">{openAuthorizationLabel}</span>
-          </Button>
-        )}
-        <Switch checked={server.enabled} onCheckedChange={(v) => onToggle(server.id, v)} />
-      </div>
-    </div>
+            {server.scope === "workspace" && onTrust ? (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!server.workspaceTrust}
+                data-testid={testId("mcp-workspace-trust", server.name)}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onTrust(server);
+                }}
+              >
+                {intl.formatMessage({
+                  id: server.workspaceTrust?.trusted
+                    ? "settings.mcp.trust.revoke"
+                    : "settings.mcp.trust.action",
+                })}
+              </Button>
+            ) : null}
+            {canOpenAuthorization && (
+              <Button
+                variant="link"
+                size="sm"
+                className="text-sky-500 hover:text-sky-600 dark:text-sky-400 dark:hover:text-sky-300"
+                aria-label={openAuthorizationLabel}
+                data-testid={testId(TID_MCP_OPEN_AUTHORIZATION_BUTTON, server.name)}
+                title={openAuthorizationLabel}
+                onClick={() =>
+                  runUserAction({
+                    input: { featureId: "extension.mcp", action: "authorize", trigger: "button" },
+                    operation: () => onOpenAuthorization?.(server),
+                    completed: { resultSource: "platform_result" },
+                    failureStage: "mcp_authorize",
+                  })
+                }
+              >
+                <ExternalLink className="size-4" aria-hidden="true" />
+                <span className="hidden sm:inline">{openAuthorizationLabel}</span>
+              </Button>
+            )}
+            <Switch checked={server.enabled} onCheckedChange={(v) => onToggle(server.id, v)} />
+          </div>
+        </div>
+      )}
+    </McpToolCatalog>
   );
 }
 

@@ -22,6 +22,7 @@ describe("MCP App connection readiness", () => {
       const record = {
         app: {
           getMcpAppConnectionSnapshot: () => current,
+          reconnectMcpAppConnection: async () => {},
           waitForMcpAppConnection: () => {
             connecting.resolve();
             return gate.promise;
@@ -34,6 +35,8 @@ describe("MCP App connection readiness", () => {
       const sessionLifecycle = new SessionLifecycleController({
         exists: async (id) => sessions.has(id),
         hasRuntime: (id) => sessions.has(id),
+        // 生命周期要求激活前校验。夹具缺少此方法会提前拒绝，连接屏障永远得不到通知。
+        validateActivation: async (id) => { expect(id).toBe(binding.sessionId); },
         activate: async () => {},
         assertCanStop: () => {},
         release: async () => {},
@@ -89,6 +92,7 @@ describe("MCP App connection readiness", () => {
       const sessionLifecycle = new SessionLifecycleController({
         exists: async () => outcome !== "missing",
         hasRuntime: (id) => sessions.has(id),
+        validateActivation: async (id) => { expect(id).toBe(binding.sessionId); },
         activate,
         assertCanStop: () => {},
         release: async () => {

@@ -314,3 +314,7 @@ Minimum coverage:
 - `/mcp list` formats status without submitting a model prompt.
 - TUI sidebar renders configured MCP servers and their status through the
   app-level status interface.
+
+## 并行登记与工具目录（2026-12-14）
+
+池化租约在连接前同步登记。热添加只等待前一批登记结束，握手中的服务继续由原连接负责。设置端的增量状态应持续到登记的服务全部离开 connecting 且该批次已完成。新批次的 revalidate 可能立即返回已有连接的 connecting 状态，不能把它误当作最终结果。已连接工具沿用 SDK 的完整分页发现，设置只投影展示信息。见仓库根目录 docs/runtime-tools/mcp-status-list-control-plane.md。

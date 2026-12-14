@@ -902,6 +902,12 @@ export const mcodeMcpServerStatusSnapshotSchema = z
     workspaceTrust: workspaceMcpTrustReviewSchema.optional(),
     transport: z.enum(["stdio", "http", "sse"]),
     toolCount: z.number().int().nonnegative(),
+    tools: z.array(z.object({
+      name: z.string(),
+      description: z.string().max(600).optional(),
+      appOnly: z.boolean().optional(),
+    }).strict()).optional(),
+    scope: z.enum(["user", "workspace", "plugin", "builtin"]).optional(),
     updatedAt: nonEmptyString,
     error: z.string().optional(),
     failureKind: mcpServerFailureKindSchema.optional(),
@@ -927,11 +933,13 @@ export const mcodeMcpListParamsSchema = z
     workspace: mcodeWorkspaceRefSchema,
     mcpServers: z.array(mcodeProtocolMcpServerSchema).optional(),
     mode: mcodeMcpListModeSchema.default("connect"),
+    progressive: z.boolean().optional(),
   })
   .strict();
 export const mcodeMcpListResultSchema = z
   .object({
     statuses: z.record(z.string(), mcodeMcpServerStatusSnapshotSchema),
+    pending: z.boolean().optional(),
   })
   .strict();
 export type McodeMcpListResult = z.infer<typeof mcodeMcpListResultSchema>;

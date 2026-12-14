@@ -115,13 +115,13 @@ async function expectSelected(browserChoice: DefaultBrowser): Promise<void> {
 
 async function stubExtensionMainHandlers(): Promise<void> {
   await browser.electron.execute(
-    (electron, statusChannel, pageChannel) => {
+    (electron, statusChannel, pageChannel, extensionDirectory) => {
       const state = globalThis as typeof globalThis & { __extensionsPageRequests?: string[] };
       state.__extensionsPageRequests = [];
       electron.ipcMain.removeHandler(statusChannel);
       electron.ipcMain.handle(statusChannel, () => ({
         listening: true,
-        extensionDirectory: "/tmp/mcode-e2e/browser-extension",
+        extensionDirectory,
         browsers: [],
       }));
       electron.ipcMain.removeHandler(pageChannel);
@@ -132,6 +132,8 @@ async function stubExtensionMainHandlers(): Promise<void> {
     },
     PlatformChannels.GetChromeExtensionBridgeStatus,
     PlatformChannels.OpenBrowserExtensionsPage,
+    // 使用本轮隔离目录，避免不同平台或并行执行共享固定的系统临时路径。
+    join(getE2EAppDataPaths().workspace, "browser-extension"),
   );
 }
 

@@ -62,6 +62,8 @@ const AGENTS_MCP_DESCRIPTOR: DirectoryMcpDescriptor = {
 };
 
 function resolveUserHomeDir(): string {
+  // Windows 上 Git Bash 的 HOME 可能与 USERPROFILE 不同。必须与 CLI 解析 ~/ 的 homedir 一致。
+  if (process.platform === "win32") return homedir();
   const envHome = process.env.HOME?.trim() || process.env.USERPROFILE?.trim();
   return envHome && envHome.length > 0 ? envHome : homedir();
 }

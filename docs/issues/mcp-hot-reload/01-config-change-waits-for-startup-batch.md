@@ -1,6 +1,8 @@
 # 01 — 会话的 MCP 启动连接未结束时，配置变更要排队等它结束
 
-Status: needs-triage
+Status: resolved in Mcode v4.3.0
+
+池化连接改为审核并同步登记全部租约后放行下一批变更。真实 stdio 回归见 `mcp-settings-workspace-switch.test.ts`。以下为原始复现记录。
 
 ## 现象
 

@@ -30,6 +30,7 @@ export interface IMcpSyncService extends IDataSyncCategoryService<McpDataSyncPay
     workspaceIdentity?: string;
     mcpServers?: McodeAgentMcpServer[];
     mode?: McodeMcpListMode;
+    progressive?: boolean;
   }): Promise<McodeMcpListResult>;
   setWorkspaceMcpTrust?(params: WorkspaceMcpTrustDecision): Promise<McodeWorkspaceMcpTrustResult>;
   saveMcpToUserDirectory(payload: SaveCliMcpToUserDirectoryRequest): Promise<void>;

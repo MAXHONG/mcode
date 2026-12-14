@@ -13,6 +13,19 @@ import { listMcpServers } from "../src/mcode-protocol/mcp.js";
 import { createMcpAdapter } from "@mcode/adapters/mcp";
 import type { McodeProtocolAgentServerContext } from "../src/mcode-protocol/server-types.js";
 
+// 协议投影只使用下方显式声明的测试服务，不能在每个临时目录重新解包全部内置插件。
+// 插件在自定义服务之后就绪的真实批次顺序由 mcp-settings-workspace-switch 覆盖。
+const noPlugins = {
+  resolvePlugins: async () => ({
+    commandRoots: [],
+    diagnostics: [],
+    hooks: {},
+    skillRoots: [],
+    plugins: [],
+    mcpServers: {},
+  }),
+};
+
 describe("mcp protocol contracts", () => {
   it("registers mcp/list", () => {
     expect(mcodeProtocolMethods.mcpList).toBe("mcp/list");
@@ -150,6 +163,7 @@ describe("mcp/list connection revalidation", () => {
       const context = {
         deps: {
           env: { ...process.env, MCODE_STORAGE_DIR: join(root, "cli") },
+          pluginPreparation: noPlugins,
           mcpPort: {
             status: async () => statuses,
             listTools: () => adapter.listTools(),
@@ -218,7 +232,7 @@ describe("mcp/list connection revalidation", () => {
       status,
     } as unknown as McpPort;
     const context = {
-      deps: { env: process.env, mcpPort },
+      deps: { env: process.env, mcpPort, pluginPreparation: noPlugins },
     } as unknown as McodeProtocolAgentServerContext;
     const params = {
       mcpServers: [],

@@ -151,7 +151,8 @@ it("跨 workspace 状态查询保持现有连接，显式切换后迟到 OAuth �
     expect(retainedStatus.statuses.fast?.status).toBe("connected");
     expect(retainedStatus.statuses.slow?.authorization).toBeDefined();
     expect(completions).toHaveLength(1);
-    expect((await raw.listTools()).map((tool) => tool.name)).toEqual(["user-fast"]);
+    // 已批准的 A 不必再等 slow 的 OAuth 才能握手；后续切换仍必须释放它。
+    expect((await raw.listTools()).map((tool) => tool.name).sort()).toEqual(["A", "user-fast"]);
     // 切换与连接都走真实 mcp/list 和连接池；只有远端握手由 barrier 控制。
     await listMcpServers(context, b);
     expect((await raw.listTools()).map((tool) => tool.name)).toEqual(["B"]);
@@ -161,7 +162,7 @@ it("跨 workspace 状态查询保持现有连接，显式切换后迟到 OAuth �
     expect((await raw.listTools()).map((tool) => tool.name)).toEqual(["B"]);
     await listMcpServers(context, c);
     expect((await raw.listTools()).map((tool) => tool.name)).toEqual(["C"]);
-    expect(starts).not.toContain("A");
+    expect(starts.filter((name) => name === "A")).toHaveLength(1);
   } finally {
     gate.resolve();
     await Promise.allSettled(completions);
@@ -303,4 +304,237 @@ it("设置授权只通知相同 workspace 的活跃会话，刷新失败不改�
     await setWorkspaceMcpTrust(context, { ...params, declarationDigest: "b".repeat(64) }),
   ).toMatchObject({ accepted: false });
   expect(refresh).toHaveBeenCalledTimes(2);
+});
+
+it("增量列表、热添加与只读工具快照不必等慢服务，旧批次迟到不复活已删除项", async () => {
+  const root = await setup();
+  const gate = Promise.withResolvers<void>();
+  const starts: string[] = [];
+  const pool = createMcpConnectionPool({
+    idleGraceMs: 0,
+    createAdapter: ({ serverName }) => {
+      let connected = false;
+      const status = (): McpServerStatus => ({
+        status: connected ? "connected" : "connecting",
+        transport: "stdio",
+        toolCount: connected ? 2 : 0,
+        updatedAt: new Date().toISOString(),
+      });
+      const tools = () =>
+        connected
+          ? ["ping", "widget"].map((toolName) => ({
+              serverName,
+              toolName,
+              description: "Local tool",
+              inputSchema: { type: "object" },
+              visibility: toolName === "widget" ? ["app"] : ["model"],
+            }))
+          : [];
+      return {
+        async connectServer() {
+          starts.push(serverName);
+          if (serverName === "slow") await gate.promise;
+          connected = true;
+          return status();
+        },
+        async status() {
+          return { [serverName]: status() };
+        },
+        async listTools() {
+          return tools();
+        },
+        async close() {},
+        async disconnectServer() {},
+        getToolSnapshot() {
+          return { [serverName]: { status: status(), tools: tools() } };
+        },
+      } as unknown as McpPort;
+    },
+  });
+  const raw = pool.acquireLease();
+  const context = { deps: { env: {}, mcpPort: raw } } as McodeProtocolAgentServerContext;
+  const params = (names: string[]) => ({
+    workspace: { workspaceKey: root, workspacePath: root },
+    progressive: true,
+    mcpServers: names.map((name) => ({ name, command: "stub", args: [], env: [], scope: "user" })),
+  });
+  try {
+    const first = await listMcpServers(context, params(["slow", "fast"]));
+    expect(first.pending).toBe(true);
+    expect(first.statuses.slow?.status).toBe("connecting");
+    expect(first.statuses.slow?.tools).toBeUndefined();
+    const next = await listMcpServers(context, params(["slow", "added"]));
+    expect(next.statuses.fast).toBeUndefined();
+    const seen = await listMcpServers(context, { ...params(["slow", "added"]), mode: "status" });
+    expect(seen.statuses.added?.tools).toEqual([
+      { name: "ping", description: "Local tool" },
+      { name: "widget", description: "Local tool", appOnly: true },
+    ]);
+    expect(starts.filter((n) => n === "added")).toHaveLength(1);
+    const newest = await listMcpServers(context, params(["added"]));
+    expect(newest.statuses.slow).toBeUndefined();
+    gate.resolve();
+    await vi.waitFor(async () => {
+      const result = await listMcpServers(context, { ...params(["added"]), mode: "status" });
+      expect(result.pending).not.toBe(true);
+      expect(result.statuses.slow).toBeUndefined();
+      expect(result.statuses.added?.tools).toHaveLength(2);
+    });
+    const old = await listMcpServers(context, {
+      ...params(["added"]),
+      progressive: undefined,
+      mode: "status",
+    });
+    expect(old.statuses.added).not.toHaveProperty("tools");
+  } finally {
+    gate.resolve();
+    await pool.close();
+  }
+});
+
+it("真实 stdio：慢握手期间热添加带空格路径的服务，发现完整分页目录，读取状态不重复启动", async () => {
+  const root = await setup();
+  const dir = join(root, "MCP workspace with spaces");
+  await mkdir(dir);
+  const script = join(dir, "local server.mjs");
+  const marker = join(dir, "starts.txt");
+  await writeFile(
+    script,
+    `
+    import { appendFileSync } from "node:fs";
+    import { createInterface } from "node:readline";
+    appendFileSync(process.argv[2], process.argv[3] + "\\n");
+    for await (const line of createInterface({ input: process.stdin })) {
+      const msg = JSON.parse(line);
+      if (msg.id === undefined || process.argv[3] === "slow") continue;
+      const page = msg.params?.cursor;
+      const result = msg.method === "initialize" ? {
+        protocolVersion: "2025-11-25", capabilities: { tools: {} }, serverInfo: { name: "local", version: "1" }
+      } : msg.method === "tools/list" ? {
+        tools: [{ name: page ? "second" : "first", description: "fixture", inputSchema: { type: "object" } }],
+        ...(page ? {} : { nextCursor: "page2" })
+      } : {};
+      console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }));
+    }
+  `,
+  );
+  const { createMcpAdapterConnectionPool } = await import("@mcode/adapters/mcp");
+  const { readFile } = await import("node:fs/promises");
+  const pool = createMcpAdapterConnectionPool({ workingDirectory: dir });
+  const raw = pool.acquireLease();
+  const context = { deps: { env: {}, mcpPort: raw } } as McodeProtocolAgentServerContext;
+  const params = (names: string[]) => ({
+    workspace: { workspaceKey: dir, workspacePath: dir },
+    progressive: true,
+    mcpServers: names.map((name) => ({
+      name,
+      command: process.execPath,
+      args: [script, marker, name],
+      scope: "user",
+      env: [],
+      protocolVersion: "legacy",
+      timeoutMs: 20_000,
+    })),
+  });
+  try {
+    await listMcpServers(context, params(["slow"]));
+    await listMcpServers(context, params(["slow", "quick"]));
+    await vi.waitFor(
+      async () => {
+        const view = await listMcpServers(context, {
+          ...params(["slow", "quick"]),
+          mode: "status",
+        });
+        expect(view.statuses.slow?.status).toBe("connecting");
+        // 热添加的批次可以先结束，前一批次的慢握手仍须被观察到终态。
+        expect(view.pending).toBe(true);
+        expect(view.statuses.quick?.tools?.map((tool) => tool.name)).toEqual(["first", "second"]);
+        expect((await readFile(marker, "utf8")).trim().split("\n").sort()).toEqual([
+          "quick",
+          "slow",
+        ]);
+      },
+      { timeout: 8_000, interval: 100 },
+    );
+    expect(raw.getToolSnapshot().quick?.tools?.map((tool) => tool.toolName)).toEqual([
+      "first",
+      "second",
+    ]);
+  } finally {
+    await pool.close();
+  }
+}, 15_000);
+
+it("首次自定义 MCP 不等待插件解包，插件就绪后保留用户连接", async () => {
+  const root = await setup();
+  await writeFile(
+    join(root, ".mcode/cli/config.json"),
+    JSON.stringify({
+      storage: { dir: join(root, "storage") },
+      plugins: { enabled: true },
+    }),
+  );
+  const gate = Promise.withResolvers<void>();
+  const plugins = vi.fn(async () => {
+    await gate.promise;
+    return {
+      commandRoots: [],
+      diagnostics: [],
+      hooks: {},
+      skillRoots: [],
+      plugins: [],
+      mcpServers: {
+        "plugin:local:extra": {
+          source: { kind: "plugin" },
+          type: "stdio",
+          command: "extra",
+        },
+      },
+    };
+  });
+  const starts: string[] = [];
+  const pool = createMcpConnectionPool({
+    idleGraceMs: 0,
+    createAdapter: ({ serverName }) => {
+      starts.push(serverName);
+      const status: McpServerStatus = {
+        status: "connected",
+        transport: "stdio",
+        toolCount: 0,
+        updatedAt: new Date().toISOString(),
+      };
+      return {
+        connectServer: async () => status,
+        status: async () => ({ [serverName]: status }),
+        listTools: async () => [],
+        close: async () => {},
+      } as unknown as McpPort;
+    },
+  });
+  const raw = pool.acquireLease();
+  const context = {
+    deps: { env: {}, mcpPort: raw, pluginPreparation: { resolvePlugins: plugins } },
+  } as unknown as McodeProtocolAgentServerContext;
+  const params = {
+    workspace: { workspacePath: root, workspaceKey: root },
+    progressive: true,
+    mcpServers: [{ name: "direct", command: "direct", scope: "user", args: [], env: [] }],
+  };
+  try {
+    const view = await listMcpServers(context, params);
+    expect(view.statuses.direct?.status).toBe("connected");
+    expect(view.pending).toBe(true);
+    expect(starts).toEqual(["direct"]);
+    gate.resolve();
+    await vi.waitFor(async () => {
+      const result = await listMcpServers(context, { ...params, mode: "status" });
+      expect(result.statuses["plugin:local:extra"]?.status).toBe("connected");
+      expect(result.pending).not.toBe(true);
+    });
+    expect(starts).toEqual(["direct", "plugin:local:extra"]);
+    expect(plugins).toHaveBeenCalledTimes(1);
+  } finally {
+    gate.resolve();
+    await pool.close();
+  }
 });

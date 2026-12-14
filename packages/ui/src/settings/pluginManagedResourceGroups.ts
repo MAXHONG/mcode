@@ -95,6 +95,7 @@ export interface PluginMcpServerItem {
   serverRequestId?: string;
   status?: McpServerStatus;
   toolCount?: number;
+  tools?: McodeMcpServerStatusSnapshot["tools"];
 }
 
 export interface PluginMcpServerGroup {
@@ -207,7 +208,11 @@ export function filterLocalMcpServers(servers: McodeMcpServer[], query: string):
     if (server.source !== "zcodeagentmcp") {
       return false;
     }
-    return normalizedQueryMatches(query, [server.name, server.config.url, server.config.command]);
+    return (
+      normalizedQueryMatches(query, [server.name, server.config.url, server.config.command]) ||
+      (server.enabled &&
+        server.tools?.some((tool) => normalizedQueryMatches(query, [tool.name, tool.description])))
+    );
   });
 }
 
@@ -239,7 +244,6 @@ export function buildPluginMcpServerItems(
       ]),
     );
     return serverNames
-      .filter((serverName) => normalizedQueryMatches(query, [serverName, plugin.name, plugin.id]))
       .map((serverName) => {
         const runtimeServerName = resolvePluginMcpRuntimeServerName(plugin, serverName);
         const mappedStatus = plugin.enabled
@@ -256,7 +260,12 @@ export function buildPluginMcpServerItems(
           pluginName: plugin.name,
           runtimeServerName,
         };
-      });
+      })
+      .filter(
+        (item) =>
+          normalizedQueryMatches(query, [item.name, plugin.name, plugin.id]) ||
+          item.tools?.some((tool) => normalizedQueryMatches(query, [tool.name, tool.description])),
+      );
   });
 }
 
@@ -280,9 +289,9 @@ function mapPluginRuntimeStatus(
   snapshot: McodeMcpServerStatusSnapshot | undefined,
 ): Pick<
   PluginMcpServerItem,
-  "authorization" | "error" | "failureKind" | "serverRequestId" | "status" | "toolCount"
+  "authorization" | "error" | "failureKind" | "serverRequestId" | "status" | "toolCount" | "tools"
 > {
-  if (!snapshot) {
+  if (!snapshot || (snapshot.scope && snapshot.scope !== "plugin")) {
     return {};
   }
 
@@ -293,6 +302,7 @@ function mapPluginRuntimeStatus(
         authorization: snapshot.authorization,
         status: snapshot.status,
         toolCount: snapshot.toolCount,
+        tools: snapshot.status === "connected" ? snapshot.tools : undefined,
       };
     case "disconnected":
       return {

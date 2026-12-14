@@ -397,6 +397,7 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
         : null;
 
     return {
+      synchronousLeaseRegistration: true,
       async waitForAppConnection(serverName) {
         const key = leased.get(serverName);
         if (!key) return null;

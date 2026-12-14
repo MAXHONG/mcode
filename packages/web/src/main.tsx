@@ -1922,6 +1922,14 @@ async function bootstrapWebApp() {
     });
     const platform = createWebPlatform({
       serverWebRemoteControl: bootstrap.serverWebRemoteControl === true,
+      // 独立 Web 没有桌面代理，必须用本次连接的目录服务读写实际执行 MCP 的配置。
+      mcpDirectory: {
+        loadMcpFromUserDirectory: (request) => services.mcpSyncService.loadMcpFromUserDirectory(request),
+        saveMcpToUserDirectory: async (request) => {
+          await services.mcpSyncService.saveMcpToUserDirectory(request);
+          return { success: true };
+        },
+      },
       ...(passwordAuthStatus ? { webAccount: createWebAccount(passwordAuthStatus) } : {}),
     });
     document.title = "Mcode - Web + Server";

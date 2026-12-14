@@ -9,6 +9,8 @@ lets stdio MCP servers use that same runtime, plus a bundled npm, when the machi
 
 The user's own Node, npm and npx always win. The fallback only fills a gap.
 
+On Windows, use one uppercase `PATH` for command resolution and the spawned process even when the bundled fallback is absent. Honor a server's explicit `Path` override and leave the SDK default intact when no path was supplied.
+
 ## Scope
 
 In scope:
@@ -47,7 +49,7 @@ Desktop host (Electron utilityProcess)
 
 - Bootstrap creates the fallback provider only when the agent itself runs on Electron Node
   (`process.versions.electron` is defined). Otherwise the MCP adapter gets no provider and the env
-  is unchanged.
+  retains the host runtime without adding shims.
 - The MCP adapter receives the provider by injection (`CreateMcpAdapterOptions.nodeFallback`).
   The adapter does not detect Electron itself.
 - The provider prepares the shim directory lazily, on the first stdio connection. The result
@@ -77,6 +79,10 @@ Rules:
   same bytes.
 - The provider compares each file with the expected content (and, on POSIX, the exec bits). It
   writes only on a difference, through a unique temp file plus `rename`.
+- On Windows, concurrent agents share the three command files. A matching file needs no lock. A
+  missing or stale file is checked again under its cross-process file lock before replacement.
+  Brief Windows sharing conflicts use the shared atomic writer's bounded retry policy. An
+  unrecoverable write error still follows the normal fallback failure path.
 - All three shims are always written. When the bundled npm is missing, `npm`/`npx` shims fail with
   a clear message instead of `ENOENT`.
 
@@ -199,7 +205,7 @@ MCP SDK (windowsHide)
 
 - Adapters unit: shim rendering per platform; directory preparation is idempotent, repairs changed
   content and exec bits, and is safe for concurrent calls; env merge appends once, survives a server
-  `PATH` override, and is a no-op without a provider. On Windows the merge writes one `PATH` key, and
+  `PATH` override, and leaves POSIX paths unchanged without a provider. On Windows the merge writes one `PATH` key, and
   both the command lookup (last key) and the child env (first sorted key) see the shim directory,
   also when a host `Path` and a server `PATH` both exist.
 - Adapters unit: a provider that never settles fails the connection at `timeoutMs`, and a cancel

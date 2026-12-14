@@ -280,6 +280,8 @@ jobs:
           # electron-builder 的 blockmap 基于 staple 前的 dmg 计算，staple 后需重新生成，避免增量更新校验失败。
           # （mac 自动更新走 zip，dmg.blockmap 仅作参考，这里直接删除过期文件。）
           rm -f packages/desktop/dist/*.dmg.blockmap
+          # staple 改变 DMG 字节。若只在同步官网时修正，GitHub 附件仍会带公证前的大小和哈希。
+          node scripts/ci/fix-update-manifests.mjs packages/desktop/dist
 
       # .app 签名必须完整一致，否则下载后会被 Gatekeeper 判为“已损坏”。
       # 已公证时额外用 spctl 模拟用户下载后的 Gatekeeper 判定，不通过直接失败，杜绝把坏包发出去。

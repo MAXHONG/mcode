@@ -1,5 +1,7 @@
 # Tool Change Chain Spec
 
+MCP 设置目录（2026-12-14）读取已连接服务的名称、简短说明与 app-only 可见性。设置页不执行工具、不注册模型能力。会话先按工作区准入登记当前连接，再由现有发现和权限链路向模型提供工具。慢握手不阻塞后续配置登记。工具 schema、模型可见性、名称排序和执行授权保持不变。见 [MCP](../mcp.md)。
+
 工具 schema、顺序与描述是固定字节（tools 段字节进入缓存前缀）：`@mcode/contracts` 里的工具 JSON Schema 都由
 `toToolJsonSchema` 生成，规则见下面「工具 JSON Schema 生成」；core 里的会话控制工具与 ReadTopicResource 直接调用
 zod 的 `toJSONSchema`，ReplyToChannel 的输入 schema 是手写的。属性声明顺序不变；ToolSearch 输入 schema 走同一入口。

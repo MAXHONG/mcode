@@ -50,6 +50,19 @@ export function mergeMcpServerStatusSnapshots(
       return server;
     }
     const snapshot = statuses[server.name];
+    // 同名配置只允许实际生效的一行展示工具。停用也立即收起旧结果。
+    if (!server.enabled || (snapshot?.scope && server.scope !== snapshot.scope)) {
+      return {
+        ...server,
+        status: "unknown",
+        tools: undefined,
+        toolCount: undefined,
+        error: undefined,
+        authorization: undefined,
+        failureKind: undefined,
+        workspaceTrust: server.scope === "workspace" ? snapshot?.workspaceTrust : undefined,
+      };
+    }
     if (!snapshot) {
       if (markMissingConnectingAsError && server.enabled && server.status === "connecting") {
         return {
@@ -57,6 +70,7 @@ export function mergeMcpServerStatusSnapshots(
           // mcp/list 正常返回但缺少当前行时，继续保留 connecting 会让设置页无限转圈。
           status: "error",
           failureKind: "status_unavailable",
+          tools: undefined,
           toolCount: undefined,
         };
       }
@@ -71,6 +85,7 @@ export function mergeMcpServerStatusSnapshots(
       failureKind: mapped.failureKind,
       serverRequestId: mapped.serverRequestId,
       toolCount: snapshot.toolCount,
+      tools: mapped.status === "connected" ? snapshot.tools : undefined,
       workspaceTrust: server.scope === "workspace" ? snapshot.workspaceTrust : undefined,
       changed: false,
       lastConnected:

@@ -206,7 +206,16 @@ it("Windows 打包关闭 Node Inspector，保留 Agent 所需的 RunAsNode", asy
 
   expect(config.electronFuses?.enableNodeCliInspectArguments).toBe(false);
   expect(config.electronFuses?.runAsNode).toBeUndefined();
-  expect(config.win?.verifyUpdateCodeSignature).toBe(true);
+});
+
+// 社区包不启用 VSigntool。真实 Windows 构建显式开启签名时，验证和签名钩子必须一起生效。
+it.each([undefined, "0", "1"])("Windows 打包签名策略 MCODE_ENABLE_WINDOWS_SIGN=%s", async (flag) => {
+  vi.stubEnv("MCODE_TARGET_OS", "win32");
+  vi.stubEnv("MCODE_ENABLE_WINDOWS_SIGN", flag);
+  const { default: config } = await import("../electron-builder.config.js");
+  const signed = process.platform === "win32" && flag === "1";
+  expect(config.win?.verifyUpdateCodeSignature).toBe(signed);
+  expect(config.win?.signtoolOptions?.sign).toBe(signed ? "./scripts/sign-windows-hook.cjs" : undefined);
 });
 
 it.each(["darwin", "linux"])("%s 保留现有 fuse 配置", async (platform) => {

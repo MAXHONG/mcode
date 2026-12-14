@@ -24,6 +24,8 @@ export interface FormState {
   type: "stdio" | "http" | "sse" | "streamableHttp";
   command: string;
   args: string;
+  cwd?: string;
+  alwaysLoad?: boolean;
   env: string;
   url: string;
   headers: string;
@@ -54,6 +56,58 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+// 原来的 join + 空白切分会破坏 Program Files 路径、空串和嵌套引号。
+// 简单命令保留原有写法，复杂参数用 JSON 数组无损往返，不交给 shell 解释。
+function formatArguments(args: unknown): string {
+  if (args === undefined) return "";
+  if (!Array.isArray(args) || args.some((arg) => typeof arg !== "string")) {
+    throw new McpJsonDraftError("invalidServerConfig");
+  }
+  return args.some((arg: string) => !arg || /[\s"']/.test(arg) || arg.startsWith("["))
+    ? JSON.stringify(args)
+    : args.join(" ");
+}
+
+export function parseMcpArguments(input: string): string[] {
+  const text = input.trim();
+  if (text.startsWith("[")) {
+    const args: unknown = JSON.parse(text);
+    if (!Array.isArray(args) || args.some((arg) => typeof arg !== "string")) {
+      throw new McpJsonDraftError("invalidServerConfig");
+    }
+    return args;
+  }
+  const args: string[] = [];
+  let quote = "";
+  let value = "";
+  let started = false;
+  for (const char of text) {
+    if (quote) {
+      if (char === quote) quote = "";
+      else value += char;
+    } else if (/\s/.test(char)) {
+      if (started) args.push(value);
+      value = "";
+      started = false;
+    } else {
+      // 反斜杠在 Windows 路径中是目录分隔符。文件名内部的单引号也按字面保留。
+      if (char === '"' || (char === "'" && !started)) quote = char;
+      else value += char;
+      started = true;
+    }
+  }
+  if (quote) throw new McpJsonDraftError("invalidServerConfig");
+  if (started) args.push(value);
+  return args;
+}
+
+function preservedFields(config: McpServerConfig) {
+  return {
+    ...(typeof config.cwd === "string" ? { cwd: config.cwd } : {}),
+    ...(typeof config.alwaysLoad === "boolean" ? { alwaysLoad: config.alwaysLoad } : {}),
+  };
+}
+
 export function serverToForm(server: McodeMcpServer): FormState {
   const cfg = server.config;
   let type: FormState["type"];
@@ -72,10 +126,11 @@ export function serverToForm(server: McodeMcpServer): FormState {
     storageLevel: server.scope === "workspace" ? "workspace" : "user",
     type,
     command: cfg.command ?? "",
-    args: (cfg.args ?? []).join(" "),
-    env: cfg.env ? JSON.stringify(cfg.env, null, 2) : "",
+    args: formatArguments(cfg.args),
+    ...preservedFields(cfg),
+    env: JSON.stringify(cfg.env ?? cfg.environment, null, 2) ?? "",
     url: cfg.url ?? "",
-    headers: cfg.headers ? JSON.stringify(cfg.headers, null, 2) : "",
+    headers: JSON.stringify(cfg.headers ?? cfg.http_headers, null, 2) ?? "",
     timeoutMs: typeof cfg.timeoutMs === "number" ? String(cfg.timeoutMs) : "",
     oauth: isRecord(cfg.oauth) ? JSON.stringify(cfg.oauth, null, 2) : "",
     // 非法枚举值归一为未设置（等价 auto），与 shared DTO 的 isMcpProtocolVersion
@@ -102,7 +157,9 @@ export function formToConfig(form: FormState): McpServerConfig {
     return {
       type: "stdio",
       command: form.command,
-      args: form.args.trim() ? form.args.trim().split(/\s+/) : [],
+      args: parseMcpArguments(form.args),
+      ...(form.cwd !== undefined ? { cwd: form.cwd } : {}),
+      ...(form.alwaysLoad !== undefined ? { alwaysLoad: form.alwaysLoad } : {}),
       env,
       ...(timeoutMs !== undefined ? { timeoutMs } : {}),
       ...(form.protocolVersion
@@ -133,6 +190,7 @@ export function formToConfig(form: FormState): McpServerConfig {
   return {
     type: form.type,
     url: form.url,
+    ...(form.alwaysLoad !== undefined ? { alwaysLoad: form.alwaysLoad } : {}),
     headers,
     ...(oauth !== undefined ? { oauth } : {}),
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
@@ -229,10 +287,12 @@ export function jsonDraftToForm(jsonText: string, fallback: FormState): FormStat
     storageLevel: fallback.storageLevel,
     type: normalizedType,
     command: normalizedConfig.command ?? "",
-    args: Array.isArray(normalizedConfig.args) ? normalizedConfig.args.join(" ") : "",
-    env: normalizedConfig.env ? JSON.stringify(normalizedConfig.env, null, 2) : "",
+    args: formatArguments(normalizedConfig.args),
+    ...preservedFields(normalizedConfig),
+    env: JSON.stringify(normalizedConfig.env ?? normalizedConfig.environment, null, 2) ?? "",
     url: normalizedConfig.url ?? "",
-    headers: normalizedConfig.headers ? JSON.stringify(normalizedConfig.headers, null, 2) : "",
+    headers:
+      JSON.stringify(normalizedConfig.headers ?? normalizedConfig.http_headers, null, 2) ?? "",
     // JSON 模式会先转成 FormState 再保存；这里必须保留 timeoutMs，
     // 否则用户粘贴的 MCP tool 超时配置会被表单保存链路吞掉。
     timeoutMs:

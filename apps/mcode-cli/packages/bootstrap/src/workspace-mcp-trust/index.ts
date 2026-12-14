@@ -9,6 +9,7 @@ import {
 } from "@mcode/adapters/config";
 import { resolveWorkspaceHookTrustStorePath } from "@mcode/adapters/storage";
 import type {
+  McpConnectOptions,
   McpPort,
   McpServerConfig,
   McpServerStatus,
@@ -316,18 +317,22 @@ function guardPort(
   let deciding: Promise<void> = Promise.resolve();
   // 连接替换只有一个 owner；配置 A 的迟到握手不能覆盖配置 B 的执行映射。
   // 每个变更先同步登记自己的判定段，判定完成即调用 decided，再等连接握手。
-  const mutate = <T>(operation: (decided: () => void) => Promise<T>): Promise<T> => {
+  const mutate = <T>(
+    operation: (decided: () => void) => Promise<T>,
+    releaseAfterRegistration = false,
+  ): Promise<T> => {
+    const decision = Promise.withResolvers<void>();
     const result = mutationTail.then(async () => {
-      if (isClosed()) throw new Error("MCP port is closed");
-      const decision = Promise.withResolvers<void>();
       deciding = decision.promise;
       try {
+        if (isClosed()) throw new Error("MCP port is closed");
         return await operation(decision.resolve);
       } finally {
         decision.resolve();
       }
     });
-    mutationTail = result.catch(() => undefined);
+    // 池化批次在登记完所有租约后不再写映射。慢握手仍由原调用等待，不能阻塞下一次热添加。
+    mutationTail = releaseAfterRegistration ? decision.promise : result.catch(() => undefined);
     return result;
   };
   // reconcile 先释放工作区 server、等其他 server 握手后再重新连接；这段时间内对它的请求等它重连。
@@ -412,7 +417,10 @@ function guardPort(
           });
         };
       if (key === "connectConfiguredServers")
-        return async (servers: Record<string, McpServerConfig>, options = {}) => {
+        return async (
+          servers: Record<string, McpServerConfig>,
+          options: McpConnectOptions = {},
+        ) => {
           const frozen = JSON.parse(JSON.stringify(servers)) as Record<string, McpServerConfig>;
           return mutate(async (decided) => {
             configurations.clear();
@@ -432,6 +440,26 @@ function guardPort(
               )
                 workspaceServers[name] = config;
               else accepted[name] = config;
+            }
+            if (raw.synchronousLeaseRegistration) {
+              // 在提交点复查工作区声明。批准的实例和普通服务一起登记，避免先释放再等待
+              // 无关服务的整个握手周期。之后不再追加 connectServer，迟到的批次不能复活旧配置。
+              for (const [name, config] of Object.entries(workspaceServers)) {
+                if (await admitted(name)) accepted[name] = config;
+              }
+              if (isClosed()) throw new Error("MCP port is closed");
+              const { onRegistered, ...connectOptions } = options;
+              const pending = raw.connectConfiguredServers(accepted, {
+                ...connectOptions,
+                ...target,
+              });
+              decided();
+              onRegistered?.();
+              const snapshot = await pending;
+              return {
+                statuses: { ...snapshot.statuses, ...Object.fromEntries(blocked) },
+                tools: snapshot.tools.filter((tool) => isAdmitted(tool.serverName)),
+              };
             }
             const reconnected = Promise.withResolvers<void>();
             for (const name of Object.keys(workspaceServers))
@@ -457,7 +485,7 @@ function guardPort(
                 if (reconnecting.get(name) === reconnected.promise) reconnecting.delete(name);
               reconnected.resolve();
             }
-          });
+          }, raw.synchronousLeaseRegistration);
         };
       if (key === "status")
         return async () => {
