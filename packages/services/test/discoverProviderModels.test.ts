@@ -80,6 +80,13 @@ describe("Mcode 模型规则合成", () => {
     expect(specs?.reasoningLevel?.values).toEqual(["low", "medium", "high", "xhigh"]);
     expect(specs?.reasoningLevel?.map).toContain("thinkingLevel");
     expect(specs?.reasoningLevel?.map).toContain('"includeThoughts": true');
+    for (const id of ["models/gemini-4-carbon", "google/gemini-4-argon", "gemini-4-hydrogen"]) {
+      const google = resolution(id, "google-generative-ai").effectiveConfig.optionSpecs;
+      expect(google?.reasoningLevel?.map).toContain('"includeThoughts": true');
+      expect(google?.reasoningLevel?.map).toContain("thinkingLevel");
+      const interactions = resolution(id, "google-interactions").effectiveConfig.optionSpecs;
+      expect(interactions?.reasoningLevel?.map ?? "").not.toContain("includeThoughts");
+    }
     // Gemini 2.5 不发送 thinkingLevel，但开启思考时显式打开 includeThoughts 返回思考摘要。
     const gemini25Map = resolution("gemini-2.5-flash-lite", "google-generative-ai").effectiveConfig
       .optionSpecs?.reasoningLevel?.map;

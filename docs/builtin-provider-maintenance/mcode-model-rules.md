@@ -36,6 +36,8 @@ Mcode 自有的模型规则只存在于 `packages/provider/src/mcode-model-rules
 
 ### 3. Google Gemini 协议的请求参数映射
 
+v4.3.0 修复 Gemini 4 Carbon、Neon、Hydrogen、Argon 在上游具体规则覆盖思考映射后不再请求摘要的问题。`modelApiOverrides` 只补这四个系列的 Google generateContent 映射。保持上游档位、模板及个人覆盖的优先级，Interactions 和其他协议保持原样。
+
 仅对 `apiTypeMatch: google-generative-ai` 生效，不改变其余三种协议的请求体。
 
 | 选项 | 映射 |
