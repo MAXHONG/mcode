@@ -464,3 +464,77 @@ it("真实 stdio：慢握手期间热添加带空格路径的服务，发现完�
     await pool.close();
   }
 }, 15_000);
+
+it("首次自定义 MCP 不等待插件解包，插件就绪后保留用户连接", async () => {
+  const root = await setup();
+  await writeFile(
+    join(root, ".mcode/cli/config.json"),
+    JSON.stringify({
+      storage: { dir: join(root, "storage") },
+      plugins: { enabled: true },
+    }),
+  );
+  const gate = Promise.withResolvers<void>();
+  const plugins = vi.fn(async () => {
+    await gate.promise;
+    return {
+      commandRoots: [],
+      diagnostics: [],
+      hooks: {},
+      skillRoots: [],
+      plugins: [],
+      mcpServers: {
+        "plugin:local:extra": {
+          source: { kind: "plugin" },
+          type: "stdio",
+          command: "extra",
+        },
+      },
+    };
+  });
+  const starts: string[] = [];
+  const pool = createMcpConnectionPool({
+    idleGraceMs: 0,
+    createAdapter: ({ serverName }) => {
+      starts.push(serverName);
+      const status: McpServerStatus = {
+        status: "connected",
+        transport: "stdio",
+        toolCount: 0,
+        updatedAt: new Date().toISOString(),
+      };
+      return {
+        connectServer: async () => status,
+        status: async () => ({ [serverName]: status }),
+        listTools: async () => [],
+        close: async () => {},
+      } as unknown as McpPort;
+    },
+  });
+  const raw = pool.acquireLease();
+  const context = {
+    deps: { env: {}, mcpPort: raw, pluginPreparation: { resolvePlugins: plugins } },
+  } as unknown as McodeProtocolAgentServerContext;
+  const params = {
+    workspace: { workspacePath: root, workspaceKey: root },
+    progressive: true,
+    mcpServers: [{ name: "direct", command: "direct", scope: "user", args: [], env: [] }],
+  };
+  try {
+    const view = await listMcpServers(context, params);
+    expect(view.statuses.direct?.status).toBe("connected");
+    expect(view.pending).toBe(true);
+    expect(starts).toEqual(["direct"]);
+    gate.resolve();
+    await vi.waitFor(async () => {
+      const result = await listMcpServers(context, { ...params, mode: "status" });
+      expect(result.statuses["plugin:local:extra"]?.status).toBe("connected");
+      expect(result.pending).not.toBe(true);
+    });
+    expect(starts).toEqual(["direct", "plugin:local:extra"]);
+    expect(plugins).toHaveBeenCalledTimes(1);
+  } finally {
+    gate.resolve();
+    await pool.close();
+  }
+});

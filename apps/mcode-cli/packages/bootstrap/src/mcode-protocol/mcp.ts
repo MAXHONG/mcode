@@ -42,6 +42,7 @@ const MCP_OAUTH_AUTHORIZATION_STATUS_POLL_MS = 100;
 // 只在有进行中的批次时复用其配置，避免每次进度查询都重新发现插件、读取清单。
 // 归属是已经过工作区审核的设置端口，切换工作区后旧端口不再可达。
 const activeBatches = new WeakMap<McpPort, () => Promise<McodeMcpListResult>>();
+const initializedPluginSets = new WeakSet<McpPort>();
 
 export async function listMcpServers(
   context: McodeProtocolAgentServerContext,
@@ -73,26 +74,43 @@ export async function listMcpServers(
     },
     startupNow(),
   );
-  const pluginOutcome = await resolveStartupPlugins({
-    cliStorageRoot,
-    configResult,
-    env: context.deps.env,
-    logger: context.logger,
-    options: {
-      pluginPreparation: context.deps?.pluginPreparation,
-      pluginDiscovery: context.deps?.pluginDiscovery,
-      runtimeConfig: {
-        memory: { workspaceIdentity: params.workspace.workspaceIdentity },
-        remoteSessionId: params.workspace.remoteSessionId,
+  const loadPlugins = async (): Promise<Record<string, McpServerConfig>> => {
+    // 禁用插件时 discovery 的结果一定为空，不能先解包全部内置插件再丢弃。
+    if (!configResult.config.plugins.enabled) return {};
+    const outcome = await resolveStartupPlugins({
+      cliStorageRoot,
+      configResult,
+      env: context.deps.env,
+      logger: context.logger,
+      options: {
+        pluginPreparation: context.deps?.pluginPreparation,
+        pluginDiscovery: context.deps?.pluginDiscovery,
+        runtimeConfig: {
+          memory: { workspaceIdentity: params.workspace.workspaceIdentity },
+          remoteSessionId: params.workspace.remoteSessionId,
+        },
       },
-    },
-    startupTimer,
-    workingDirectory,
-  });
+      startupTimer,
+      workingDirectory,
+    });
+    return outcome.mcpServers;
+  };
+  const previous = context.deps.mcpPort && settingsPorts.get(context.deps.mcpPort);
+  // 首次访问先登记自定义服务。已有插件集合的工作区仍整体刷新，不能暂时释放活跃插件。
+  const deferPlugins = Boolean(
+    params.progressive &&
+    params.mode === "connect" &&
+    params.mcpServers?.length &&
+    context.deps.mcpPort?.synchronousLeaseRegistration &&
+    configResult.config.plugins.enabled &&
+    (previous?.workspaceKey !== params.workspace.workspaceKey ||
+      !initializedPluginSets.has(previous.port)),
+  );
+  const pluginServers = deferPlugins ? {} : await loadPlugins();
   const explicitMcpServersProvided = params.mcpServers !== undefined;
   const explicitRuntimeMcp = protocolMcpServersToRuntimeMcpConfig(params.mcpServers);
-  const configuredMcpServers = {
-    ...pluginOutcome.mcpServers,
+  let configuredMcpServers = {
+    ...pluginServers,
     // 设置页的本地 MCP 列表由 desktop main 解析 `.mcode` / `.agents` fallback，
     // session runtime 也使用这批 params.mcpServers。mcp/list 不能再只靠 agent createConfig，
     // 否则 `.agents` fallback 行会缺少 status snapshot 并被 UI 误标红。
@@ -102,7 +120,7 @@ export async function listMcpServers(
   };
   const trustedOfficialCuaServerNames = resolveTrustedOfficialCuaServerNames(
     configuredMcpServers,
-    pluginOutcome.mcpServers,
+    pluginServers,
   );
   const authority = createWorkspaceMcpTrust({
     workingDirectory,
@@ -191,6 +209,7 @@ export async function listMcpServers(
     // `protocol-settings` lease；不带 revalidate 时连接池会直接复用旧 entry 并返回陈旧快照，
     // 停掉的 HTTP MCP 会永远显示已连接（由 adapter 统一校验与恢复）。
     activeBatches.delete(mcpPort);
+    if (!deferPlugins) initializedPluginSets.add(mcpPort);
     const registered = Promise.withResolvers<void>();
     const connectPromise = mcpPort.connectConfiguredServers(
       omitMcpServers(
@@ -208,6 +227,7 @@ export async function listMcpServers(
     if (params.progressive) {
       // 等连接池确认租约已替换，不能靠延时猜测何时可以读取。每个握手仍由连接池独立推进。
       let pending = true;
+      let preparingPlugins = deferPlugins;
       let failure: unknown;
       const finished = connectPromise.then(
         () => {
@@ -220,7 +240,7 @@ export async function listMcpServers(
       );
       const read = async (): Promise<McodeMcpListResult> => {
         // 先取 pending。读取期间若刚好结束，下一次轮询会取到完整的终态。
-        const handshakePending = pending;
+        const handshakePending = pending || preparingPlugins;
         if (failure) {
           if (activeBatches.get(mcpPort) === read) activeBatches.delete(mcpPort);
           throw failure;
@@ -248,6 +268,37 @@ export async function listMcpServers(
       };
       await Promise.race([registered.promise, finished]);
       activeBatches.set(mcpPort, read);
+      if (deferPlugins && !failure) {
+        // 后台完成插件发现时只能补入仍属于当前工作区、本批次的连接。复用现有租约，
+        // 不对刚刚启动的用户服务二次 ping。注册仍经过同一个工作区准入层。
+        void loadPlugins()
+          .then(async (discovered) => {
+            if (
+              activeBatches.get(mcpPort) !== read ||
+              settingsPorts.get(context.deps.mcpPort!)?.port !== mcpPort
+            )
+              return;
+            initializedPluginSets.add(mcpPort);
+            if (Object.keys(discovered).length === 0) return;
+            configuredMcpServers = { ...discovered, ...configuredMcpServers };
+            const trusted = resolveTrustedOfficialCuaServerNames(configuredMcpServers, discovered);
+            await mcpPort.connectConfiguredServers(
+              omitMcpServers(configuredMcpServers, untrustedProjectMcpServers, trusted),
+              { workingDirectory, workspaceIdentity: params.workspace.workspaceIdentity },
+            );
+          })
+          .catch(() => {
+            // 插件准备失败不应清空已就绪的用户服务。下一次手动刷新会重新发现。
+            if (activeBatches.get(mcpPort) !== read) return;
+            initializedPluginSets.delete(mcpPort);
+            context.logger?.warn("MCP settings plugin discovery failed", {
+              event: "mcp.settings.plugin_discovery.failed",
+            });
+          })
+          .finally(() => {
+            preparingPlugins = false;
+          });
+      }
       return read();
     }
     const pendingAuthorizationSnapshot = await waitForOAuthAuthorizationSnapshot(
