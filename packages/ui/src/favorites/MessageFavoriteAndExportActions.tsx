@@ -125,6 +125,8 @@ export const MessageFavoriteAndExportActions = memo(function MessageFavoriteAndE
       if (!res.removed) return;
       indexStore?.invalidate();
       toast(intl.formatMessage({ id: "favorites.toast.removed" }), {
+        // 默认提示只显示文本，取消收藏后也要像收藏夹详情一样显示「撤销」按钮。
+        variant: "info",
         durationMs: 5000,
         actionLabel: intl.formatMessage({ id: "favorites.action.undo" }),
         onAction: () => {
