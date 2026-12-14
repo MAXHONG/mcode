@@ -251,7 +251,7 @@ export function applyMcpNodeFallbackEnv(
   fallback: McpNodeFallback | undefined,
   platform: NodeJS.Platform = process.platform,
 ): Record<string, string> {
-  if (!fallback) return env;
+  if (!fallback && platform !== "win32") return env;
 
   const pathApi = platform === "win32" ? win32 : posix;
   const pathDelimiter = platform === "win32" ? win32.delimiter : posix.delimiter;
@@ -261,6 +261,14 @@ export function applyMcpNodeFallbackEnv(
   );
   // 插入顺序最后的键是后合并进来的值（server 自己的 PATH 覆盖宿主 `Path` 时就是它）。
   const currentPath = (pathKeys.length > 0 ? env[pathKeys[pathKeys.length - 1]!] : undefined) ?? "";
+  // Windows 下即使没有内置 shim，SDK 注入的 PATH 也会遮住服务显式设置的 Path。
+  // 启动器和子进程要看见相同的搜索路径，且不能在未指定时把 SDK 默认 PATH 置空。
+  if (!fallback) {
+    if (!pathKeys.length) return env;
+    const normalized = { ...env };
+    for (const key of pathKeys) delete normalized[key];
+    return { ...normalized, PATH: currentPath };
+  }
   const entries = currentPath.split(pathDelimiter).filter(Boolean);
   const normalize = (value: string) => {
     const normalized = pathApi.normalize(value).replace(/[\\/]+$/, "");

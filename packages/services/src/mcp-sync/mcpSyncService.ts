@@ -101,6 +101,8 @@ export function createMcpSyncService(
 }
 
 export function resolveUserHomeDir(): string {
+  // Windows 设置和 CLI 必须读写同一用户目录，不能将 Git Bash 的 HOME 当作另一套配置。
+  if (process.platform === "win32") return homedir();
   return process.env.HOME?.trim() || process.env.USERPROFILE?.trim() || homedir();
 }
 

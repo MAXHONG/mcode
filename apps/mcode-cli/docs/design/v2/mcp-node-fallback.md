@@ -9,6 +9,8 @@ lets stdio MCP servers use that same runtime, plus a bundled npm, when the machi
 
 The user's own Node, npm and npx always win. The fallback only fills a gap.
 
+On Windows, use one uppercase `PATH` for command resolution and the spawned process even when the bundled fallback is absent. Honor a server's explicit `Path` override and leave the SDK default intact when no path was supplied.
+
 ## Scope
 
 In scope:

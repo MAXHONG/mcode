@@ -476,3 +476,13 @@ function resolveRunningNodeNpmRoot(): string | undefined {
       existsSync(join(candidate, "bin", "npx-cli.js")),
   );
 }
+
+it("Windows 没有内置 Node 回退时仍统一服务器 Path 与宿主 PATH", () => {
+  const env = { PATH: "C:\\Windows", Path: "C:\\Users\\Test User\\bin", EXTRA: "1" };
+  expect(applyMcpNodeFallbackEnv(env, undefined, "win32")).toEqual({
+    PATH: env.Path,
+    EXTRA: "1",
+  });
+  expect(applyMcpNodeFallbackEnv({ OTHER: "1" }, undefined, "win32")).toEqual({ OTHER: "1" });
+  expect(applyMcpNodeFallbackEnv(env, undefined, "linux")).toEqual(env);
+});
