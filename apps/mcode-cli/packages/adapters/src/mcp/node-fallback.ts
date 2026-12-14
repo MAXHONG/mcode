@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { access, chmod, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join, posix, win32 } from "node:path";
 import type { Logger } from "@mcode/contracts";
+import { atomicWritePrivateTextFile, withFileLock } from "@mcode/shared/node";
 
 /**
  * 桌面 agent 跑在 Electron Node 上时，stdio MCP 的 `node` / `npm` / `npx` 在用户机器没装 Node 时
@@ -135,7 +136,7 @@ function renderWindowsEnvGuard(envKey: string): string[] {
 
 /**
  * 内容一致（POSIX 还要求可执行位齐全）时不触碰文件；否则写唯一临时文件再 rename。
- * 并发的 agent 写入的是同一份字节，rename 谁赢都正确。
+ * Windows 的批处理文件只由一个写入者发布，避免多个 Agent 相互覆盖。
  */
 export async function ensureNodeFallbackShimDir(
   binDir: string,
@@ -149,13 +150,22 @@ async function ensureShimFile(binDir: string, shim: NodeFallbackShimFile): Promi
   const shimPath = join(binDir, shim.name);
   if (await isShimCurrent(shimPath, shim)) return;
 
+  if (!shim.executable) {
+    // Windows 上多个 Agent 同时替换 npm.cmd 会触发 EPERM，使进程一直缺少内置 Node。
+    // 只给冷启动和修复加锁，锁内复查，短暂占用由共享原子写入器重试。
+    await withFileLock(shimPath, async () => {
+      if (!(await isShimCurrent(shimPath, shim))) {
+        await atomicWritePrivateTextFile(shimPath, shim.content);
+      }
+    });
+    return;
+  }
+
   const temporaryPath = `${shimPath}.tmp-${process.pid}-${randomUUID()}`;
   try {
-    await writeFile(temporaryPath, shim.content, {
-      mode: shim.executable ? SHIM_EXECUTABLE_MODE : undefined,
-    });
+    await writeFile(temporaryPath, shim.content, { mode: SHIM_EXECUTABLE_MODE });
     // writeFile 的 mode 受 umask 影响，显式 chmod 保证可执行位。
-    if (shim.executable) await chmod(temporaryPath, SHIM_EXECUTABLE_MODE);
+    await chmod(temporaryPath, SHIM_EXECUTABLE_MODE);
     await rename(temporaryPath, shimPath);
   } catch (error) {
     await rm(temporaryPath, { force: true });
