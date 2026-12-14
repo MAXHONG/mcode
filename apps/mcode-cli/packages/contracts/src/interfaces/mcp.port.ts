@@ -435,6 +435,8 @@ export interface McpToolCatalogPort {
 
 /** 相同 `mcpConfigKey` 的连接请求只复用当前记录与连接任务，不探测、不重启失败连接。 */
 export interface McpConnectOptions {
+  /** 整批名称已登记且可读状态。只用于早期状态反馈，不表示握手完成。 */
+  onRegistered?: () => void;
   /**
    * authorization_code OAuth callback 的等待上限。
    * 普通 MCP timeoutMs 只约束协议请求，session 启动需要单独限制 OAuth 授权等待。
@@ -575,6 +577,8 @@ export interface McpElicitationPort {
 }
 
 export interface McpPort {
+  /** connectConfiguredServers 返回 Promise 前同步替换全部租约，迟到的握手不能改写租约。 */
+  readonly synchronousLeaseRegistration?: true;
   /** 只读重算工作区准入并通知会话投影，不连接、授权或重放工具。 */
   refreshWorkspaceTrustAdmission?(reannounce?: boolean): Promise<void>;
   /** 内存目录或连接状态变化；订阅不发起 I/O。 */

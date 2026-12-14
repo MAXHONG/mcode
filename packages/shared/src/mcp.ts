@@ -4,7 +4,7 @@
  */
 
 import type { SettingsDirectoryLocation } from "./settings-source.js";
-import type { McpServerFailureKind, WorkspaceMcpTrustReview } from "./mcode-protocol/index.js";
+import type { McpServerFailureKind, McodeMcpServerStatusSnapshot, WorkspaceMcpTrustReview } from "./mcode-protocol/index.js";
 
 // CUA official plugin 身份常量（port 自 feat；UI 设置面板 + bootstrap 复用以避免字面量漂移）。
 export const MCODE_CUA_OFFICIAL_PLUGIN_ID = "computer-use@zcode-plugins-official";
@@ -139,6 +139,7 @@ export interface McodeMcpServer {
   failureKind?: McpServerFailureKind;
   serverRequestId?: string;
   toolCount?: number;
+  tools?: McodeMcpServerStatusSnapshot["tools"];
   workspaceTrust?: WorkspaceMcpTrustReview;
   authorization?: {
     type: "oauth_authorization_code";

@@ -4,7 +4,14 @@ import {
   type McodeWorkspaceMcpTrustResult,
 } from "@mcode/shared";
 import { createConfig, resolvePath } from "@mcode/adapters/config";
-import type { Logger, McpConnectionSnapshot, McpPort, McpServerStatus } from "@mcode/contracts";
+import type {
+  Logger,
+  McpConnectionSnapshot,
+  McpPort,
+  McpServerConfig,
+  McpServerStatus,
+  McpToolDescriptor,
+} from "@mcode/contracts";
 import {
   mcodeMcpListParamsSchema,
   mcodeMcpListResultSchema,
@@ -32,12 +39,26 @@ const noopLogger: Logger = {
 const MCP_OAUTH_AUTHORIZATION_STATUS_WAIT_MS = 5_000;
 const MCP_OAUTH_AUTHORIZATION_STATUS_POLL_MS = 100;
 
+// 只在有进行中的批次时复用其配置，避免每次进度查询都重新发现插件、读取清单。
+// 归属是已经过工作区审核的设置端口，切换工作区后旧端口不再可达。
+const activeBatches = new WeakMap<McpPort, () => Promise<McodeMcpListResult>>();
+
 export async function listMcpServers(
   context: McodeProtocolAgentServerContext,
   rawParams: unknown,
 ): Promise<McodeMcpListResult> {
   const params = parseParams(mcodeMcpListParamsSchema, rawParams);
   const workingDirectory = params.workspace.workspacePath;
+  if (params.progressive && params.mode === "status" && context.deps.mcpPort) {
+    const current = settingsPorts.get(context.deps.mcpPort);
+    if (
+      current?.workspaceKey === params.workspace.workspaceKey &&
+      !current.controller.signal.aborted
+    ) {
+      const read = activeBatches.get(current.port);
+      if (read) return read();
+    }
+  }
   const configResult = createConfig({
     env: context.deps.env,
     workingDirectory,
@@ -145,7 +166,19 @@ export async function listMcpServers(
         untrustedProjectMcpServers,
       );
     }
-    return projectMcpListResult(await withReviews(statuses));
+    const reviewed = await withReviews(statuses);
+    const tools =
+      params.progressive && current && !current.controller.signal.aborted
+        ? await current.port.listTools()
+        : undefined;
+    if (tools && current?.controller.signal.aborted) {
+      return projectMcpListResult(
+        await withReviews(
+          await listMcpServerStatuses(undefined, configuredMcpServers, untrustedProjectMcpServers),
+        ),
+      );
+    }
+    return projectMcpListResult(reviewed, tools, configuredMcpServers);
   }
 
   const mcpPort = context.deps.mcpPort
@@ -157,6 +190,8 @@ export async function listMcpServers(
     // 默认/connect 模式服务的是设置页刷新这类"重新探测"诉求，而 mcpPort 是进程级
     // `protocol-settings` lease；不带 revalidate 时连接池会直接复用旧 entry 并返回陈旧快照，
     // 停掉的 HTTP MCP 会永远显示已连接（由 adapter 统一校验与恢复）。
+    activeBatches.delete(mcpPort);
+    const registered = Promise.withResolvers<void>();
     const connectPromise = mcpPort.connectConfiguredServers(
       omitMcpServers(
         configuredMcpServers,
@@ -165,10 +200,56 @@ export async function listMcpServers(
       ),
       {
         revalidate: true,
+        ...(params.progressive ? { onRegistered: registered.resolve } : {}),
         workingDirectory,
         workspaceIdentity: params.workspace.workspaceIdentity,
       },
     );
+    if (params.progressive) {
+      // 等连接池确认租约已替换，不能靠延时猜测何时可以读取。每个握手仍由连接池独立推进。
+      let pending = true;
+      let failure: unknown;
+      const finished = connectPromise.then(
+        () => {
+          pending = false;
+        },
+        (error: unknown) => {
+          pending = false;
+          failure = error;
+        },
+      );
+      const read = async (): Promise<McodeMcpListResult> => {
+        // 先取 pending。读取期间若刚好结束，下一次轮询会取到完整的终态。
+        const handshakePending = pending;
+        if (failure) {
+          if (activeBatches.get(mcpPort) === read) activeBatches.delete(mcpPort);
+          throw failure;
+        }
+        const statuses = await listMcpServerStatuses(
+          mcpPort,
+          configuredMcpServers,
+          untrustedProjectMcpServers,
+        );
+        const reviewed = await withReviews(statuses);
+        const tools = await mcpPort.listTools();
+        if (
+          activeBatches.get(mcpPort) !== read ||
+          settingsPorts.get(context.deps.mcpPort!)?.port !== mcpPort
+        ) {
+          return projectMcpListResult({});
+        }
+        // revalidate 会立即返回旧批次仍在握手的记录。仅看新批次的 promise
+        // 会让这些服务在界面上永久转圈，即使它们随后已经发现了工具。
+        const followUp =
+          handshakePending ||
+          Object.values(reviewed).some((status) => status.status === "connecting");
+        if (!followUp) activeBatches.delete(mcpPort);
+        return projectMcpListResult(reviewed, tools, configuredMcpServers, followUp);
+      };
+      await Promise.race([registered.promise, finished]);
+      activeBatches.set(mcpPort, read);
+      return read();
+    }
     const pendingAuthorizationSnapshot = await waitForOAuthAuthorizationSnapshot(
       mcpPort,
       connectPromise,
@@ -195,15 +276,42 @@ export async function listMcpServers(
   return projectMcpListResult(await withReviews(statuses));
 }
 
-function projectMcpListResult(statuses: Record<string, McpServerStatus>): McodeMcpListResult {
+function projectMcpListResult(
+  statuses: Record<string, McpServerStatus>,
+  tools?: McpToolDescriptor[],
+  configs?: Record<string, McpServerConfig>,
+  pending = false,
+): McodeMcpListResult {
+  // 只从已经发现的目录读取；展开列表不启动进程，也不向渲染层转发输入 schema 和 _meta。
+  const groups = Map.groupBy(tools ?? [], (tool) => tool.serverName);
   // runtime 的诊断码不属于 App 状态协议；即使值为 undefined，直接透传也会触发严格 schema 拒绝。
   // 三种返回路径共用投影，只移除这个内部字段，其余公开字段仍严格校验。
   return mcodeMcpListResultSchema.parse({
+    ...(pending ? { pending: true } : {}),
     statuses: Object.fromEntries(
-      Object.entries(statuses).map(([name, { errorCode: _errorCode, ...status }]) => [
-        name,
-        status,
-      ]),
+      Object.entries(statuses).map(([name, { errorCode: _errorCode, ...status }]) => {
+        if (!tools) return [name, status];
+        const scope = configs?.[name]?.source?.kind;
+        const ready = status.status === "connected" && !status.authorization;
+        const list = ready
+          ? (groups.get(name) ?? []).map((tool) => {
+              const description = tool.description?.trim().slice(0, 600);
+              return {
+                name: tool.toolName,
+                ...(description ? { description } : {}),
+                ...(tool.visibility && !tool.visibility.includes("model") ? { appOnly: true } : {}),
+              };
+            })
+          : undefined;
+        return [
+          name,
+          {
+            ...status,
+            ...(scope ? { scope } : {}),
+            ...(list && list.length === status.toolCount ? { tools: list } : {}),
+          },
+        ];
+      }),
     ),
   });
 }

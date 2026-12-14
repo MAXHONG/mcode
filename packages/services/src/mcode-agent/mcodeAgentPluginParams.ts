@@ -35,6 +35,7 @@ export interface McodeAgentPluginViewParams extends McodeAgentWorkspaceTarget {
 export interface McodeAgentListMcpServerStatusesParams extends McodeAgentWorkspaceTarget {
   mcpServers?: McodeAgentMcpServer[];
   mode?: McodeMcpListMode;
+  progressive?: boolean;
 }
 
 export interface McodeAgentAddPluginMarketplaceParams extends McodeAgentPluginMutationTarget {
