@@ -31,6 +31,29 @@ env:
   NODE_OPTIONS: --max-old-space-size=6144
 
 jobs:
+  mcp-windows:
+    name: Windows MCP discovery
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.14.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsc -b packages/shared
+      - run: pnpm --filter "@mcode/bootstrap..." build
+      - name: Check Windows Path handling and live stdio tool discovery
+        run: |
+          pnpm --dir apps/mcode-cli/packages/adapters exec vitest run tests/mcp-node-fallback.test.ts tests/mcp-connection-pool.test.ts
+          pnpm --dir apps/mcode-cli/packages/bootstrap exec vitest run tests/mcp-settings-workspace-switch.test.ts tests/mcp-protocol.test.ts
+
   checks:
     name: Lint / architecture / typecheck
     runs-on: ubuntu-22.04
