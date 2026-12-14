@@ -51,3 +51,7 @@ xcrun stapler validate Mcode.dmg
 - 补发缺失平台：Actions → Release Desktop → Run workflow，`Use workflow from` 选对应标签（如 `v3.15.5`），`tag` 填同一标签，`platforms` 填 `mac-x64`（可多个，逗号分隔：`mac-arm64, mac-x64, win-x64, win-arm64, linux-x64, linux-arm64`）。工作流只构建这些平台，取回已有 Release 的 `latest*.yml` 与 `SHA256SUMS.txt` 合并后追加上传，不改动其他平台的资产。
 - 公证通过后的 staple / validate 会访问苹果 CloudKit，偶发网络中断（`Error 68`）时工作流自动重试 5 次（打包阶段的 .app staple、dmg staple 与签名校验都会重试）。补发的平台构建失败时不会改动已有 Release。
 - 苹果那边的提交记录：`xcrun notarytool history --key AuthKey_XXXX.p8 --key-id <Key ID> --issuer <Issuer ID>`；被拒时 `xcrun notarytool log <提交 ID> ...` 查看原因。
+
+## 公证后的更新清单
+
+公证票据会改变 DMG 的大小和 SHA-512。每个 macOS 构建在 staple 完成后、上传附件前，使用 `scripts/ci/fix-update-manifests.mjs` 按最终文件核对本架构的更新清单。这样 GitHub Release 及单架构补发均使用最终值。官网发布前仍校验合并后的完整清单。验收时核对两架构的 DMG 和 ZIP，第二次运行应当没有修改。
