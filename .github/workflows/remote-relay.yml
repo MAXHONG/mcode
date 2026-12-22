@@ -1,30 +1,64 @@
 name: Deploy remote relay (remote.hjh.im)
 
 # 手动部署 Mcode 自建远控中转 + 手机页到 Cloudflare。需要仓库 Secrets：
-# CLOUDFLARE_API_TOKEN、CLOUDFLARE_ACCOUNT_ID。
+# CLOUDFLARE_API_TOKEN（Workers 编辑权限）、CLOUDFLARE_ACCOUNT_ID。
+# 同时发布两份手机页：当前代码构建的给 4.x 电脑端，v3.15.7 标签构建的给 3.15.x 电脑端
+# （两代协议互不兼容，见 deploy/remote-relay/README.md）。
 on:
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: remote-relay
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: v3.15.7
+          path: .legacy-page-src
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24.14.0
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: node deploy/remote-relay/scripts/build-page.mjs
+      - name: Build current page
+        run: node deploy/remote-relay/scripts/build-page.mjs
         env:
           NODE_OPTIONS: --max-old-space-size=8192
-      - run: npx wrangler@4 deploy
+      - name: Build legacy page (v3.15.7)
+        working-directory: .legacy-page-src
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          node deploy/remote-relay/scripts/build-page.mjs
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+      - run: node deploy/remote-relay/scripts/add-legacy-page.mjs .legacy-page-src/deploy/remote-relay/dist/remote/v4
+      # 先在本机 workerd 里跑协议和页面分流测试，失败就不部署。
+      - name: Test before deploy
+        working-directory: deploy/remote-relay
+        run: |
+          npx --yes wrangler@4 dev --local --ip 127.0.0.1 --port 8787 > "$RUNNER_TEMP/wrangler-dev.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          curl --silent --show-error --fail --retry 60 --retry-delay 1 --retry-all-errors http://127.0.0.1:8787/healthz \
+            || { cat "$RUNNER_TEMP/wrangler-dev.log"; exit 1; }
+          node --test test/relay.test.mjs test/page.test.mjs
+      - run: npx --yes wrangler@4 deploy
         working-directory: deploy/remote-relay
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      - run: RELAY_WS_URL=wss://remote.hjh.im/ws node --test deploy/remote-relay/test/relay.test.mjs
+      - name: Test production
+        working-directory: deploy/remote-relay
+        run: node --test test/relay.test.mjs test/page.test.mjs
+        env:
+          RELAY_WS_URL: wss://remote.hjh.im/ws
+          PAGE_ORIGIN: https://remote.hjh.im
