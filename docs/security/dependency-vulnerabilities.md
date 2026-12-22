@@ -36,6 +36,12 @@ GHSA-6qxp-vccf-f47h 的 SDK 修复不覆盖直接调用 `refreshAuthorization()`
 - 没有 issuer 的旧记录在下一次刷新成功时补上绑定。这一次刷新仍使用 MCP 服务当时指向的授权服务器。
 - `client_credentials` 配置没有可比对的 issuer，仍由 MCP 服务决定授权服务器。需要先设计 `expectedIssuer` 配置项，暂未处理；只为信任的服务填写 `clientSecret`。
 
+### cross-spawn 7.1 在 Windows 上的行为变化
+
+7.1 起，`command` 整串被当作一个程序名。以前在 Windows 上把整条命令写进 `command`（如 `uvx mcp-server-time`）碰巧能用，升级后会报 ENOENT。适配层的 `windows-command-line.ts` 会把这种写法拆成命令和参数，只处理以裸命令名开头的情况，其他平台不变。
+
+再升级 `cross-spawn` 或 MCP SDK 时，确认 CI 的 “Windows MCP discovery” 通过：它会在 Windows 上用 `.cmd` 启动真实 MCP 服务，核对服务收到的参数。
+
 ## 暂缓项
 
 | 依赖                  | 高危数       | 为什么可以缓                                                                                                                                                                                        | 何时处理                                   |

@@ -504,7 +504,11 @@ describe.runIf(!isPosix)("Windows command shims (real processes)", () => {
     "中文 参数",
   ];
 
-  it("starts a stdio MCP server through a .cmd shim and keeps every argument intact", async () => {
+  /** 建一个 npm 风格的 probe.cmd，返回服务实际收到的参数。 */
+  async function connectProbe(config: {
+    args: string[];
+    command: (root: string) => string;
+  }): Promise<unknown> {
     const root = join(await makeTempRoot("mcode-cmd-shim-"), "tools (x86)");
     await mkdir(root);
     const mcpServerModule = import.meta.resolve("@modelcontextprotocol/server");
@@ -524,21 +528,33 @@ describe.runIf(!isPosix)("Windows command shims (real processes)", () => {
       `@echo off\r\n"${process.execPath}" "%~dp0server.mjs" %*\r\n`,
     );
     const adapter = createMcpAdapter();
-
     try {
       await expect(
         adapter.connectServer("shim", {
-          args,
-          command: join(root, "probe"),
+          args: config.args,
+          command: config.command(root),
+          env: { PATH: `${root};${process.env.PATH ?? ""}` },
           timeoutMs: 20_000,
           type: "stdio",
         }),
       ).resolves.toMatchObject({ status: "connected" });
       const [tool] = await adapter.listTools();
-      expect(JSON.parse(tool!.description!)).toEqual(args);
+      return JSON.parse(tool!.description!);
     } finally {
       await adapter.close();
     }
+  }
+
+  it("starts a stdio MCP server through a .cmd shim and keeps every argument intact", async () => {
+    await expect(connectProbe({ args, command: (root) => join(root, "probe") })).resolves.toEqual(
+      args,
+    );
+  }, 30_000);
+
+  it("keeps configs working that put the whole command line into command", async () => {
+    await expect(
+      connectProbe({ args: ["last"], command: () => 'probe -y @scope/pkg "two words"' }),
+    ).resolves.toEqual(["-y", "@scope/pkg", "two words", "last"]);
   }, 30_000);
 });
 
