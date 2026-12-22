@@ -16,6 +16,7 @@
    - 桌面端与 Linux Web 端自动更新检测间隔保持 3 分钟；
    - Linux Web 在线升级 `/api/web-update/*` 与 CLI `mcode update` 完整保留并回归通过；
    - Linux 桌面保留「先安装校验、再退出重启」（`packages/desktop/src/main/linux-update-installer/`，见 `docs/desktop/linux-update-install-first.md`）：严禁恢复为退出阶段由 electron-updater 同步提权，严禁 Linux 用 `app.relaunch()` 重启（继承 `NoNewPrivs` 导致 pkexec 失败、重启仍是旧版）。
+8. **手机远控页**：同步上游，或改动远控协议、`packages/web` 手机页后，发版时运行 `remote-relay.yml` 工作流重新部署 `remote.hjh.im`，并用新版电脑端扫码验证。安装包更新了而手机页没更新，扫码会停在“桌面端响应超时”（见 `deploy/remote-relay/README.md`）。
 
 令牌、密钥只通过环境变量 / 临时文件使用，绝不写入仓库、提交信息、git 配置或日志。
 
