@@ -1,12 +1,18 @@
 name: CI (test build)
 
-# 开发分支的检查与测试安装包，不发布 Release、不签名、不同步官网。
-# - 推送 genspark_ai_developer：跑 lint / 架构检查 / 类型检查 / 单测，并打 Windows x64 测试包
-# - 手动触发（工作流合并到 main 之后可用）：可指定要打包的平台
+# 合并前检查与测试安装包，不发布 Release、不签名、不同步官网。
+# - 指向 main 的 PR、推送 main：跑全部检查，不打安装包。“PR checks” 是汇总结果，
+#   main 的分支保护只需要求它一个（规则见 docs/github-actions.md）
+# - 推送 genspark_ai_developer：同样的检查，外加 Windows x64 测试包
+# - 手动触发：可指定要打包的平台
 # 产物在本次运行的 Artifacts 里，保留 7 天。正式发布仍走 release-desktop.yml。
 on:
+  pull_request:
+    branches:
+      - main
   push:
     branches:
+      - main
       - genspark_ai_developer
   workflow_dispatch:
     inputs:
@@ -79,10 +85,73 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Lint
         run: pnpm run lint
+      # PR 与 main 的合并基线比较；推送到 main 时 HEAD 就是 main，需要用推送前的提交作基线。
       - name: Architecture check
+        env:
+          CI_COMMIT_BEFORE_SHA: ${{ github.event.before }}
         run: pnpm run architecture:check -- --changed
       - name: Typecheck
         run: pnpm typecheck
+
+  # 发版流程里“构建命令行 / Web 发行包 + 冒烟”这一步的合并前版本。
+  # v3.15.4、v3.15.6、v4.0.0、v4.0.1 都是合并、打标签之后才在这一步发现代码问题。
+  cli-bundle:
+    name: CLI / Web bundle smoke test
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    env:
+      MCODE_ENV: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.14.0
+          cache: pnpm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Release script tests
+        run: node --test scripts/mcode-distribution.test.mjs scripts/test/merge-update-manifests.test.mjs scripts/test/notarize-submit.test.mjs
+      - name: Build mcode bundle
+        env:
+          NODE_ENV: production
+        run: pnpm build:mcode
+      - name: Smoke test bundle (TUI + Web + token + WebSocket origin)
+        shell: bash
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          node scripts/mcode-distribution-smoke.mjs "dist/mcode/releases/$VERSION/mcode-$VERSION.tar.gz"
+
+  # 原生 Computer Use 守护进程按平台条件编译，只在一个系统上编译发现不了别的系统的错误
+  # （v4.0.14 打完标签后 Linux 与 Windows 才编译失败，整个版本没有发出来）。
+  cua-daemon:
+    name: Native daemon (${{ matrix.os }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: linux, runner: ubuntu-22.04 }
+          - { os: win, runner: windows-latest }
+          - { os: mac, runner: macos-15 }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.14.0
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build native Computer Use daemon
+        run: node packages/mcode-cua/scripts/build-native-daemon.mjs --os ${{ matrix.os }}
 
   # Mcode 方案 B：验证远程开发组件可以自建（四个平台的 mcode-server 包 + descriptor）。
   remote-assets:
@@ -161,7 +230,8 @@ jobs:
     steps:
       - id: plan
         env:
-          PLATFORMS: ${{ inputs.platforms || 'win-x64' }}
+          # 只有手动触发和开发分支推送才打测试包；PR 与 main 只跑检查。
+          PLATFORMS: ${{ inputs.platforms || (github.ref_name == 'genspark_ai_developer' && 'win-x64') || 'none' }}
         run: |
           ALL='[
             {"name":"macOS arm64","runner":"macos-15","os":"mac","arch":"arm64"},
@@ -251,3 +321,18 @@ jobs:
           path: test-artifacts/*
           if-no-files-found: error
           retention-days: 7
+
+  # 汇总：分支保护只要求这一个检查，以后增删 job 不用改仓库设置。
+  pr-checks:
+    name: PR checks
+    needs: [mcp-windows, checks, cli-bundle, cua-daemon, remote-assets, unit-tests]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every check to pass
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.value.result)\t\(.key)"'
+          echo "$RESULTS" | jq -e 'all(.[]; .result == "success")' > /dev/null \
+            || { echo "::error::有检查没有通过，见上面的列表"; exit 1; }
