@@ -1,0 +1,151 @@
+name: TEMP PR 41 platform smoke
+
+# 临时工作流：只为 PR 41 在真实 Windows / macOS 上验证依赖升级，合并前删除。
+on:
+  push:
+    branches:
+      - claude/project-thread-44ruxe
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tmp-pr41-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HUSKY: "0"
+  NODE_OPTIONS: --max-old-space-size=6144
+
+jobs:
+  mcp:
+    name: MCP ${{ matrix.os }} ${{ matrix.side }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15]
+        side: [before, after]
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.side == 'before' && '8ba8ec010b23bc1f012d5b559f6e0fd7dab99700' || github.sha }}
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: .smoke
+          sparse-checkout: .github/tmp-smoke
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.14.0
+          cache: pnpm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm prepare:desktop-runtime
+      - name: Agent launches local MCP servers
+        shell: bash
+        env:
+          EXPECT_ELECTRON: "1"
+          SMOKE_TIMEOUT: "120000"
+        run: |
+          node -p "'cross-spawn ' + require('cross-spawn/package.json').version + ', electron ' + require('electron/package.json').version"
+          node .smoke/.github/tmp-smoke/agent-mcp-smoke.mjs "$(node -p "require('electron')")" "$(ls packages/desktop/bundled-agents/*/glm/mcode.cjs)"
+      - name: Adapter MCP tests
+        if: always()
+        shell: bash
+        run: |
+          cd apps/mcode-cli/packages/adapters
+          pnpm exec vitest run tests/mcp tests/stdio-transport.test.ts tests/windows-job-object.test.ts tests/plugin-mcp-isolation.test.ts --reporter=json --outputFile="$RUNNER_TEMP/report.json" || true
+          node "$GITHUB_WORKSPACE/.smoke/.github/tmp-smoke/compare-tests.mjs" "$RUNNER_TEMP/report.json"
+
+  package:
+    name: Package and launch ${{ matrix.os }}-${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: win, arch: x64, runner: windows-latest }
+          - { os: mac, arch: arm64, runner: macos-15 }
+    env:
+      MCODE_TARGET_OS: ${{ matrix.os }}
+      MCODE_TARGET_ARCH: ${{ matrix.arch }}
+      MCODE_ENV: production
+      NODE_ENV: production
+      MCODE_AUTO_UPDATE: "0"
+      ELECTRON_MIRROR: https://github.com/electron/electron/releases/download/
+      ELECTRON_BUILDER_BINARIES_MIRROR: https://github.com/electron-userland/electron-builder-binaries/releases/download/
+      MCODE_SKIP_REMOTE_ASSETS: "1"
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.14.0
+          cache: pnpm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm prepare:desktop-runtime
+      - run: pnpm run build:bootstrap
+      - name: Bundle desktop installer
+        shell: bash
+        run: |
+          pnpm bundle:desktop -- --os "$MCODE_TARGET_OS" --arch "$MCODE_TARGET_ARCH" --skip-prepare --skip-build
+          ls -la packages/desktop/dist
+      - name: Launch packaged app
+        shell: bash
+        run: |
+          mkdir -p shots
+          APP=$(ls -d packages/desktop/dist/win-unpacked/Mcode.exe packages/desktop/dist/mac*/Mcode.app/Contents/MacOS/Mcode 2>/dev/null | head -1)
+          echo "$APP"
+          env -u NODE_ENV -u MCODE_ENV node .github/tmp-smoke/app-launch-smoke.mjs "$APP" shots/packaged.png
+      - name: Packaged agent launches local MCP servers
+        if: always()
+        shell: bash
+        env:
+          EXPECT_ELECTRON: "1"
+          SMOKE_TIMEOUT: "120000"
+        run: |
+          APP=$(ls -d packages/desktop/dist/win-unpacked/Mcode.exe packages/desktop/dist/mac*/Mcode.app/Contents/MacOS/Mcode 2>/dev/null | head -1)
+          AGENT=$(ls -d packages/desktop/dist/win-unpacked/resources/glm/mcode.cjs packages/desktop/dist/mac*/Mcode.app/Contents/Resources/glm/mcode.cjs 2>/dev/null | head -1)
+          env -u NODE_ENV -u MCODE_ENV node .github/tmp-smoke/agent-mcp-smoke.mjs "$PWD/$APP" "$PWD/$AGENT"
+      - name: Install with the NSIS installer and launch
+        if: always() && matrix.os == 'win'
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          $setup = Get-ChildItem packages/desktop/dist/*.exe | Where-Object Name -notmatch 'elevate|uninstall' | Select-Object -First 1
+          Write-Host $setup.FullName
+          $p = Start-Process $setup.FullName -ArgumentList '/S' -PassThru
+          if (-not $p.WaitForExit(300000)) { throw '安装超过 5 分钟' }
+          Write-Host "installer exit $($p.ExitCode)"
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs","$env:ProgramFiles" -Recurse -Filter Mcode.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) { throw '安装后找不到 Mcode.exe' }
+          Write-Host $exe.FullName
+          Remove-Item Env:NODE_ENV, Env:MCODE_ENV
+          Get-Process Mcode -ErrorAction SilentlyContinue | Stop-Process -Force
+          node .github/tmp-smoke/app-launch-smoke.mjs $exe.FullName shots/installed.png
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tmp-shots-${{ matrix.os }}-${{ matrix.arch }}
+          path: shots
+          retention-days: 3
