@@ -122,7 +122,7 @@ it("精确锁定 Electron 44 与配套打包更新工具链", async () => {
     await readFile(new URL("../package.json", import.meta.url), "utf8"),
   );
 
-  expect(desktopPackage.devDependencies.electron).toBe("44.7.0");
+  expect(desktopPackage.devDependencies.electron).toBe("44.13.3");
   expect(desktopPackage.devDependencies["electron-builder"]).toBe("26.17.0");
   expect(desktopPackage.dependencies["electron-updater"]).toBe("6.8.10");
   expect(require("electron-builder/package.json").version).toBe("26.17.0");

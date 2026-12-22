@@ -8,6 +8,10 @@ macOS 最低版本为 13.0；Windows/Linux 保留既有 x64/arm64 发布矩阵�
 不改变 Agent 协议、任务 schema、远端 Node、编译 target、浏览器承载方式或文件选择交互。
 不同时升级无兼容阻塞的 builder、updater、Playwright 或 WDIO。
 
+> 2026-12-22 安全更新：在 44 系列内升到 44.13.3（Chromium 152.0.7977.169、Node 24.24.0，ABI 仍为 149），
+> `electron-to-chromium` 同步固定到 1.5.513。原因与其余依赖见[依赖漏洞处理](../security/dependency-vulnerabilities.md)。
+> 下文的 44.7.0 是当时的验收记录，保持不变。
+
 ## 2026-10-14 收口验收范围
 
 用户要求缩小范围。此范围取代此前“逐项关闭全量正式集失败”的推进方式；原 177 文件整轮、CLI/根全量及后续定向结果保留为历史证据，不要求重跑，也不把所有失败修完作为升级完成条件。

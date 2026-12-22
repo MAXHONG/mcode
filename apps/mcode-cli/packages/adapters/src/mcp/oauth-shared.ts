@@ -72,10 +72,14 @@ export async function loadDiscoveryRecord(
   return state;
 }
 
-function issuersMatch(state: OAuthDiscoveryState, expectedIssuer: string): boolean {
-  const cachedIssuer = state.authorizationServerMetadata?.issuer ?? state.authorizationServerUrl;
-  if (!cachedIssuer) return false;
-  return normalizeIssuer(cachedIssuer) === normalizeIssuer(expectedIssuer);
+export function discoveryIssuer(state: OAuthDiscoveryState): string {
+  return state.authorizationServerMetadata?.issuer ?? state.authorizationServerUrl;
+}
+
+export function issuersMatch(state: OAuthDiscoveryState, expectedIssuer: string): boolean {
+  const actualIssuer = discoveryIssuer(state);
+  if (!actualIssuer) return false;
+  return normalizeIssuer(actualIssuer) === normalizeIssuer(expectedIssuer);
 }
 
 function normalizeIssuer(value: string): string {

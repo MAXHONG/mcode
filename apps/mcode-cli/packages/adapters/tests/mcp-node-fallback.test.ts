@@ -488,6 +488,76 @@ describe.runIf(isPosix)("node fallback shims (real processes)", () => {
   });
 });
 
+// npx、uvx 等在 Windows 上是 .cmd，经 cmd.exe 启动，参数转义由 cross-spawn 负责；
+// 用 node.exe 启动的用例走不到这条路径，升级 cross-spawn 或 MCP SDK 时靠这里发现问题。
+describe.runIf(!isPosix)("Windows command shims (real processes)", () => {
+  const args = [
+    "two words",
+    "",
+    "a&b|c<d>e",
+    "100%",
+    "%PATH%",
+    "(x86)",
+    'say "hi"',
+    '{"a":"b c"}',
+    "C:\\Program Files\\x\\",
+    "中文 参数",
+  ];
+
+  /** 建一个 npm 风格的 probe.cmd，返回服务实际收到的参数。 */
+  async function connectProbe(config: {
+    args: string[];
+    command: (root: string) => string;
+  }): Promise<unknown> {
+    const root = join(await makeTempRoot("mcode-cmd-shim-"), "tools (x86)");
+    await mkdir(root);
+    const mcpServerModule = import.meta.resolve("@modelcontextprotocol/server");
+    const stdioServerTransportModule = import.meta.resolve("@modelcontextprotocol/server/stdio");
+    await writeFile(
+      join(root, "server.mjs"),
+      [
+        `import { McpServer } from ${JSON.stringify(mcpServerModule)};`,
+        `import { StdioServerTransport } from ${JSON.stringify(stdioServerTransportModule)};`,
+        "const server = new McpServer({ name: 'cmd-shim-test', version: '1.0.0' });",
+        "server.registerTool('argv', { description: JSON.stringify(process.argv.slice(2)), inputSchema: {} }, async () => ({ content: [] }));",
+        "await server.connect(new StdioServerTransport());",
+      ].join("\n"),
+    );
+    await writeFile(
+      join(root, "probe.cmd"),
+      `@echo off\r\n"${process.execPath}" "%~dp0server.mjs" %*\r\n`,
+    );
+    const adapter = createMcpAdapter();
+    try {
+      await expect(
+        adapter.connectServer("shim", {
+          args: config.args,
+          command: config.command(root),
+          env: { PATH: `${root};${process.env.PATH ?? ""}` },
+          timeoutMs: 20_000,
+          type: "stdio",
+        }),
+      ).resolves.toMatchObject({ status: "connected" });
+      const [tool] = await adapter.listTools();
+      return JSON.parse(tool!.description!);
+    } finally {
+      await adapter.close();
+    }
+  }
+
+  it("starts a stdio MCP server through a .cmd shim and keeps every argument intact", async () => {
+    await expect(connectProbe({ args, command: (root) => join(root, "probe") })).resolves.toEqual(
+      args,
+    );
+  }, 30_000);
+
+  it("keeps configs working that put the whole command line into command", async () => {
+    await expect(
+      connectProbe({ args: ["last"], command: () => 'probe -y @scope/pkg "two words"' }),
+    ).resolves.toEqual(["-y", "@scope/pkg", "two words", "last"]);
+  }, 30_000);
+});
+
 /** 当前 Node 安装自带的 npm（nvm / mise / 官方安装包布局）；没有时跳过真实 npm 用例。 */
 function resolveRunningNodeNpmRoot(): string | undefined {
   const nodeDir = dirname(process.execPath);

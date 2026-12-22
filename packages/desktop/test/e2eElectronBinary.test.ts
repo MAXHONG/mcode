@@ -15,10 +15,10 @@ afterEach(async () => {
 });
 
 describe("E2E Electron binary preflight", () => {
-  it("ChromeDriver 映射覆盖 Electron 44.7.0 的真实 Chromium 版本", () => {
+  it("ChromeDriver 映射覆盖 Electron 44.13.3 的真实 Chromium 版本", () => {
     const require = createRequire(import.meta.url);
     const { electronToChromium } = require("electron-to-chromium");
-    expect(electronToChromium("44.7.0")).toBe("152.0.7977.130");
+    expect(electronToChromium("44.13.3")).toBe("152.0.7977.169");
   });
   it("loads local E2E env before reading timeout and resolving Electron", () => {
     const wdioSource = readFileSync(new URL("../wdio.conf.ts", import.meta.url), "utf8");

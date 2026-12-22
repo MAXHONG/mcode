@@ -21,6 +21,7 @@ export type McpOAuthInteractiveRequiredReason =
   | "invalid_grant"
   | "invalid_client"
   | "insufficient_scope"
+  | "issuer_mismatch"
   | "unauthorized"
   | "legacy_provider_seam";
 

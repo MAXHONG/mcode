@@ -1,9 +1,9 @@
 # Official Guides
 
 > **Mcode repository notice:** this directory is a vendored Electron upstream development-branch
-> snapshot, not the authoritative documentation for this project's installed Electron **44.7.0**.
+> snapshot, not the authoritative documentation for this project's installed Electron **44.13.3**.
 > It contains APIs and behavior from a different upstream snapshot. For implementation decisions,
-> use the installed `node_modules/electron/electron.d.ts` and Electron v44.7.0 tagged documentation.
+> use the installed `node_modules/electron/electron.d.ts` and Electron v44.13.3 tagged documentation.
 > This mirror is not self-contained and is not built as part of the Mcode workspace.
 
 Please make sure that you use the documents that match your Electron version.

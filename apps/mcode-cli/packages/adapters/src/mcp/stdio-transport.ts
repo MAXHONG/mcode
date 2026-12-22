@@ -4,6 +4,8 @@ import {
 } from "@modelcontextprotocol/client/stdio";
 import type { JSONRPCMessage } from "@modelcontextprotocol/client";
 import type { ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
+import { win32 } from "node:path";
 import { terminateMcpStdioProcessTree } from "./process-tree.js";
 import {
   attachProcessToWindowsJobObject,
@@ -57,7 +59,7 @@ export class ProcessTreeStdioClientTransport extends StdioClientTransport {
     server: ProcessTreeStdioServerParameters,
     options: ProcessTreeStdioClientTransportOptions = {},
   ) {
-    super(server);
+    super(splitWindowsCommandLine(server));
     this.requestMetaProvider = server.requestMetaProvider;
     this.windowsJobObjectFactory =
       options.windowsJobObjectFactory ?? attachProcessToWindowsJobObject;
@@ -128,6 +130,43 @@ export class ProcessTreeStdioClientTransport extends StdioClientTransport {
       this.childProcess.signalCode === null,
     );
   }
+}
+
+/**
+ * Windows 上兼容把整条命令写进 `command` 的配置（如 `uvx mcp-server-time`）。
+ *
+ * cross-spawn 7.0.x 经 cmd.exe 启动时，空格后面的内容碰巧会成为参数，这类配置一直能用；
+ * 7.1 起整串被当作一个程序名，启动报 ENOENT。只拆以裸命令名开头的写法：带路径的命令可能
+ * 本身含空格（`C:\Program Files\…`），旧版本也不会拆。其他平台从未支持过这种写法。
+ */
+export function splitWindowsCommandLine<
+  T extends Pick<StdioServerParameters, "args" | "command" | "cwd" | "env">,
+>(
+  server: T,
+  options: { fileExists?: (path: string) => boolean; platform?: NodeJS.Platform } = {},
+): T {
+  if ((options.platform ?? process.platform) !== "win32") return server;
+  const commandLine = server.command.trim();
+  const match = /^([^\s"\\/:]+)\s+(\S.*)$/s.exec(commandLine);
+  if (!match) return server;
+
+  // 名字本身带空格的程序（`my server.exe`）按原样启动。
+  const fileExists = options.fileExists ?? existsSync;
+  const directories = [
+    server.cwd ?? process.cwd(),
+    ...(server.env?.PATH ?? process.env.PATH ?? "").split(win32.delimiter).filter(Boolean),
+  ];
+  const extensions = ["", ...(process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(win32.delimiter)];
+  const isProgram = directories.some((directory) =>
+    extensions.some((extension) => fileExists(win32.join(directory, `${commandLine}${extension}`))),
+  );
+  if (isProgram) return server;
+
+  const [, command, rest] = match;
+  const inlineArgs = (rest!.match(/(?:[^\s"]|"[^"]*"?)+/g) ?? []).map((arg) =>
+    arg.replaceAll('"', ""),
+  );
+  return { ...server, args: [...inlineArgs, ...(server.args ?? [])], command: command! };
 }
 
 function mergeRequestMeta(
