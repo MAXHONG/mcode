@@ -57,6 +57,7 @@ v3.15.6 起从官网检查更新。v3.15.2 – v3.15.5 仍读取 GitHub Releases
 
 ## 更新
 
+- 2026-12-22 · v4.3.1 — **修复网页版无法对话**。4.0.1 至 4.3.0 的 `mcode --web` 会把本机误当成远端设备，新建任务或继续对话报 `project.remote-project-required`、`project.host-offline`。升级后第一次启动会自动把已有的项目、任务和定时任务归回本机；之后若退回这些旧版本，旧版网页会看不到它们，重新升级即可恢复。**更新与发版**：客户端已加入更新清单的签名校验，尚未启用；修复安装依赖时随机丢文件导致部分平台缺安装包的问题；每个 PR 合并前自动检查。
 - 2026-12-14 · v4.3.0 — **展开 MCP 查看工具**。在设置中点击服务旁的工具数量，查看工具名、说明和仅供应用使用的标记。可按名称或说明搜索。已就绪的服务先显示结果，慢连接不再阻塞新服务加入会话。修复 Windows 路径含空格时参数被拆分、自定义 `Path` 被覆盖、用户目录不一致和多个进程同时准备内置 npm 时偶发失败的问题。独立 Web 版可读写服务器上的 MCP 配置。写入失败时保留原设置并提示。收藏夹和消息弹窗删除收藏后，均可在 5 秒内点击「撤销」。修复 Gemini 4 在 Google generateContent 请求中遗漏思考摘要选项的问题。
 - 2026-12-10：v4.2.1 — ① **修复 Ubuntu / Linux 桌面版点击「重启以更新」后仍是旧版本**：根因（Docker 实测确认）是旧流程先关闭服务、再在退出阶段同步执行 pkexec，授权取消/拒绝时只能静默重启回旧版；且 Electron `app.relaunch()` 拉起的新实例带 `NoNewPrivs=1`，此后 pkexec 必然报 `must be setuid root`，形成「点更新 → 重启 → 仍旧版」循环；此外 `dpkg -i` 失败时 `apt-get -f` 成功会被误判为安装成功。现改为应用仍在运行时完成安装并核对已安装版本，成功后才退出并以保留提权能力的方式启动新版本；失败时不退出，更新窗口显示原因、手动安装命令与重试按钮。**4.0.17 / 4.2.0 的 Linux 用户需手动一次**：完全退出 Mcode 后从应用菜单重新打开再点更新，或下载后执行 `sudo apt install ./Mcode-4.2.1-linux-amd64.deb`（arm64 为 `arm64.deb`），此后即可正常应用内更新；② **收藏夹界面全面重做**：双栏列表 + 详情布局、标签筛选与搜索、存储目录菜单、回复底部按钮显示已收藏状态、手机远控下隐藏收藏入口，补齐中英文文案；收藏服务层改为串行写入、按消息去重、恢复去重与索引缓存；③ **Linux Web 在线升级 / `mcode update` 加固**：强制 SHA-256 校验、符合 SemVer 的预发布版本比较、流式下载空闲超时、旧版本清理，Web 升级下载失败时给出提示；④ **电脑控制（Computer Use）修复**：Linux / Windows 进程内凭据注入、CLI 独立模式支持 Linux、AT-SPI 状态位、租约空闲超时、快照有序淘汰、Linux 输入退出码检查、Wayland portal 与 D-Bus 超时、剪贴板图片还原、`set_value` 前台守卫、Windows UIA `select_text` 与守护进程查找安全加固；⑤ 环境负载监控失败退避重试与国际化。
 - 2026-12-09：v4.2.0 — 完整同步上游 ZCode `v4.1.2` + `v4.2.0`（commit `82a618d4`），带来 50+ 项稳定性/安全修复与重磅新功能，同时 **100% 完整保留全部 Mcode 自研特性、隐私加固与自动更新重启保护**：① 上游新功能：远程项目 Worktree 统一管理、右侧面板文本/PDF/视频/Office 附件直接预览及 >10 页 PDF 分页按需读取、同项目会话共用 MCP 进程开关、浏览器任务操控本地 Chrome/Edge、目录与变更区 Git 快速提交/推送菜单、用本应用打开文件加入会话、新增 Google Interactions 协议与 Gemini 4 / MiniMax M4 / TokenHub 模板、附件上限提至 10 个、新增西班牙语/巴西葡语等五种界面语言；② 上游核心修复：优化 Agent 输出/思考重复循环、Windows 卸载与更新清理清单校验防误删、升级数据迁移中断可恢复、默认模式修改记忆文件前请求确认、工作流脚本防伪造命令、修复更改数据目录后项目记忆读取路径、特殊字符会话卡死、切换深浅主题代码块不刷新、Linux 窗口圆角裁剪、SFTP 断连挂起、`.ts` 误判视频等；③ **自动更新与 Mcode 定制回归核对**：确认桌面端自动更新源保持 `https://mcode.hjh.im/download/latest/`、跳过 z.ai 强更门控、Windows 未签名构建通过 `shouldVerifyWindowsUpdateSignature()` 门控正常原地重启更新、macOS 默认应用内原地更新、3 分钟自动检测与 Linux Web `/api/web-update/*` + `mcode update`、本地收藏夹与 `.md`/`.txt` 导出、原生 Rust `mcode-cua-daemon`、首屏免登录直达模型配置、环境负载监控与全部隐私加固均完好无损。
@@ -95,7 +96,7 @@ v3.15.6 起从官网检查更新。v3.15.2 – v3.15.5 仍读取 GitHub Releases
 1. 完成验证：`pnpm typecheck`、`pnpm lint`、受影响单测、`node --test scripts/mcode-distribution.test.mjs`。
 2. **同步上游防回归强制核查**（合并上游代码时必检）：确认桌面更新源为 `https://mcode.hjh.im/download/latest/`、跳过 z.ai 强更门控、Windows 未签名原地重启保护（`shouldVerifyWindowsUpdateSignature()`）与 macOS 原地更新保护未被覆盖、3 分钟更新检测周期、Linux Web `/api/web-update/*` + `mcode update` 与 Linux 桌面「先安装校验、再退出重启」（不得回退为 `app.relaunch()`）完好，并在 Release 记录中明确留痕。
 3. 修改根目录 `package.json` 的 `version`，并更新 `README.md` / `README.en.md` 的「更新」章节与相关文档。
-4. 提交到分支 → PR → 合并到 `main`。
+4. 提交到分支 → PR → 等 PR checks 通过 → 合并到 `main`。
 5. 在 `main` 上推送同名标签：`git tag v<版本> && git push origin v<版本>`。
 6. GitHub Actions「Release Desktop」会编译全部平台桌面安装包与命令行 / Web 发行包，发布为最新 Release，并同步到官网 <https://mcode.hjh.im>（R2）；已安装的桌面客户端随后会收到更新提醒。
 7. 检查工作流成功、Release 资产齐全、官网 `https://mcode.hjh.im/download/latest/latest.yml` 已是新版本。
