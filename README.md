@@ -96,10 +96,10 @@ v3.15.6 起从官网检查更新。v3.15.2 – v3.15.5 仍读取 GitHub Releases
 
 1. 完成验证：`pnpm typecheck`、`pnpm lint`、受影响单测、`node --test scripts/mcode-distribution.test.mjs`。
 2. **同步上游防回归强制核查**（合并上游代码时必检）：确认桌面更新源为 `https://mcode.hjh.im/download/latest/`、跳过 z.ai 强更门控、Windows 未签名原地重启保护（`shouldVerifyWindowsUpdateSignature()`）与 macOS 原地更新保护未被覆盖、3 分钟更新检测周期、Linux Web `/api/web-update/*` + `mcode update` 与 Linux 桌面「先安装校验、再退出重启」（不得回退为 `app.relaunch()`）完好，并在 Release 记录中明确留痕。
-3. 修改根目录 `package.json` 的 `version`，并更新 `README.md` / `README.en.md` 的「更新」章节与相关文档。
+3. 修改根目录 `package.json` 的 `version`，写好 `docs/releases/v<版本>.md`（本版更新内容，会成为 Release 说明），并更新 `README.md` / `README.en.md` 的「更新」章节与相关文档。
 4. 提交到分支 → PR → 等 PR checks 通过 → 合并到 `main`。
-5. 在 `main` 上推送同名标签：`git tag v<版本> && git push origin v<版本>`。
-6. GitHub Actions「Release Desktop」会编译全部平台桌面安装包与命令行 / Web 发行包，发布为最新 Release，并同步到官网 <https://mcode.hjh.im>（R2）；已安装的桌面客户端随后会收到更新提醒。
+5. 合并后自动发布：`main` 的检查通过、且该版本还没发布时，自动启动 GitHub Actions「Release Desktop」，不需要手动推标签（规则见 [GitHub Actions](docs/github-actions.md#自动发布)）。
+6. 「Release Desktop」会编译全部平台桌面安装包与命令行 / Web 发行包，发布为最新 Release，并同步到官网 <https://mcode.hjh.im>（R2）；已安装的桌面客户端随后会收到更新提醒。
 7. 检查工作流成功、Release 资产齐全、官网 `https://mcode.hjh.im/download/latest/latest.yml` 已是新版本。
 
 `mcodeUpstreamVersion` 表示当前同步的上游 ZCode 版本（用于兼容 z.ai 官方远控页版本号），只有同步上游代码时才需要修改。

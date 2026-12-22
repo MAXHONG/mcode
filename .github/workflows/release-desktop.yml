@@ -2,6 +2,7 @@ name: Release Desktop
 
 # 构建 Mcode 桌面安装包（macOS / Windows / Linux）与命令行 / Web 发行包（mcode --web），
 # 并发布到 GitHub Release。
+# - 自动：main 的 PR checks 通过、且 package.json 的版本还没发布时，由 ci.yml 的 auto-release 启动
 # - 推送 v* 标签：自动构建并发布对应 Release
 # - 手动触发：可指定 tag；未指定时使用 package.json 版本号 v<version>
 # 发布铁律（AGENTS.md「版本发布铁律」）：每个验证通过的版本都必须合并到 main、
@@ -28,6 +29,11 @@ on:
         type: boolean
       platforms:
         description: "补发：只构建这些平台并追加到已有 Release（逗号分隔，如 mac-x64 或 mac-x64,win-arm64）；留空构建全部"
+        required: false
+        default: ""
+        type: string
+      auto_commit:
+        description: "仅供自动发布使用，手动运行请留空：要发布的提交；已经发布过时本次运行不做任何事"
         required: false
         default: ""
         type: string
@@ -65,7 +71,25 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
+      proceed: ${{ inputs.auto_commit == '' || steps.confirm.outputs.release == 'true' }}
     steps:
+      # 自动发布可能在并发队列里等了很久，构建前再确认一次还没有人发布过这个版本。
+      - if: inputs.auto_commit != ''
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - if: inputs.auto_commit != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.14.0
+      - name: Confirm the version is still unreleased
+        id: confirm
+        if: inputs.auto_commit != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EXPECTED_COMMIT: ${{ inputs.auto_commit }}
+        run: node scripts/ci/auto-release.mjs confirm
+
       - id: plan
         env:
           MAC_ONLY: ${{ inputs.mac_only }}
@@ -93,6 +117,7 @@ jobs:
   build:
     name: Build ${{ matrix.name }}
     needs: plan
+    if: needs.plan.outputs.proceed == 'true'
     runs-on: ${{ matrix.runner }}
     # 苹果公证偶尔会排队很久（新账号首次可达数小时），放宽到 GitHub 托管 runner 的上限 6 小时，避免超时取消。
     timeout-minutes: 360
@@ -346,7 +371,8 @@ jobs:
   # 的 x64 与 arm64（原生模块按平台分目录随包分发）。在 Linux 上构建并做发行包冒烟测试。
   build-cli:
     name: Build CLI / Web bundle
-    if: ${{ inputs.mac_only != true && inputs.platforms == '' }}
+    needs: plan
+    if: ${{ needs.plan.outputs.proceed == 'true' && inputs.mac_only != true && inputs.platforms == '' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     steps:
@@ -400,7 +426,8 @@ jobs:
   # 不再使用 z.ai CDN：那里的上游组件是 ~/.zcode/server / zcode-server-*.tar.gz，与 Mcode 命名不兼容。
   build-remote:
     name: Build remote-dev server bundles
-    if: ${{ inputs.mac_only != true && inputs.platforms == '' }}
+    needs: plan
+    if: ${{ needs.plan.outputs.proceed == 'true' && inputs.mac_only != true && inputs.platforms == '' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 90
     env:
@@ -596,44 +623,11 @@ jobs:
             gh release upload "$TAG" dist-release/* --clobber
             exit 0
           fi
+          # 更新内容来自 docs/releases/v<版本>.md，下载与安装部分由脚本统一补上。
           NOTES_FILE=$(mktemp)
-          cat > "$NOTES_FILE" <<EOF
-          Mcode ${TAG} — 基于 ZCode 开源项目改名构建（保留 Z.ai / BigModel 登录）。
-
-          本版本更新内容见仓库 README 的「更新」章节。
-
-          ## 桌面版下载
-          - macOS Apple Silicon：\`Mcode-*-mac-arm64.dmg\`
-          - macOS Intel：\`Mcode-*-mac-x64.dmg\`
-          - Windows x64：\`Mcode-*-win-x64.exe\`
-          - Windows ARM64：\`Mcode-*-win-arm64.exe\`
-          - Linux x64 / ARM64：\`.deb\`（Debian/Ubuntu）、\`.rpm\`（Fedora/RHEL）、\`.AppImage\`（通用）、\`.pkg.tar.zst\`（Arch）
-
-          ## 命令行 / Web 版（无界面 Linux 服务器可用）
-          - \`mcode-*.tar.gz\`：TUI + Web + Agent 运行包，需要 Node.js 24+；\`install.sh\` 自动校验 SHA-256 后安装 \`mcode\` 命令。
-          - 安装：\`curl -fsSL https://mcode.hjh.im/install.sh | sh\`
-          - 启动：\`mcode --web --host 0.0.0.0 --port 3030 --no-open\`，浏览器打开终端打印的带 token 地址。
-          - 部署与 systemd 开机自启：仓库 \`docs/linux-headless-web.md\`。
-
-          ## 官网与自动更新
-          - 官网：https://mcode.hjh.im （全部安装包与版本历史，安装包和更新清单同步托管在官网）。
-          - 桌面版从 \`https://mcode.hjh.im/download/latest/\` 检查更新。
-          - Windows / Linux 桌面版：应用内检测到新版本后可直接下载并在重启时安装。
-          - macOS：签名构建原地更新；未签名构建提示新版本后会打开官网下载页，请下载新的 DMG 覆盖安装。
-          - 命令行 / Web 版：\`curl -fsSL https://mcode.hjh.im/install.sh | sh\` 安装或升级，用户数据保留。
-
-          ## 安装提示
-          - macOS 安装包使用 Developer ID 签名并经苹果公证，可直接打开。
-          - Windows 安装包未做代码签名，SmartScreen 提示时选择「更多信息 → 仍要运行」。
-
-          校验值见 \`SHA256SUMS.txt\`。
-          EOF
-          if [ "$BUILD_RESULT" != "success" ]; then
-            cat >> "$NOTES_FILE" <<'EOF'
-
-          > 注意：本次有平台构建失败（常见原因是苹果公证排队超时），对应安装包暂缺，将用 Release Desktop 工作流的 platforms 输入补发到本 Release。
-          EOF
-          fi
+          NOTES_ARGS=("${TAG#v}")
+          if [ "$BUILD_RESULT" != "success" ]; then NOTES_ARGS+=(--incomplete); fi
+          node scripts/ci/release-notes.mjs render "${NOTES_ARGS[@]}" > "$NOTES_FILE"
           FLAGS=()
           if [ "$PRERELEASE" = "true" ]; then FLAGS+=(--prerelease); fi
           if gh release view "$TAG" >/dev/null 2>&1; then

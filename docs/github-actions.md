@@ -19,8 +19,29 @@
 最后一列是打完标签才暴露、现在能在合并前发现的问题。
 
 - 分支保护只要求 **PR checks** 一项。增删 job 时同步修改它的 `needs`，不用改仓库设置。
-- 等 PR checks 通过再合并，再打版本标签。标签一推送就开始构建并发布，那时才发现问题就只能再发一个版本。
+- 等 PR checks 通过再合并。改了版本号的 PR 合并后会直接发布，那时才发现问题就只能再发一个版本。
 - 安装包不在 PR 上构建。需要测试包时手动运行 `CI (test build)` 并选择平台。
+
+## 自动发布
+
+**合并版本号更新，就等于发布给用户。** 合并后不需要推标签，也不需要点按钮：
+
+```text
+PR 改版本号 ─ 合并 ─ main 的 PR checks 通过 ─ auto-release 判断 ─ Release Desktop 构建并发布 ─ 官网切换
+```
+
+`ci.yml` 的 `auto-release` 只在 `main` 的推送上运行，以下条件全部满足才启动发布（`scripts/ci/auto-release.mjs`）：
+
+- 该提交的检查全部通过，并且仍是 `main` 的最新提交。`main` 已经前进时，由后面的提交触发；
+- `package.json` 是正式版本号（`x.y.z`），比最新的 Release 新，并且没有同名标签；
+- 有发布说明 `docs/releases/v<版本>.md`。
+
+其他合并不改版本号，因此不会发布。发布进行中又有合并时，第二次发布会排队，开始构建前再确认一次，版本已发布就直接结束，不会重复发。
+
+- **发布说明**：`docs/releases/v<版本>.md` 只写本版更新内容。下载表格和安装方法由 `scripts/ci/release-notes.mjs` 统一补上。缺少这个文件时 PR checks 不通过。
+- **没有发布成功**：在失败的运行里点 “Re-run failed jobs”。Release 还没建立时，下一次合并到 `main` 也会再次触发。
+- **预发布版本**（如 `4.4.0-beta.1`）不自动发布，手动运行 Release Desktop，填写 `tag` 并勾选 `prerelease`。
+- **暂停自动发布**：删除或停用 `ci.yml` 的 `auto-release` job，手动入口不受影响。
 
 ## 依赖安装必须串行（`.npmrc` 的 `child-concurrency=1`）
 
