@@ -308,8 +308,14 @@ export function deriveCredentialPair(input: {
       return legacyClient ? canonicalSnapshot : { source: "legacy", tokens: legacyTokens };
     }
     if (legacyClient && isDeepStrictEqual(legacyClient, canonical.client_information)) {
-      // client 未变化时可以确认 legacy token 是同一身份的旧 provider refresh 结果。
-      return { clientInformation: legacyClient, source: "legacy", tokens: legacyTokens };
+      // client 未变化时可以确认 legacy token 是同一身份的旧 provider refresh 结果；
+      // issuer 随身份保留，否则旧版本刷新过一次就会绕开授权服务器绑定。
+      return {
+        clientInformation: legacyClient,
+        ...(canonical.issuer === undefined ? {} : { issuer: canonical.issuer }),
+        source: "legacy",
+        tokens: legacyTokens,
+      };
     }
     // client 与 token 都变化且无 generation 时无法证明来自同一事务：保留 client 重新授权，
     // 绝不猜测性拼接认证资产。

@@ -22,9 +22,15 @@ import {
 import {
   createInteractiveAuthorizationRequiredError,
   createTemporaryRefreshFailureError,
+  isInteractiveAuthorizationRequiredError,
 } from "./oauth-errors.js";
 import { sanitizeKeyPrefix } from "./oauth-lease.js";
-import { loadDiscoveryRecord, saveDiscoveryRecord } from "./oauth-shared.js";
+import {
+  discoveryIssuer,
+  issuersMatch,
+  loadDiscoveryRecord,
+  saveDiscoveryRecord,
+} from "./oauth-shared.js";
 
 /**
  * refresh 锁的获取预算。
@@ -55,6 +61,7 @@ export interface RefreshMcpOAuthTokensInput {
 
 export interface ResolvedAsMetadata {
   authorizationServerUrl: string;
+  issuer: string;
   metadata?: AuthorizationServerMetadata;
   resource?: URL;
 }
@@ -119,6 +126,17 @@ async function refreshLocked(
   try {
     resolved = await resolveAsMetadata(input, current);
   } catch (error) {
+    if (isInteractiveAuthorizationRequiredError(error)) {
+      input.logger?.warn("MCP OAuth refresh blocked: authorization server changed", {
+        event: "mcp.oauth.refresh.issuer_mismatch",
+        credentialKeyPrefix: input.keyPrefix,
+        mcpServerName: input.serverName,
+        processId: process.pid,
+        reactive: input.reactive,
+        status: "failed",
+      });
+      throw error;
+    }
     // discovery 失败绝不能当作 grant 失效。
     return failSoft(input, current, error);
   }
@@ -133,7 +151,8 @@ async function refreshLocked(
     });
     const published = await publishCanonicalCredentials(input.credentialStore, input.keyPrefix, {
       clientInformation,
-      ...(current.issuer ? { issuer: current.issuer } : {}),
+      // 旧记录没有 issuer 时在首次刷新成功后补上，此后就受下面的绑定校验保护。
+      issuer: current.issuer ?? resolved.issuer,
       publishedBy: `refresh:${input.keyPrefix}`,
       tokens: next,
     });
@@ -244,7 +263,7 @@ function failSoft(
 export async function resolveAsMetadata(
   input: Pick<
     RefreshMcpOAuthTokensInput,
-    "credentialStore" | "fetchFn" | "keyPrefix" | "serverUrl"
+    "credentialStore" | "fetchFn" | "keyPrefix" | "serverName" | "serverUrl"
   >,
   current: Pick<CredentialPairSnapshot, "issuer">,
 ): Promise<ResolvedAsMetadata> {
@@ -256,6 +275,16 @@ export async function resolveAsMetadata(
     (await discoverOAuthServerInfo(input.serverUrl, {
       ...(input.fetchFn ? { fetchFn: input.fetchFn } : {}),
     }));
+  if (current.issuer && !issuersMatch(discovered, current.issuer)) {
+    // 修复原因（GHSA-6qxp-vccf-f47h）：discovery 的内容由 MCP 服务器决定。过去只用 issuer 作废缓存，
+    // 重新发现后没有再比对，恶意或被入侵的 MCP 服务器改口指向自己的授权服务器，就能在用户无感知时
+    // 拿到 refresh token 与 client secret。SDK 升级不覆盖直接调用 refreshAuthorization() 的场景，
+    // 必须在这里拦住：不发送凭据、不缓存对方的 discovery，转为由用户重新授权。
+    throw createInteractiveAuthorizationRequiredError({
+      reason: "issuer_mismatch",
+      serverName: input.serverName,
+    });
+  }
   if (!cached) {
     await saveDiscoveryRecord(input.credentialStore, input.keyPrefix, discovered);
   }
@@ -268,6 +297,7 @@ export async function resolveAsMetadata(
   );
   return {
     authorizationServerUrl: discovered.authorizationServerUrl,
+    issuer: discoveryIssuer(discovered),
     ...(discovered.authorizationServerMetadata
       ? { metadata: discovered.authorizationServerMetadata }
       : {}),

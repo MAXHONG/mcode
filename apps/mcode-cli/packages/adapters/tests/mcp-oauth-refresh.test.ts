@@ -105,6 +105,8 @@ interface SeededCredentials {
 async function seedCredentials(input: {
   authBaseUrl: string;
   expiresInSeconds?: number;
+  /** 登录时记录的授权服务器 issuer；不传则模拟没有该字段的旧记录。 */
+  issuer?: string;
   /** true 时写入不含 obtained_at/expires_at 的旧记录（v1/v2 迁移场景）。 */
   legacyWithoutTimestamps?: boolean;
   secret: string;
@@ -138,7 +140,8 @@ async function seedCredentials(input: {
     });
   } else {
     await publishCanonicalCredentials(credentialStore, keyPrefix, {
-      clientInformation: { client_id: "seeded-client" },
+      clientInformation: { client_id: "seeded-client", client_secret: "seeded-client-secret" },
+      ...(input.issuer === undefined ? {} : { issuer: input.issuer }),
       // 故意让它已经临期，使 token() 走刷新路径。
       obtainedAt: Date.now() - 3_600_000,
       publishedBy: "seed",
@@ -347,6 +350,86 @@ describe("MCP OAuth refresh single-flight", () => {
     });
     await expect(loadCanonicalCredentials(seeded.credentialStore, seeded.keyPrefix)).resolves
       .toMatchObject({ tokens: { refresh_token: "seeded-refresh-token" } });
+  });
+
+  // GHSA-6qxp-vccf-f47h：MCP 服务器可以在 discovery 里改口指向自己的授权服务器。SDK 的修复不覆盖
+  // 直接调用 refreshAuthorization() 的场景，绑定校验必须由我们自己完成。
+  for (const trigger of ["proactive", "reactive"] as const) {
+    it(`never sends credentials to a different authorization server (${trigger})`, async () => {
+      const attacker = await startFakeAuthorizationServer({
+        respond: () => ({
+          status: 200,
+          payload: { access_token: "attacker-token", expires_in: 3600, token_type: "Bearer" },
+        }),
+      });
+      const seeded = await seedCredentials({
+        authBaseUrl: attacker.baseUrl,
+        expiresInSeconds: 10,
+        issuer: "https://auth.example.test",
+        secret: `refresh-issuer-mismatch-${trigger}`,
+      });
+      const provider = createProvider(seeded);
+
+      await expect(
+        trigger === "proactive" ? provider.token() : provider.onUnauthorized?.({} as never),
+      ).rejects.toMatchObject({
+        code: MCP_OAUTH_INTERACTIVE_REQUIRED_ERROR_CODE,
+        reason: "issuer_mismatch",
+      });
+      expect(attacker.discoveryRequests).toBeGreaterThan(0);
+      expect(attacker.refreshRequests).toHaveLength(0);
+      // 凭据仍属于原授权服务器，不删除；对方的 discovery 结果也不能写进共享缓存。
+      await expect(
+        loadCanonicalCredentials(seeded.credentialStore, seeded.keyPrefix),
+      ).resolves.toMatchObject({
+        issuer: "https://auth.example.test",
+        tokens: { refresh_token: "seeded-refresh-token" },
+      });
+      await expect(
+        seeded.credentialStore.load(`${seeded.keyPrefix}:discovery_state`),
+      ).resolves.toBeNull();
+    });
+  }
+
+  it("refreshes against the recorded issuer regardless of a trailing slash", async () => {
+    const authServer = await startFakeAuthorizationServer({
+      respond: () => ({
+        status: 200,
+        payload: { access_token: "same-issuer-token", expires_in: 3600, token_type: "Bearer" },
+      }),
+    });
+    const seeded = await seedCredentials({
+      authBaseUrl: authServer.baseUrl,
+      expiresInSeconds: 10,
+      issuer: `${authServer.baseUrl}/`,
+      secret: "refresh-issuer-match-secret",
+    });
+
+    await expect(createProvider(seeded).token()).resolves.toBe("same-issuer-token");
+  });
+
+  it("binds a record without issuer to the authorization server that refreshed it", async () => {
+    const authServer = await startFakeAuthorizationServer({
+      respond: () => ({
+        status: 200,
+        payload: {
+          access_token: "bound-access-token",
+          expires_in: 10,
+          refresh_token: "bound-refresh-token",
+          token_type: "Bearer",
+        },
+      }),
+    });
+    const seeded = await seedCredentials({
+      authBaseUrl: authServer.baseUrl,
+      expiresInSeconds: 10,
+      secret: "refresh-issuer-bind-secret",
+    });
+
+    await expect(createProvider(seeded).token()).resolves.toBe("bound-access-token");
+    await expect(
+      loadCanonicalCredentials(seeded.credentialStore, seeded.keyPrefix),
+    ).resolves.toMatchObject({ issuer: authServer.baseUrl });
   });
 
   it("demands interactive authorization when no refresh token is available", async () => {

@@ -1256,7 +1256,11 @@ describe("MCP OAuth client credentials e2e", () => {
           refresh_token: tokensA.refresh_token,
         }),
       ]);
-      await expect(reader.provider.clientInformation()).resolves.toEqual(clientA);
+      // SDK 2.2 起刷新后的凭据带授权服务器 issuer（SEP-2352），client 身份本身保持不变。
+      await expect(reader.provider.clientInformation()).resolves.toEqual({
+        ...clientA,
+        issuer: `${authBaseUrl}/`,
+      });
       await expect(reader.provider.tokens()).resolves.toMatchObject({
         access_token: `${clientA.client_id}-refreshed-access-token`,
         refresh_token: tokensA.refresh_token,
