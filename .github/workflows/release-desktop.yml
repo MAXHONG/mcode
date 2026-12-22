@@ -139,6 +139,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends rpm libarchive-tools xz-utils
 
+      # 只为网络抖动重试（Electron、node-gyp 头文件等下载）。安装竞态已由 .npmrc 的
+      # child-concurrency=1 消除；重试救不了它，因为它有时会“成功”地留下缺文件的 esbuild。
       - name: Install dependencies
         shell: bash
         run: |
@@ -146,7 +148,7 @@ jobs:
           for attempt in 1 2 3; do
             pnpm install --frozen-lockfile && exit 0
             [ "$attempt" = 3 ] && exit 1
-            echo "::warning::pnpm install 第 $attempt 次失败（可能遇到临时解压竞态），10 秒后重试"
+            echo "::warning::pnpm install 第 $attempt 次失败，10 秒后重试"
             sleep 10
           done
 
@@ -253,17 +255,8 @@ jobs:
           dmgs=(packages/desktop/dist/*.dmg)
           [ ${#dmgs[@]} -gt 0 ] || { echo "no dmg found" >&2; exit 1; }
           for dmg in "${dmgs[@]}"; do
-            echo "Notarizing $dmg"
-            xcrun notarytool submit "$dmg" \
-              --key "$APPLE_API_KEY" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" \
-              --wait --timeout 150m --output-format json | tee "$RUNNER_TEMP/notary.json"
-            status="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["status"])' "$RUNNER_TEMP/notary.json")"
-            if [ "$status" != "Accepted" ]; then
-              id="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["id"])' "$RUNNER_TEMP/notary.json")"
-              xcrun notarytool log "$id" --key "$APPLE_API_KEY" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" || true
-              echo "::error::dmg 公证失败：$status"
-              exit 1
-            fi
+            # 提交与查询分开：等待期间断网只重试查询，不会让整个平台构建失败。
+            node scripts/ci/notarize-submit.mjs "$dmg"
             # staple/validate 要访问苹果 CloudKit 取票据，偶发网络中断（Error 68 / -1005）；重试几次。
             for attempt in 1 2 3 4 5; do
               if xcrun stapler staple "$dmg" && xcrun stapler validate "$dmg"; then
@@ -700,6 +693,12 @@ jobs:
           if [ "$BUILD_RESULT" != "success" ]; then
             PROMOTE=false
             echo "::warning::有平台构建失败，官网只上传 ${TAG} 的已有产物、不切换当前版本；补发完成后会自动切换。"
+          fi
+          # 给旧版本补发安装包时，官网当前版本更新，不能被旧版本顶掉（否则新用户会下载到旧版）。
+          CURRENT="$(curl -fsS --retry 3 https://mcode.hjh.im/download/latest/latest.yml | sed -n 's/^version: *//p' | tr -d "\r'\"")"
+          if [ -n "$CURRENT" ] && [ "$(printf '%s\n%s\n' "$CURRENT" "${TAG#v}" | sort -V | tail -1)" != "${TAG#v}" ]; then
+            PROMOTE=false
+            echo "::warning::官网当前是 v$CURRENT，比 ${TAG} 新：只上传安装包，不切换当前版本。"
           fi
           for file in latest.yml latest-mac.yml latest-linux.yml; do
             [ -f "$SITE_DIR/$file" ] || { PROMOTE=false; echo "::warning::缺少 $file，官网不切换当前版本。"; }
