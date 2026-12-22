@@ -1,16 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { splitWindowsCommandLine } from "../src/mcp/windows-command-line.js";
+import { splitWindowsCommandLine } from "../src/mcp/stdio-transport.js";
 
 function split(command: string, args: string[] = [], files: string[] = []) {
-  return splitWindowsCommandLine(
-    { args, command },
-    {
-      cwd: "C:\\work",
-      env: { PATH: "C:\\Windows;C:\\tools" },
-      fileExists: (path) => files.includes(path),
-      platform: "win32",
-    },
-  );
+  const server = { args, command, cwd: "C:\\work", env: { PATH: "C:\\Windows;C:\\tools" } };
+  const result = splitWindowsCommandLine(server, {
+    fileExists: (path) => files.includes(path),
+    platform: "win32",
+  });
+  return { args: result.args, command: result.command };
 }
 
 describe("splitWindowsCommandLine", () => {
@@ -45,6 +42,6 @@ describe("splitWindowsCommandLine", () => {
 
   it("does nothing on other platforms", () => {
     const input = { args: [], command: "uvx mcp-server-time" };
-    expect(splitWindowsCommandLine(input, { env: {}, platform: "linux" })).toBe(input);
+    expect(splitWindowsCommandLine(input, { platform: "linux" })).toBe(input);
   });
 });

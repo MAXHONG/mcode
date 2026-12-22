@@ -117,7 +117,6 @@ import {
   withTimeout,
   type McpDeadline,
 } from "./timeout.js";
-import { splitWindowsCommandLine } from "./windows-command-line.js";
 
 const MCP_RECOVERY_ATTEMPTS = 5;
 const MCP_RECOVERY_INITIAL_DELAY_MS = 1_000;
@@ -2319,25 +2318,21 @@ class NodeMcpAdapter implements McpPort {
     nodeFallback?: McpNodeFallback,
   ): Promise<{ transport: McpTransport }> {
     if (config.type === "stdio") {
-      const cwd = config.cwd
-        ? resolve(workingDirectory ?? this.workingDirectory ?? process.cwd(), config.cwd)
-        : (workingDirectory ?? this.workingDirectory);
-      // fallback 在 server env 之后合并：插件自带 PATH 时 shim 目录仍追加在末尾。
-      const env = applyMcpNodeFallbackEnv(
-        {
-          ...buildMcpStdioEnv({ env: this.env, network: this.network }),
-          ...config.env,
-        },
-        nodeFallback,
-      );
       return {
         transport: new ProcessTreeStdioClientTransport({
-          ...splitWindowsCommandLine(
-            { args: config.args ?? [], command: config.command },
-            { cwd, env },
+          command: config.command,
+          args: config.args ?? [],
+          cwd: config.cwd
+            ? resolve(workingDirectory ?? this.workingDirectory ?? process.cwd(), config.cwd)
+            : (workingDirectory ?? this.workingDirectory),
+          // fallback 在 server env 之后合并：插件自带 PATH 时 shim 目录仍追加在末尾。
+          env: applyMcpNodeFallbackEnv(
+            {
+              ...buildMcpStdioEnv({ env: this.env, network: this.network }),
+              ...config.env,
+            },
+            nodeFallback,
           ),
-          cwd,
-          env,
           stderr: "pipe",
           ...(isOfficialAuthConfig(config) && config.official
             ? {

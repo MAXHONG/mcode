@@ -38,7 +38,7 @@ GHSA-6qxp-vccf-f47h 的 SDK 修复不覆盖直接调用 `refreshAuthorization()`
 
 ### cross-spawn 7.1 在 Windows 上的行为变化
 
-7.1 起，`command` 整串被当作一个程序名。以前在 Windows 上把整条命令写进 `command`（如 `uvx mcp-server-time`）碰巧能用，升级后会报 ENOENT。适配层的 `windows-command-line.ts` 会把这种写法拆成命令和参数，只处理以裸命令名开头的情况，其他平台不变。
+7.1 起，`command` 整串被当作一个程序名。以前在 Windows 上把整条命令写进 `command`（如 `uvx mcp-server-time`）碰巧能用，升级后会报 ENOENT。适配层的 `stdio-transport.ts` 会把这种写法拆成命令和参数，只处理以裸命令名开头的情况，其他平台不变。
 
 再升级 `cross-spawn` 或 MCP SDK 时，确认 CI 的 “Windows MCP discovery” 通过：它会在 Windows 上用 `.cmd` 启动真实 MCP 服务，核对服务收到的参数。
 
