@@ -18,7 +18,10 @@ import { createPublicKey, verify } from "node:crypto";
  * 列表为空表示尚未启用签名：客户端沿用 HTTPS + 哈希校验。一旦写入公钥，官方更新源的清单
  * 必须带有效签名，缺失或无效都拒绝更新。
  */
-export const TRUSTED_UPDATE_PUBLIC_KEYS: readonly string[] = Object.freeze([]);
+export const TRUSTED_UPDATE_PUBLIC_KEYS: readonly string[] = Object.freeze([
+  "MCowBQYDK2VwAyEAA9BG9Yb0RVt8SglPfemDhPDCgC/OKWLmQ0d8gsmh/hI=",
+  "MCowBQYDK2VwAyEAqpaDcB0Tek0vWwkAhUWHT5GflUfh7IFq3c1t2DMIhWg=",
+]);
 
 export type SignatureCheck = { ok: true } | { ok: false; reason: string };
 
