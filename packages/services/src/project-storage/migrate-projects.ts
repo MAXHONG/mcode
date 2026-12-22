@@ -16,14 +16,8 @@ function rootName(path: string): string {
   return (path.includes("\\") ? win32 : posix).basename(path) || path;
 }
 
-function createProject(
-  db: DatabaseSync,
-  hostId: string,
-  name: string,
-  roots: string[],
-  overridden: boolean,
-  now: number,
-): string {
+/** 同 Host 未删除项目的名字唯一；重名时追加序号。调用方持有写事务。 */
+export function uniqueProjectName(db: DatabaseSync, hostId: string, name: string): string {
   let uniqueName = name || "新项目";
   for (
     let suffix = 2;
@@ -33,6 +27,18 @@ function createProject(
     suffix++
   )
     uniqueName = `${name} (${suffix})`;
+  return uniqueName;
+}
+
+function createProject(
+  db: DatabaseSync,
+  hostId: string,
+  name: string,
+  roots: string[],
+  overridden: boolean,
+  now: number,
+): string {
+  const uniqueName = uniqueProjectName(db, hostId, name);
   const id = randomUUID();
   db.prepare(`INSERT INTO projects(project_id,host_id,name,name_overridden,position,created_at,updated_at)
     VALUES(?,?,?,?,(SELECT count(*) FROM projects WHERE host_id=?),?,?)`).run(

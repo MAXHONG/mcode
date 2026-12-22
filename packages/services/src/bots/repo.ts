@@ -13,6 +13,7 @@ import {
 } from "@mcode/shared";
 import { getAppConfigDir } from "#src/paths.js";
 import { createServiceLogger } from "#src/logger/serviceLogger.js";
+import { adoptProjectSelectionHost } from "#src/project-catalog/index.js";
 import {
   BOTS_CONFIG_FILE,
   BOTS_LEGACY_CONFIG_FILE,
@@ -224,6 +225,40 @@ export class BotsRepo {
       await writeJson(path, parsed);
       return parsed.bots[botId];
     });
+  }
+
+  /**
+   * Bug 原因：Mcode Web 服务端曾以 `remote:server:<主机名>` 持库，Bot 当前项目和允许的项目都带着
+   * 这个 hostId；服务端改为本机持库后，旧 hostId 会被当成离线远端，Bot 无法继续对话。
+   * 修复：与任务库同一批旧身份改写为 local。只在内容变化时写文件，可以每次启动调用。
+   */
+  async adoptLocalHost(formerHostIds: readonly string[]): Promise<void> {
+    if (!formerHostIds.length) return;
+    const former = new Set(formerHostIds);
+    const adoptSelection = (value: string) => adoptProjectSelectionHost(value, former, "local");
+    const config = await this.readConfig();
+    if (config.bots.some((bot) => bot.allowedWorkspaces.some((id) => adoptSelection(id) !== id))) {
+      await this.writeConfig({
+        ...config,
+        bots: config.bots.map((bot) => ({
+          ...bot,
+          allowedWorkspaces: bot.allowedWorkspaces.map(adoptSelection),
+        })),
+      });
+    }
+    const state = await this.readState();
+    for (const [key, context] of Object.entries(state.bots)) {
+      if (!context.hostId || !former.has(context.hostId)) continue;
+      await this.updateContext(
+        key,
+        (current) =>
+          current && {
+            ...current,
+            hostId: "local",
+            ...(current.workspaceId ? { workspaceId: adoptSelection(current.workspaceId) } : {}),
+          },
+      );
+    }
   }
 
   async writeState(state: BotsStateFile): Promise<BotsStateFile> {

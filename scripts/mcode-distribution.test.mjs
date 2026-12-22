@@ -24,18 +24,20 @@ import { test } from "node:test";
 import { patchNodePtyPrebuilds } from "./mcode-distribution/assets.mjs";
 import { installScriptSource } from "./mcode-distribution/installer.mjs";
 import * as launcherUpdate from "./mcode-distribution/self-update.mjs";
+import { writeUpdateSignatureModule } from "./mcode-distribution/update-signature-module.mjs";
 
 const exec = promisify(execFile);
 const runnerSource = new URL("./mcode-distribution/runner.mjs", import.meta.url);
 const selfUpdateSource = new URL("./mcode-distribution/self-update.mjs", import.meta.url);
 
-/** 构造一个可运行的发行包根目录（bin/mcode.mjs + bin/self-update.mjs + 假 agent/server/web）。 */
+/** 构造一个可运行的发行包根目录（bin/ 与 build-mcode.mjs 布局一致 + 假 agent/server/web）。 */
 async function createRuntimeRoot(root, version) {
   for (const name of ["bin", "agent", "web", "server"]) {
     await mkdir(join(root, name), { recursive: true });
   }
   await cp(runnerSource, join(root, "bin/mcode.mjs"));
   await cp(selfUpdateSource, join(root, "bin/self-update.mjs"));
+  await writeUpdateSignatureModule(join(root, "bin/update-signature.mjs"));
   await writeFile(join(root, "package.json"), JSON.stringify({ type: "module", version }));
 }
 

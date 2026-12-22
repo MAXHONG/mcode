@@ -331,6 +331,7 @@
 
 - 实际：ServerCore 已将 projectStorageHostId 设为稳定 Source，普通 packages/server/src/entry-http.ts 仍按 local 初始化，http.ts 也未声明 virtualProjects 能力。URL 的真实 GUI 验证使用 ServerCore，不能据此宣称普通 HTTP 入口已完成。
 - 已处理：统一 createServerHostServices 装配、存储 owner、握手能力和 workspace 身份映射；6 文件 83 例通过。真实 URL Agent 执行仍待验证。
+- 2026-12-22 更正：HTTP 入口改为 server owner 后，浏览器仍以本机身份请求，`mcode --web` 不能新建无项目任务，也不能新建项目（影响 4.0.1 至 4.3.0）。普通 HTTP 入口恢复本机持库且不声明 virtualProjects，仍共用 createServerHostServices 的其余装配；ServerCore 不变。规则见 `packages/services/src/project-storage/CONTRACT.md`「Mcode Web 按本机持库」。同步上游时不要把该入口改回 server owner。
 
 ### D49：远端项目变更事件未接入本机入口读取链路
 

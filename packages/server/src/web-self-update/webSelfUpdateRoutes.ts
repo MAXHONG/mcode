@@ -31,11 +31,11 @@ import type { UpdateStatePayload } from "@mcode/shared";
 import type { Hono } from "hono";
 import type { ReleaseManifest, WebSelfUpdateError, WebSelfUpdateRouteOptions } from "./contract.js";
 import {
+  admitReleaseManifest,
   isNewerVersion,
   isStrictSemver,
   normalizeUpdateBaseUrl,
   resolveArchiveUrl,
-  validateReleaseManifest,
 } from "./releaseManifest.js";
 
 const execFileAsync = promisify(execFile);
@@ -196,7 +196,7 @@ export function registerWebSelfUpdateRoutes(app: Hono, options: WebSelfUpdateRou
           signal: AbortSignal.timeout(MANIFEST_TIMEOUT_MS),
         });
         if (!res.ok) continue;
-        const checked = validateReleaseManifest(await res.json());
+        const checked = admitReleaseManifest(base, await res.json());
         if (!checked.ok) {
           log("web self-update: rejected release manifest", base, checked.reason);
           continue;

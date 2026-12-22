@@ -984,6 +984,8 @@ Controller 的元数据 snapshot/gap 协调沿用既有协议；会话桌面 con
 
 远端项目变更通知：物理连接 owner 在成功握手后订阅该连接的 state:projects，转发为本机同频道的“需要重读”通知；不透传项目数据、不写缓存。SourceManager 与 URL Registry 各自持有并释放自己 transport 的订阅；换代/断开后迟到事件按原 connection 对象身份丢弃。Controller 重读远端权威库后仅对本机仍保留入口执行 CAS 刷新，不能据广播新增入口。其他 settings/state 频道不进入此桥接。
 
+> 2026-12-22 更正：Mcode Web 的 HTTP 入口仍使用这套装配，但以 `projectOwner: "local"` 按本机持库，不声明 virtualProjects；下段的 owner hostId 与能力声明只适用于 SSH/WSL/Docker 的 ServerCore。原因与旧数据处理见 `packages/services/src/project-storage/CONTRACT.md`。
+
 所有提供项目 RPC 的独立 Server 入口使用同一 Host 装配：稳定 serverId → app migration(owner hostId) → workspace identity mapper/alias service → createLocalServices(standalone-server) → HTTP/RPC。该装配保留 CLI canonical workspace key，HTTP 与 ServerCore 都通过同一个 mapper 转译稳定 remote identity。仅完成此装配的入口声明 virtualProjects；迁移失败不开放端口。配置目录仍按 cwd/identity，serverId 不参与真实路径计算。
 
 设置服务的配置文件地址在实例创建时固定到该 Host 的 HOME；异步投影、迁移与写队列沿同一路径读取/加锁/替换，不能因随后环境变量变化跨 Host 写入。独立 Server 装配集成测试必须使用子进程级临时 HOME，父进程不在后台任务尚可能运行时撤销隔离。
