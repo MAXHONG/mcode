@@ -148,11 +148,14 @@ function contentType(name) {
   return "application/octet-stream";
 }
 
+const isManifest = (name) => /^latest.*\.(ya?ml|json)$/i.test(name);
+
 async function upload(name) {
   const path = join(dir, name);
   const { size } = await stat(path);
   const key = `releases/${version}/${name}`;
-  if (values["skip-existing"] && (await remoteSize(key)) === size) {
+  // 清单只比较大小会漏传：重新构建或重新签名后哈希、签名变了，长度却不变。
+  if (values["skip-existing"] && !isManifest(name) && (await remoteSize(key)) === size) {
     console.log(`= ${key} (${size} bytes, already uploaded)`);
     return;
   }
@@ -175,7 +178,6 @@ for (const required of ["latest.yml", "latest-mac.yml", "latest-linux.yml"]) {
   if (!files.includes(required)) console.warn(`warning: ${required} is missing in ${dir}`);
 }
 
-const isManifest = (name) => /^latest.*\.(ya?ml|json)$/i.test(name);
 const payloads = files.filter((name) => !isManifest(name));
 const manifests = files.filter(isManifest);
 

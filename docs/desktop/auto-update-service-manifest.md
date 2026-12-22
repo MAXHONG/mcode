@@ -4,6 +4,8 @@
 
 旧版桌面端直接让 `electron-updater` 读取 CDN 上的 `latest*.yml`。这种方式适合静态全量发布，但不适合按设备灰度、区分 stable / preview 或在服务端把 preview 提升为 stable。新版客户端改为先请求 Mcode 服务端 manifest 接口，再把服务端返回的 `latest.yml` 同格式内容交给 `electron-updater` 执行下载、校验和安装。
 
+Mcode 正式包读取官网的 `latest*.yml`，并在解析前校验清单签名，规则见 [更新签名](../update-signing.md)。本文的服务端 manifest 只用于未打包的开发调试，不校验签名。
+
 CDN 仍保存安装包、blockmap 和更新清单文件，但这些文件只进入版本化目录，不再由 CI 覆盖全局 stable feed。服务端 manifest 根据 release API 中的 stable / preview 状态选择版本，并下发指向版本化平台目录的绝对 CDN URL。
 
 ## 更新网络出口

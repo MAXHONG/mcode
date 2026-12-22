@@ -7,6 +7,10 @@ import {
   type ElectronReleaseChannel,
 } from "@mcode/shared";
 import {
+  checkUpdateManifestSignature,
+  TRUSTED_UPDATE_PUBLIC_KEYS,
+} from "@mcode/shared/update-signature";
+import {
   Provider,
   AppImageUpdater,
   DebUpdater,
@@ -204,10 +208,13 @@ export function resolveGitHubReleaseChannelFile(
 
 export interface GitHubReleasesUpdateProviderOptions extends CustomPublishOptions {
   baseUrl?: string;
+  /** 仅供测试替换；正式更新使用内置的 TRUSTED_UPDATE_PUBLIC_KEYS。 */
+  trustedPublicKeys?: readonly string[];
 }
 
 export class GitHubReleasesUpdateProvider extends Provider<UpdateInfo> {
   private readonly baseUrl: URL;
+  private readonly trustedPublicKeys: readonly string[];
   private readonly linuxExtensions: readonly string[] | null;
 
   constructor(
@@ -217,6 +224,7 @@ export class GitHubReleasesUpdateProvider extends Provider<UpdateInfo> {
   ) {
     super(runtimeOptions);
     this.baseUrl = new URL(options.baseUrl?.trim() || MCODE_LATEST_DOWNLOAD_URL);
+    this.trustedPublicKeys = options.trustedPublicKeys ?? TRUSTED_UPDATE_PUBLIC_KEYS;
     this.linuxExtensions = getLinuxUpdateExtensions(updater);
   }
 
@@ -225,10 +233,16 @@ export class GitHubReleasesUpdateProvider extends Provider<UpdateInfo> {
   }
 
   override async getLatestVersion(): Promise<UpdateInfo> {
-    const channelUrl = new URL(resolveGitHubReleaseChannelFile(), this.baseUrl);
+    const channelFile = resolveGitHubReleaseChannelFile();
+    const channelUrl = new URL(channelFile, this.baseUrl);
     const raw = await this.httpRequest(channelUrl, { accept: MANIFEST_ACCEPT_HEADER });
     if (!raw) {
       throw new Error(`Empty update manifest: ${channelUrl.toString()}`);
+    }
+    // 安装包由清单里的 SHA-512 约束，清单本身由签名约束；必须先验签再解析和使用任何字段。
+    const signed = checkUpdateManifestSignature(channelFile, raw, this.trustedPublicKeys);
+    if (!signed.ok) {
+      throw new Error(`Rejected update manifest ${channelUrl.toString()}: ${signed.reason}`);
     }
     const parsed = parseYaml(raw);
     if (!isRecord(parsed) || typeof parsed.version !== "string") {

@@ -11,6 +11,7 @@
 7. **同步上游防更新回归铁律**：每次合并上游 `zai-org/ZCode` 源码后，发布前必须逐项核查并在 Release 记录中写明：
    - 桌面自动更新源保持为 `https://mcode.hjh.im/download/latest/`（`GitHubReleasesUpdateProvider`），且始终跳过 z.ai 远端强制升级检查；
    - Windows 社区未签名构建保留 `shouldVerifyWindowsUpdateSignature()` 门控（仅 `MCODE_WIN_SIGNED_UPDATES=1` 启用数字签名强校验，默认依赖 HTTPS + SHA-512），严禁上游无条件验签阻断用户点击「重启以更新」；
+   - 更新清单签名校验完整保留（`packages/shared/src/update-signature/`，见 `docs/update-signing.md`）：`TRUSTED_UPDATE_PUBLIC_KEYS` 写入公钥后不得清空或替换为未经维护者确认的公钥，桌面端必须先验签再解析 `latest*.yml`；
    - macOS 保留默认应用内原地更新（仅 `MCODE_MAC_SIGNED_UPDATES=0` 回退下载页）；
    - 桌面端与 Linux Web 端自动更新检测间隔保持 3 分钟；
    - Linux Web 在线升级 `/api/web-update/*` 与 CLI `mcode update` 完整保留并回归通过；

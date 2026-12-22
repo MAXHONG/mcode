@@ -11,6 +11,7 @@ import {
   stageTuiRuntime,
 } from "./mcode-distribution/assets.mjs";
 import { installScriptSource } from "./mcode-distribution/installer.mjs";
+import { writeUpdateSignatureModule } from "./mcode-distribution/update-signature-module.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const defaultOutDir = resolve(root, "dist", "mcode");
@@ -228,6 +229,7 @@ async function stageMcodePackage({ packageRoot, version }) {
     resolve(root, "scripts/mcode-distribution/self-update.mjs"),
     resolve(packageRoot, "bin", "self-update.mjs"),
   );
+  await writeUpdateSignatureModule(resolve(packageRoot, "bin", "update-signature.mjs"));
 
   await writeFile(
     resolve(packageRoot, "package.json"),

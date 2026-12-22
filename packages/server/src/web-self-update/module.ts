@@ -5,7 +5,7 @@
  */
 export const webSelfUpdateModule = {
   id: "web-self-update",
-  requires: ["shared"],
+  requires: ["shared", "update-signature"],
   provides: ["web-self-update-routes"],
   publicEntrypoints: ["index.ts", "contract.ts"],
 } as const;

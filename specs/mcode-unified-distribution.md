@@ -52,13 +52,14 @@ sequenceDiagram
 
 ## Self-update (`mcode update` and Linux Web `/api/web-update/*`)
 
-Both upgrade paths install into the same layout (`<installDir>/releases/<version>` plus the `current` symlink; `installDir` is `MCODE_DIST_HOME` or `~/.mcode/runtime`) and must apply identical rules. The launcher side lives in `scripts/mcode-distribution/self-update.mjs` (shipped next to the launcher as `bin/self-update.mjs`); the server side lives in the managed module `packages/server/src/web-self-update` (`releaseManifest.ts` holds the pure rules). The launcher is a zero-dependency script and the server is bundled separately, so the rules are implemented twice; `scripts/mcode-distribution.test.mjs` runs the same vectors against both implementations.
+Both upgrade paths install into the same layout (`<installDir>/releases/<version>` plus the `current` symlink; `installDir` is `MCODE_DIST_HOME` or `~/.mcode/runtime`) and must apply identical rules. The launcher side lives in `scripts/mcode-distribution/self-update.mjs` (shipped next to the launcher as `bin/self-update.mjs`); the server side lives in the managed module `packages/server/src/web-self-update` (`releaseManifest.ts` holds the pure rules). The launcher is a zero-dependency script and the server is bundled separately, so the rules are implemented twice (except the signature check, which both take from `packages/shared/src/update-signature`; the build writes it without types to `bin/update-signature.mjs`); `scripts/mcode-distribution.test.mjs` runs the same vectors against both implementations.
 
 Manifest (`latest.json`) admission — a manifest that fails any rule is skipped (the next mirror is tried) and is never installed:
 
 - `version` is strict SemVer `MAJOR.MINOR.PATCH[-PRERELEASE]` (no leading zeros, no build metadata, at most 64 characters).
 - `tarball` is exactly `mcode-<version>.tar.gz` (so it can contain no `/`, `\` or `..`).
 - `sha256` is required: 64 hexadecimal characters. `mcode update` no longer installs unverified archives.
+- `signature` is required on official feeds (`mcode.hjh.im` and the official repository's GitHub Releases) once the client embeds public keys: an Ed25519 signature over `version`, `tarball` and `sha256`, checked by `packages/shared/src/update-signature`. A missing, malformed or untrusted signature rejects the manifest. While the embedded key list is empty, and for feeds set through `MCODE_DIST_BASE_URL`, no signature is required. See `docs/update-signing.md`.
 - Version precedence follows SemVer 2.0.0 §11: a prerelease is lower than its release; prerelease identifiers compare left to right, numeric identifiers numerically, alphanumeric ones in ASCII order, numeric lower than alphanumeric, and a longer identifier list wins when all preceding identifiers are equal (`4.3.0-beta.1 < 4.3.0-rc.2 < 4.3.0-rc.10 < 4.3.0`). Only strictly greater versions are offered; the feed decides the channel.
 
 Download and install:

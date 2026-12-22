@@ -208,6 +208,16 @@ modules:
       - packages/shared/src/feedback-privacy/contract.ts
     layers: {app: "."}
     owner: desktop
+  # 更新清单签名校验：桌面主进程、Web 服务端、发行包启动器与发版签名工具共用。
+  - id: update-signature
+    roots: [packages/shared/src/update-signature]
+    managed: true
+    requires: []
+    publicEntrypoints:
+      - packages/shared/src/update-signature/index.ts
+      - packages/shared/src/update-signature/contract.ts
+    layers: {app: "."}
+    owner: distribution
   - id: conversation-telemetry-engine
     roots: [ packages/shared/src/conversation-telemetry, packages/shared/vitest.config.ts ]
     managed: true
@@ -2138,6 +2148,7 @@ modules:
     managed: true
     requires:
       - shared
+      - update-signature
     publicEntrypoints:
       - packages/server/src/web-self-update/index.ts
       - packages/server/src/web-self-update/contract.ts
