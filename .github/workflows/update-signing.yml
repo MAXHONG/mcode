@@ -1,0 +1,30 @@
+name: Check update signing key
+
+# 公钥列表变化后，立即确认仓库 Secret 里的私钥与它配对，不必等到发版才发现配错
+# （docs/update-signing.md）。更换 Secret 后可以手动运行。只核对，不签名、不发布。
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - packages/shared/src/update-signature/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Signing key matches embedded public keys
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.14.0
+      - env:
+          MCODE_UPDATE_SIGNING_KEY: ${{ secrets.MCODE_UPDATE_SIGNING_KEY }}
+        run: node scripts/ci/update-signing.mjs check
