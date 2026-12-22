@@ -5,8 +5,9 @@
  *   node scripts/ci/update-signing.mjs generate <目录>   在维护者本机生成日常与备用两把密钥
  *   node scripts/ci/update-signing.mjs sign <发布目录>    给 latest*.yml 与 latest.json 签名并复核
  *   node scripts/ci/update-signing.mjs verify <目录>      用客户端内置的公钥校验清单
+ *   node scripts/ci/update-signing.mjs check              确认私钥与客户端内置的公钥配对，不签名
  *
- * sign 从环境变量 MCODE_UPDATE_SIGNING_KEY 读取私钥（PEM）。发版任务只 checkout、不安装依赖，
+ * sign 和 check 从环境变量 MCODE_UPDATE_SIGNING_KEY 读取私钥（PEM）。发版任务只 checkout、不安装依赖，
  * 这里只使用 Node 内置模块；任何输出和错误信息都不包含私钥。
  */
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign } from "node:crypto";
@@ -35,7 +36,8 @@ const KEY_FILES = [
 const exportPublicKey = (key) =>
   createPublicKey(key).export({ type: "spki", format: "der" }).toString("base64");
 
-function readPrivateKey(pem) {
+/** 读取私钥，并确认客户端信任它：用不受信任的私钥签名会让全部客户端拒绝更新。 */
+export function readSigningKey(pem, trustedKeys = TRUSTED_UPDATE_PUBLIC_KEYS) {
   let key;
   try {
     key = createPrivateKey(pem);
@@ -44,6 +46,11 @@ function readPrivateKey(pem) {
   }
   if (key.asymmetricKeyType !== "ed25519") {
     throw new Error("MCODE_UPDATE_SIGNING_KEY 必须是 Ed25519 私钥。");
+  }
+  if (!trustedKeys.includes(exportPublicKey(key))) {
+    throw new Error(
+      "MCODE_UPDATE_SIGNING_KEY 对应的公钥不在客户端信任列表里，用它签名的更新会被全部客户端拒绝。",
+    );
   }
   return key;
 }
@@ -101,12 +108,7 @@ export async function verifyManifests(dir, trustedKeys = TRUSTED_UPDATE_PUBLIC_K
 
 /** 签名目录里的全部清单，返回文件名。重复执行会替换旧签名，结果不变。 */
 export async function signManifests(dir, pem, trustedKeys = TRUSTED_UPDATE_PUBLIC_KEYS) {
-  const privateKey = readPrivateKey(pem);
-  if (!trustedKeys.includes(exportPublicKey(privateKey))) {
-    throw new Error(
-      "MCODE_UPDATE_SIGNING_KEY 对应的公钥不在客户端信任列表里，用它签名的更新会被全部客户端拒绝。",
-    );
-  }
+  const privateKey = readSigningKey(pem, trustedKeys);
   const { desktop, release } = await listManifests(dir);
   for (const name of desktop) {
     const path = join(dir, name);
@@ -131,8 +133,8 @@ export async function signManifests(dir, pem, trustedKeys = TRUSTED_UPDATE_PUBLI
 }
 
 async function main([command, dir]) {
-  if (!["generate", "sign", "verify"].includes(command) || !dir) {
-    console.error("Usage: update-signing.mjs <generate|sign|verify> <directory>");
+  if (command !== "check" && !(["generate", "sign", "verify"].includes(command) && dir)) {
+    console.error("Usage: update-signing.mjs <generate|sign|verify> <directory> | check");
     process.exitCode = 2;
     return;
   }
@@ -151,12 +153,17 @@ async function main([command, dir]) {
   const pem = process.env.MCODE_UPDATE_SIGNING_KEY?.trim();
   if (TRUSTED_UPDATE_PUBLIC_KEYS.length === 0) {
     console.log(
-      "::warning::客户端尚未内置更新签名公钥，本次更新清单不签名（见 docs/update-signing.md）。",
+      "::warning::客户端尚未内置更新签名公钥，更新清单不签名（见 docs/update-signing.md）。",
     );
     return;
   }
   if (!pem) {
     throw new Error("未配置 MCODE_UPDATE_SIGNING_KEY，未签名的更新会被客户端拒绝，停止发布。");
+  }
+  if (command === "check") {
+    readSigningKey(pem);
+    console.log("MCODE_UPDATE_SIGNING_KEY 与客户端内置的公钥配对。");
+    return;
   }
   console.log(`已签名：${(await signManifests(dir, pem)).join(", ")}`);
 }
