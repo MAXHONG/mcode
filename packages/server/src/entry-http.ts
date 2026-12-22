@@ -50,8 +50,13 @@ async function main(): Promise<void> {
   const authToken = process.env["MCODE_SERVER_AUTH_TOKEN"]?.trim() || undefined;
   const topicResourcePeers = createTopicResourcePeers();
   const serverId = resolveHttpServerId();
+  // Bug 原因：同步上游 3.17.1 后，本入口与 SSH/WSL/Docker 的 Core 共用“远端持库”装配，项目归属变成
+  // `remote:server:<主机名>`；而网页按本机请求（hostId 缺省或 local）。结果没有项目的新任务报
+  // project.remote-project-required，新建项目和旧项目的后续消息报 project.host-offline，几乎不能对话。
+  // 修复：浏览器直接使用这台机器，按本机持库；因此也不声明 virtualProjects（那是远端持库的握手能力）。
   const { services, workspaceIdentityMapper, migrationFailedPathCount } =
     await createServerHostServices({
+      projectOwner: "local",
       topicResourceRelayChannel: (request) => topicResourcePeers.getChannel(request),
       sourceServerId: serverId,
       zcodeBuiltinProviderConfigFilePath,
@@ -93,7 +98,6 @@ async function main(): Promise<void> {
     serverId,
     workspaceIdentityMapper,
     migrationFailedPathCount,
-    virtualProjects: true,
     ...(passwordAuth ? { passwordAuth } : {}),
     ...(webRemoteControl ? { webRemoteControl } : {}),
     topicResourcePeers,

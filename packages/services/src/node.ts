@@ -496,6 +496,7 @@ import { createMcodeTaskServiceAdapter } from "./mcode-agent/mcodeTaskServiceAda
 import { createMcodeSessionService } from "./mcode-session/mcodeSessionService.js";
 import { createMcodeTaskIndexSyncer } from "./mcode-agent/mcodeTaskIndexSyncer.js";
 import { TaskIndexRepo } from "./session/taskIndexRepo.js";
+import { projectStorage } from "#src/project-storage/index.js";
 import { AutomationRepo } from "#src/session/automationRepo.js";
 import type { AppSettings } from "@mcode/shared";
 import { createBotsService } from "./bots/botsService.js";
@@ -3670,8 +3671,38 @@ export {
 
 export { startupStorage } from "#src/startup-storage/index.js";
 
-/** 独立 Server 共用迁移屏障与身份装配；入口不得以 local owner 开放远端项目 RPC。 */
+/**
+ * 把旧版 Web 服务端写成远端身份的数据归到本机（规则见 project-storage/CONTRACT.md）。
+ * 在服务装配前完成，否则首屏会先读到空的本机项目树。
+ */
+async function adoptStandaloneServerData(sourceServerHostId: string): Promise<void> {
+  const log = createServiceLogger("server-host");
+  const tasks = new TaskIndexRepo();
+  const adoption = await tasks
+    .getOrganizationDatabase()
+    .then((db) => projectStorage.adoptStandaloneServerOwner(db, sourceServerHostId))
+    .finally(() => tasks.close());
+  if (adoption.projects || adoption.tasks)
+    log.info(undefined, "已把旧 Web 服务端身份的数据归到本机", { ...adoption });
+  // Bot 文件损坏由 Bot 设置页提示并恢复，不能阻断 Web 启动；未改写的内容下次启动再处理。
+  await new BotsRepo().adoptLocalHost(adoption.hostIds).catch((error: unknown) => {
+    log.warn(
+      undefined,
+      "Bot 数据归到本机失败:",
+      error instanceof Error ? error.message : String(error),
+    );
+  });
+}
+
+/**
+ * 独立 Server 共用迁移屏障与身份装配。项目归属有两种：
+ * - `source-server`（默认）：SSH/WSL/Docker 的 Source Server Core。使用者在另一台机器的桌面上，
+ *   项目以远端身份持库；这类入口不得以 local owner 开放远端项目 RPC。
+ * - `local`：Mcode Web。浏览器直接使用这台机器，没有第二个控制端，项目规则与本机桌面版相同；
+ *   这类入口不得声明 virtualProjects 能力，避免桌面把它的 local 项目当成自己的本机项目。
+ */
 export async function createServerHostServices(options: {
+  projectOwner?: "source-server" | "local";
   topicResourceRelayChannel?: NonNullable<
     Parameters<typeof createLocalServices>[0]
   >["topicResourceRelayChannel"];
@@ -3688,10 +3719,13 @@ export async function createServerHostServices(options: {
   const credentialCipherProvider =
     options.credentialCipherProvider ??
     (await createServerCredentialCipher({ filePath: getCredentialsFilePath() }));
-  const projectStorageHostId = remoteHostIdFromWorkspaceIdentity(
+  const sourceServerHostId = remoteHostIdFromWorkspaceIdentity(
     buildServerRemoteWorkspaceIdentity({ serverId: options.sourceServerId, workspacePath: "/" }),
   );
-  if (!projectStorageHostId) throw new Error("Invalid Source Server storage identity");
+  if (!sourceServerHostId) throw new Error("Invalid Source Server storage identity");
+  // 本机持库与桌面 Host 一致传 undefined：由任务自身的身份判断归属，同机桌面留下的远端影子行
+  // 不会被改写成本机任务。
+  const projectStorageHostId = options.projectOwner === "local" ? undefined : sourceServerHostId;
   // Bug 原因：billing/balance 把 X-Device-Mid 当必填，而独立 Server 主机没有 Desktop main 写设备身份，
   // buildZCodeSourceHeaders() 又只读不生成。原修复只放在旧 stdio entry，SSH/WSL/Docker 的 Core 与
   // Lite HTTP 入口共用本装配却没有确保，首次 Start Plan 权益查询返回 400，Start 模型被判为不可用。
@@ -3704,6 +3738,7 @@ export async function createServerHostServices(options: {
     );
   });
   await migrateApplicationStorage(await createSettingService().get(), projectStorageHostId);
+  if (options.projectOwner === "local") await adoptStandaloneServerData(sourceServerHostId);
   const workspaceAliasRepo = new SourceServerWorkspaceAliasRepo();
   const workspaceIdentityMapper = new SourceServerWorkspaceIdentityMapper();
   const sourceServerWorkspaceService = createSourceServerWorkspaceService(workspaceAliasRepo, {

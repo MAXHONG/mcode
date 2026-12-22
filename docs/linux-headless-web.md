@@ -110,6 +110,12 @@ journalctl --user -u mcode-web -f           # 查看日志
 - 升级成功后保留当前版本和上一个版本，更早的 `releases/<版本>` 目录自动删除。需要回退时把 `~/.mcode/runtime/current` 指回上一个版本目录即可。
 - Web 重启时令牌通过环境变量交给新进程，不会出现在 `ps` 的命令行里。之后按 Ctrl+C 或 `systemctl --user stop mcode-web` 会同时结束新版本进程。从 4.2.0 及更早版本在线升级的那一次仍由旧启动器拉起新版本，Ctrl+C 正常；若只对最外层进程执行 `kill`，请改用 `systemctl` 或对进程组发信号。
 
+### 从 4.0.1 至 4.3.0 升级
+
+这些版本的 Web 把这台机器误当成“远端设备”，新建任务报 `project.remote-project-required`，新建项目或继续对话报 `project.host-offline`。升级到修复版后，第一次启动会自动把已有的项目、任务和定时任务归回本机，不需要手动处理；聊天记录和项目目录里的文件不会移动。
+
+接管后如果再退回上述版本，旧版 Web 里会看不到这些项目，数据仍在 `~/.mcode/v2`，重新升级即可恢复显示。
+
 ## 6. 安全须知
 
 - 拿到带令牌链接的人可以 **以运行 Mcode 的 Linux 用户身份执行任意命令、读写文件**。用专门的系统用户运行，不要用 root。
@@ -119,11 +125,12 @@ journalctl --user -u mcode-web -f           # 查看日志
 
 ## 常见问题
 
-| 现象                                        | 处理                                                                   |
-| ------------------------------------------- | ---------------------------------------------------------------------- |
-| `Mcode requires Node.js >= 24`              | 按第 1 步安装 Node 24，并确认 `node -v`                                |
-| `mcode: command not found`                  | `export PATH="$HOME/.local/bin:$PATH"`                                 |
-| 浏览器 401 / 页面空白                       | 用终端打印的带 `?token=` 的完整地址打开                                |
-| 忘记 Web 访问密码                           | 服务器上执行 `mcode passwd` 重新设置，或 `mcode passwd --reset`        |
-| WebSocket 403                               | 反向代理域名与 Host 不一致，设置 `MCODE_SERVER_ALLOWED_ORIGINS`        |
-| 页面提示未配置模型                          | 检查 `~/.mcode/v2/provider_config.json` 格式与权限，或在设置页添加模型 |
+| 现象                                                           | 处理                                                                      |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `Mcode requires Node.js >= 24`                                 | 按第 1 步安装 Node 24，并确认 `node -v`                                   |
+| `mcode: command not found`                                     | `export PATH="$HOME/.local/bin:$PATH"`                                    |
+| 浏览器 401 / 页面空白                                          | 用终端打印的带 `?token=` 的完整地址打开                                   |
+| 忘记 Web 访问密码                                              | 服务器上执行 `mcode passwd` 重新设置，或 `mcode passwd --reset`           |
+| WebSocket 403                                                  | 反向代理域名与 Host 不一致，设置 `MCODE_SERVER_ALLOWED_ORIGINS`           |
+| 页面提示未配置模型                                             | 检查 `~/.mcode/v2/provider_config.json` 格式与权限，或在设置页添加模型    |
+| 报 `project.remote-project-required` 或 `project.host-offline` | 4.0.1 至 4.3.0 的已知问题，执行 `mcode update` 升级到更新的版本并重启 Web |

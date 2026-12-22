@@ -223,6 +223,7 @@ Server 表单字段：
 
 - `RemoteTarget` / settings snapshot 已新增 `kind: "server"`，server token 通过 credential key 持久化。
 - Server HTTP 入口新增 `GET /api/server-info`，返回 `serverId`、版本、协议版本、workspace 列表和桌面 continuous 能力标记。
+- 2026-12-22 起 Mcode Web 按本机持库，`/api/server-info` 不再声明 `virtualProjects`；桌面直连它时只能用单 root 只读适配器读取项目，不能新建或编辑项目。项目组织能力由 SSH/WSL/Docker 的 Source Server Core 提供。
 - Desktop host 通过 Node WebSocket 连接已有 server 的 `/ws`，使用 `RemoteServiceAccess` 转接 RPC，不进入 SSH/WSL/Docker backend 部署链路。
 - Desktop server remote 不启用 `relay_bridge`，保持 desktop continuous 语义；mobile `/remote` 的 replayable 恢复边界未扩散到 server remote。
 - Renderer 对 server remote 使用 server-authoritative service merge；SSH/WSL/Docker 继续使用原有本地全局服务 + 远端 workspace 服务策略。

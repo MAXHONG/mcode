@@ -151,7 +151,6 @@ function setupChannelServer(
 export interface HttpServerOptions {
   topicResourcePeers?: TopicResourcePeers;
   serverId?: string;
-  virtualProjects?: boolean;
   migrationFailedPathCount?: number;
   workspaceIdentityMapper?: SourceServerWorkspaceIdentityMapper;
   name?: string;
@@ -209,7 +208,7 @@ function createServerInfo(options: HttpServerOptions): ServerRemoteInfo {
     capabilities: {
       desktopContinuous: true,
       websocketRpc: true,
-      ...(options.virtualProjects ? { virtualProjects: true } : {}),
+      // 不声明 virtualProjects：本入口的项目归属是 local，见 createServerHostServices。
       processResourceTelemetry: true,
       remoteConversationTelemetry: true,
     },
