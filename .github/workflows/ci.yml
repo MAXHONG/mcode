@@ -118,7 +118,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Release script tests
-        run: node --test scripts/mcode-distribution.test.mjs scripts/test/merge-update-manifests.test.mjs scripts/test/notarize-submit.test.mjs
+        run: node --test scripts/mcode-distribution.test.mjs scripts/test/merge-update-manifests.test.mjs scripts/test/notarize-submit.test.mjs scripts/test/update-signing.test.mjs
       - name: Build mcode bundle
         env:
           NODE_ENV: production
