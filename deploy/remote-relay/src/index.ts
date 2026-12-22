@@ -14,7 +14,7 @@
  *
  * 路由：每个 `mid`（桌面 deviceMid，二维码同样携带）对应一个 Durable Object，
  * 桌面与手机按同一 `mid` 落到同一实例；缺失 `mid` 时落到全局实例。
- * 同时托管 Mcode 品牌手机远控页面（静态资源，/remote/v4）。
+ * 同时托管 Mcode 品牌手机远控页面（静态资源，/remote/v4），并按电脑端版本分流新旧两份页面。
  */
 
 export interface Env {
@@ -51,6 +51,9 @@ const CLOSE_AUTH_FAILED = 4001;
 const CLOSE_WRONG_PARAM = 4000;
 const RELAY_PATHS = new Set(["/ws", "/api/v1/remote/ws"]);
 const REMOTE_PAGE_PREFIX = "/remote/v4";
+/** 由 scripts/add-legacy-page.mjs 写入 legacy-v3.html；静态资源服务按去掉 .html 的路径返回 200。 */
+const LEGACY_PAGE_PATH = `${REMOTE_PAGE_PREFIX}/legacy-v3`;
+const FIRST_CURRENT_PAGE_MAJOR = 4;
 
 const encoder = new TextEncoder();
 
@@ -114,6 +117,29 @@ function securityHeaders(response: Response): Response {
   return new Response(response.body, { status: response.status, headers });
 }
 
+/**
+ * 二维码的 app_version 是电脑端对齐的上游版本（3.15.x 为 3.15.1，4.x 为 4.0.0 / 4.2.0）。
+ * 缺失或无法识别时按新版处理。
+ */
+function usesLegacyPage(appVersion: string | null): boolean {
+  const major = /^v?(\d+)\./.exec(appVersion?.trim() ?? "")?.[1];
+  return major !== undefined && Number(major) < FIRST_CURRENT_PAGE_MAJOR;
+}
+
+/**
+ * 修复原因：v4.0.0 起电脑端的 bootstrap-response 不再带 tasks，3.15 手机页把它当非法报文丢弃，
+ * 一直等到“桌面端响应超时”；反过来新手机页会调用 3.15 电脑端没有的服务，发不出消息，
+ * 还会让 3.15.7 的 Linux Web 服务进程退出。两代页面互不兼容，只能按电脑端版本返回对应的一份。
+ */
+async function fetchRemotePage(request: Request, assets: Fetcher, url: URL): Promise<Response> {
+  if (usesLegacyPage(url.searchParams.get("app_version"))) {
+    const legacy = await assets.fetch(new Request(new URL(LEGACY_PAGE_PATH, url.origin), request));
+    // 带 If-None-Match 时资源服务会返回 304，同样是有效结果。
+    if (legacy.ok || legacy.status === 304) return legacy;
+  }
+  return assets.fetch(new Request(new URL(`${REMOTE_PAGE_PREFIX}/`, url.origin), request));
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -144,20 +170,13 @@ export default {
     // 只有无扩展名的页面路由回退到 index.html，资源 404 不能被伪装成 200。
     // 二维码地址是 /remote/v4?sid=...，直接返回页面，省掉一次 307 跳转。
     if (url.pathname === REMOTE_PAGE_PREFIX || url.pathname === `${REMOTE_PAGE_PREFIX}/`) {
-      const indexUrl = new URL(`${REMOTE_PAGE_PREFIX}/index.html`, url.origin);
-      const page = await env.ASSETS.fetch(new Request(indexUrl, request));
-      return securityHeaders(page.status === 307 || page.status === 308
-        ? await env.ASSETS.fetch(new Request(new URL(`${REMOTE_PAGE_PREFIX}/`, url.origin), request))
-        : page);
+      return securityHeaders(await fetchRemotePage(request, env.ASSETS, url));
     }
 
     let response = await env.ASSETS.fetch(request);
     if (response.status === 404 && url.pathname.startsWith(REMOTE_PAGE_PREFIX)) {
       const lastSegment = url.pathname.split("/").pop() ?? "";
-      if (!lastSegment.includes(".")) {
-        const indexUrl = new URL(`${REMOTE_PAGE_PREFIX}/index.html`, url.origin);
-        response = await env.ASSETS.fetch(new Request(indexUrl, request));
-      }
+      if (!lastSegment.includes(".")) response = await fetchRemotePage(request, env.ASSETS, url);
     }
     return securityHeaders(response);
   },
