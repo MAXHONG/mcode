@@ -24,24 +24,17 @@
 
 ## 启用（一次性）
 
-需要 Node.js 24。私钥只在自己的电脑上生成，不要提交到仓库，也不要发到聊天里。
+私钥只在维护者自己的设备上生成，不要提交到仓库，也不要发到聊天里。两种方式任选一种：
 
-1. 在仓库目录运行，目标目录必须在仓库之外：
+- **网页**：在私密网页“更新签名设置”里按步骤操作，不需要安装软件。密钥在浏览器里生成，两把私钥保存在同一个备份文件 `mcode-update-signing-backup.txt` 中，页面会检查备份是否完好。
+- **命令行**（Node.js 24）：在仓库目录运行 `node scripts/ci/update-signing.mjs generate ~/mcode-update-keys`，目标目录必须在仓库之外。会生成日常私钥 `mcode-update-signing-key.pem` 和备用私钥 `mcode-update-signing-backup-key.pem`，并打印两个公钥。
 
-   ```bash
-   node scripts/ci/update-signing.mjs generate ~/mcode-update-keys
-   ```
+然后：
 
-   会生成日常私钥 `mcode-update-signing-key.pem` 和备用私钥 `mcode-update-signing-backup-key.pem`，并打印两个公钥。
-
-2. 把日常私钥存为仓库 Secret `MCODE_UPDATE_SIGNING_KEY`。可以在 GitHub 仓库的 Settings → Secrets and variables → Actions 里新建并粘贴文件全部内容，也可以运行：
-
-   ```bash
-   gh secret set MCODE_UPDATE_SIGNING_KEY --repo MAXHONG/mcode < ~/mcode-update-keys/mcode-update-signing-key.pem
-   ```
-
-3. 把两个私钥文件都备份到密码管理器或离线介质。备用私钥不要放到 GitHub。
-4. 把打印的两个公钥按顺序写入 `TRUSTED_UPDATE_PUBLIC_KEYS`，合并后发布新版本。从这个版本开始，客户端强制校验签名。
+1. 把日常私钥存为仓库 Secret `MCODE_UPDATE_SIGNING_KEY`：在 [新建 Secret](https://github.com/MAXHONG/mcode/settings/secrets/actions/new) 页面粘贴从 `-----BEGIN PRIVATE KEY-----` 到 `-----END PRIVATE KEY-----` 的完整内容。
+2. 把两把私钥备份到密码管理器或离线介质。备用私钥不要放到 GitHub。
+3. 把两个公钥按“日常、备用”的顺序写入 `TRUSTED_UPDATE_PUBLIC_KEYS` 并合并到 `main`。`Check update signing key` 工作流会自动核对 Secret 与公钥是否配对，不配对时先改正 Secret，再重新运行它。
+4. 发布新版本。从这个版本开始，客户端强制校验签名。
 
 ## 发版时
 
@@ -58,7 +51,7 @@
 
 客户端同时信任日常和备用两个公钥，因此可以直接切换：
 
-1. 把备用私钥设为 `MCODE_UPDATE_SIGNING_KEY`。已安装的客户端可以继续更新，不需要改动。
+1. 把备用私钥设为 `MCODE_UPDATE_SIGNING_KEY`，再手动运行 `Check update signing key` 核对。已安装的客户端可以继续更新，不需要改动。
 2. 重新生成一把密钥作为新的备用。
 3. 把 `TRUSTED_UPDATE_PUBLIC_KEYS` 改为“现用公钥、新备用公钥”，删除旧公钥，发布新版本。
 

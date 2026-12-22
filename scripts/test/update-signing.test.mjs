@@ -9,7 +9,12 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { parse as parseYaml } from "yaml";
 import * as serverUpdate from "../../packages/server/src/web-self-update/releaseManifest.ts";
-import { generateKeys, signManifests, verifyManifests } from "../ci/update-signing.mjs";
+import {
+  generateKeys,
+  readSigningKey,
+  signManifests,
+  verifyManifests,
+} from "../ci/update-signing.mjs";
 import * as launcherUpdate from "../mcode-distribution/self-update.mjs";
 import {
   TRUSTED_UPDATE_PUBLIC_KEYS,
@@ -134,16 +139,30 @@ test("back-fill merges a signed manifest and the result can be signed again", as
   await signManifests(dir, dailyPem, trusted);
 });
 
-test("the release command follows the embedded key list", async (t) => {
-  const { dir } = await fixture(t);
-  const env = { ...process.env, MCODE_UPDATE_SIGNING_KEY: "" };
-  const signing = run(process.execPath, [tool, "sign", dir], { env });
-  if (TRUSTED_UPDATE_PUBLIC_KEYS.length === 0) {
-    // 尚未启用签名：发布照常进行，只给出警告。
-    assert.match((await signing).stdout, /::warning::/);
-  } else {
-    await assert.rejects(signing, /未配置 MCODE_UPDATE_SIGNING_KEY/);
+test("the release and check commands follow the embedded key list", async (t) => {
+  const { dir, dailyPem } = await fixture(t);
+  const runWith = (args, pem) =>
+    run(process.execPath, [tool, ...args], {
+      env: { ...process.env, MCODE_UPDATE_SIGNING_KEY: pem },
+    });
+  for (const args of [["sign", dir], ["check"]]) {
+    if (TRUSTED_UPDATE_PUBLIC_KEYS.length === 0) {
+      // 尚未启用签名：发布照常进行，只给出警告。
+      assert.match((await runWith(args, "")).stdout, /::warning::/);
+    } else {
+      await assert.rejects(runWith(args, ""), /未配置 MCODE_UPDATE_SIGNING_KEY/);
+      await assert.rejects(runWith(args, dailyPem), /不在客户端信任列表/);
+    }
   }
+});
+
+test("a signing key must be a private key the clients trust", async (t) => {
+  const { trusted, dailyPem, backupPem } = await fixture(t);
+  const [daily, backup] = trusted;
+  assert.ok(readSigningKey(dailyPem, trusted));
+  assert.ok(readSigningKey(backupPem, trusted));
+  assert.throws(() => readSigningKey(dailyPem, [backup]), /不在客户端信任列表/);
+  assert.throws(() => readSigningKey(daily, trusted), /不是有效的私钥/);
 });
 
 // ───────────────────────── latest.json 准入：mcode update 与 Web 在线升级同一组用例 ─────────────────────────
