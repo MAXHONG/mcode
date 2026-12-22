@@ -1,8 +1,9 @@
 name: CI (test build)
 
-# 合并前检查与测试安装包，不发布 Release、不签名、不同步官网。
+# 合并前检查与测试安装包，本身不构建正式包、不签名、不同步官网。
 # - 指向 main 的 PR、推送 main：跑全部检查，不打安装包。“PR checks” 是汇总结果，
 #   main 的分支保护只需要求它一个（规则见 docs/github-actions.md）
+# - main 的检查全部通过、且版本号还没发布时，auto-release 启动 release-desktop.yml 发布
 # - 推送 genspark_ai_developer：同样的检查，外加 Windows x64 测试包
 # - 手动触发：可指定要打包的平台
 # 产物在本次运行的 Artifacts 里，保留 7 天。正式发布仍走 release-desktop.yml。
@@ -23,6 +24,7 @@ on:
         type: string
 
 # 构建会执行大量第三方依赖代码，只给只读权限，也不使用任何 Secrets。
+# 唯一例外是 auto-release：它不安装依赖，只多一项启动工作流的权限。
 permissions:
   contents: read
 
@@ -118,7 +120,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Release script tests
-        run: node --test scripts/mcode-distribution.test.mjs scripts/test/merge-update-manifests.test.mjs scripts/test/notarize-submit.test.mjs scripts/test/update-signing.test.mjs
+        run: node --test scripts/mcode-distribution.test.mjs scripts/test/merge-update-manifests.test.mjs scripts/test/notarize-submit.test.mjs scripts/test/update-signing.test.mjs scripts/test/auto-release.test.mjs scripts/test/release-notes.test.mjs
+      - name: Release notes exist for this version
+        run: node scripts/ci/release-notes.mjs check
       - name: Build mcode bundle
         env:
           NODE_ENV: production
@@ -336,3 +340,31 @@ jobs:
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.value.result)\t\(.key)"'
           echo "$RESULTS" | jq -e 'all(.[]; .result == "success")' > /dev/null \
             || { echo "::error::有检查没有通过，见上面的列表"; exit 1; }
+
+  # 版本号更新合并到 main 后自动发布（规则见 docs/github-actions.md「自动发布」）。
+  auto-release:
+    name: Auto release
+    needs: pr-checks
+    if: github.repository == 'MAXHONG/mcode' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.14.0
+      - name: Decide whether this commit should be released
+        id: decide
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/ci/auto-release.mjs decide
+      - name: Start Release Desktop
+        if: steps.decide.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.decide.outputs.tag }}
+        run: gh workflow run release-desktop.yml --repo "$GITHUB_REPOSITORY" --ref main -f tag="$TAG" -f auto_commit="$GITHUB_SHA"
