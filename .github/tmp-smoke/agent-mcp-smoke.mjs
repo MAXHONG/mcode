@@ -72,6 +72,9 @@ const only = process.env.SMOKE_ONLY;
 const cases = Object.entries(all).filter(([name]) => !only || name.includes(only));
 
 const env = { ...process.env, HOME: home, USERPROFILE: home, ELECTRON_RUN_AS_NODE: "1", npm_config_cache: join(root, "npm-cache") };
+// 与桌面主进程一致：安装包里的模型配置由主进程用环境变量告诉 agent。
+const packagedProviderConfig = join(dirname(agentEntry), "../config/provider/mcode-builtin.json");
+if (existsSync(packagedProviderConfig)) env.MCODE_BUILTIN_PROVIDER_CONFIG_FILE = packagedProviderConfig;
 const agent = spawn(execPath, [agentEntry, "app-server", "--stdio"], { env, cwd: workspace, stdio: ["pipe", "pipe", "pipe"] });
 let stderr = "";
 agent.stderr.on("data", (chunk) => (stderr += chunk));

@@ -18,14 +18,31 @@ env:
   NODE_OPTIONS: --max-old-space-size=6144
 
 jobs:
-  mcp:
-    name: MCP ${{ matrix.os }} ${{ matrix.side }}
-    runs-on: ${{ matrix.os }}
+  whole-command:
+    name: Whole command string (old vs new cross-spawn)
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/tmp-smoke
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.14.0
+      - shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/cs" && cd "$RUNNER_TEMP/cs" && echo '{}' > package.json
+          npm install --no-audit --no-fund old@npm:cross-spawn@7.0.6 new@npm:cross-spawn@7.1.2
+          CS_ROOT="$RUNNER_TEMP\\cs" node "$GITHUB_WORKSPACE/.github/tmp-smoke/whole-command.cjs"
+
+  oauth-repeat:
+    name: OAuth cross-process repeat ${{ matrix.side }}
+    runs-on: windows-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-15]
         side: [before, after]
     steps:
       - run: git config --global core.autocrlf false
@@ -33,11 +50,6 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ matrix.side == 'before' && '8ba8ec010b23bc1f012d5b559f6e0fd7dab99700' || github.sha }}
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          path: .smoke
-          sparse-checkout: .github/tmp-smoke
       - uses: pnpm/action-setup@v4
         with:
           version: 10.33.2
@@ -45,19 +57,16 @@ jobs:
         with:
           node-version: 24.14.0
           cache: pnpm
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
       - run: pnpm install --frozen-lockfile
-      - run: pnpm prepare:desktop-runtime
-      - name: Agent launches local MCP servers
-        shell: bash
-        env:
-          EXPECT_ELECTRON: "1"
-          SMOKE_TIMEOUT: "120000"
+      - run: pnpm exec tsc -b packages/shared
+      - run: pnpm --filter "@mcode/adapters^..." build
+      - shell: bash
         run: |
-          node -p "'cross-spawn ' + require('cross-spawn/package.json').version + ', electron ' + require('electron/package.json').version"
-          node .smoke/.github/tmp-smoke/agent-mcp-smoke.mjs "$(node -p "require('electron')")" "$(ls packages/desktop/bundled-agents/*/glm/mcode.cjs)"
+          cd apps/mcode-cli/packages/adapters
+          for i in $(seq 1 15); do
+            pnpm exec vitest run tests/mcp-oauth-cross-process.e2e.test.ts --reporter=json --outputFile="$RUNNER_TEMP/r.json" > /dev/null 2>&1 || true
+            node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log("REPEAT\t"+r.numPassedTests+" 通过 "+r.numFailedTests+" 失败\t"+r.testResults.flatMap(f=>f.assertionResults).filter(t=>t.status==="failed").map(t=>t.title+": "+(t.failureMessages[0]||"").split("\n")[0]).join(" | "))' "$RUNNER_TEMP/r.json"
+          done
 
   package:
     name: Package and launch ${{ matrix.os }}-${{ matrix.arch }}
@@ -119,23 +128,6 @@ jobs:
           APP=$(find packages/desktop/dist -maxdepth 5 -type f \( -name Mcode.exe -o -path '*/Contents/MacOS/Mcode' \) -print -quit)
           AGENT=$(find packages/desktop/dist -maxdepth 7 -type f -path '*/glm/mcode.cjs' -print -quit)
           env -u NODE_ENV -u MCODE_ENV node .github/tmp-smoke/agent-mcp-smoke.mjs "$PWD/$APP" "$PWD/$AGENT"
-      - name: Install with the NSIS installer and launch
-        if: always() && matrix.os == 'win'
-        shell: pwsh
-        timeout-minutes: 15
-        run: |
-          $setup = Get-ChildItem packages/desktop/dist/*.exe | Where-Object Name -notmatch 'elevate|uninstall' | Select-Object -First 1
-          Write-Host $setup.FullName
-          $p = Start-Process $setup.FullName -ArgumentList '/S' -PassThru
-          if (-not $p.WaitForExit(300000)) { throw '安装超过 5 分钟' }
-          Write-Host "installer exit $($p.ExitCode)"
-          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs","$env:ProgramFiles" -Recurse -Filter Mcode.exe -ErrorAction SilentlyContinue | Select-Object -First 1
-          if (-not $exe) { throw '安装后找不到 Mcode.exe' }
-          Write-Host $exe.FullName
-          Remove-Item Env:NODE_ENV, Env:MCODE_ENV
-          Get-Process Mcode -ErrorAction SilentlyContinue | Stop-Process -Force
-          node .github/tmp-smoke/app-launch-smoke.mjs $exe.FullName shots/installed.png
-          exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         if: always()
         with:
