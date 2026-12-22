@@ -488,6 +488,60 @@ describe.runIf(isPosix)("node fallback shims (real processes)", () => {
   });
 });
 
+// npx、uvx 等在 Windows 上是 .cmd，经 cmd.exe 启动，参数转义由 cross-spawn 负责；
+// 用 node.exe 启动的用例走不到这条路径，升级 cross-spawn 或 MCP SDK 时靠这里发现问题。
+describe.runIf(!isPosix)("Windows command shims (real processes)", () => {
+  const args = [
+    "two words",
+    "",
+    "a&b|c<d>e",
+    "100%",
+    "%PATH%",
+    "(x86)",
+    'say "hi"',
+    '{"a":"b c"}',
+    "C:\\Program Files\\x\\",
+    "中文 参数",
+  ];
+
+  it("starts a stdio MCP server through a .cmd shim and keeps every argument intact", async () => {
+    const root = join(await makeTempRoot("mcode-cmd-shim-"), "tools (x86)");
+    await mkdir(root);
+    const mcpServerModule = import.meta.resolve("@modelcontextprotocol/server");
+    const stdioServerTransportModule = import.meta.resolve("@modelcontextprotocol/server/stdio");
+    await writeFile(
+      join(root, "server.mjs"),
+      [
+        `import { McpServer } from ${JSON.stringify(mcpServerModule)};`,
+        `import { StdioServerTransport } from ${JSON.stringify(stdioServerTransportModule)};`,
+        "const server = new McpServer({ name: 'cmd-shim-test', version: '1.0.0' });",
+        "server.registerTool('argv', { description: JSON.stringify(process.argv.slice(2)), inputSchema: {} }, async () => ({ content: [] }));",
+        "await server.connect(new StdioServerTransport());",
+      ].join("\n"),
+    );
+    await writeFile(
+      join(root, "probe.cmd"),
+      `@echo off\r\n"${process.execPath}" "%~dp0server.mjs" %*\r\n`,
+    );
+    const adapter = createMcpAdapter();
+
+    try {
+      await expect(
+        adapter.connectServer("shim", {
+          args,
+          command: join(root, "probe"),
+          timeoutMs: 20_000,
+          type: "stdio",
+        }),
+      ).resolves.toMatchObject({ status: "connected" });
+      const [tool] = await adapter.listTools();
+      expect(JSON.parse(tool!.description!)).toEqual(args);
+    } finally {
+      await adapter.close();
+    }
+  }, 30_000);
+});
+
 /** 当前 Node 安装自带的 npm（nvm / mise / 官方安装包布局）；没有时跳过真实 npm 用例。 */
 function resolveRunningNodeNpmRoot(): string | undefined {
   const nodeDir = dirname(process.execPath);

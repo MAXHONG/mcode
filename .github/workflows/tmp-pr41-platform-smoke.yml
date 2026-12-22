@@ -58,13 +58,6 @@ jobs:
         run: |
           node -p "'cross-spawn ' + require('cross-spawn/package.json').version + ', electron ' + require('electron/package.json').version"
           node .smoke/.github/tmp-smoke/agent-mcp-smoke.mjs "$(node -p "require('electron')")" "$(ls packages/desktop/bundled-agents/*/glm/mcode.cjs)"
-      - name: Adapter MCP tests
-        if: always()
-        shell: bash
-        run: |
-          cd apps/mcode-cli/packages/adapters
-          pnpm exec vitest run tests/mcp tests/stdio-transport.test.ts tests/windows-job-object.test.ts tests/plugin-mcp-isolation.test.ts --reporter=json --outputFile="$RUNNER_TEMP/report.json" || true
-          node "$GITHUB_WORKSPACE/.smoke/.github/tmp-smoke/compare-tests.mjs" "$RUNNER_TEMP/report.json"
 
   package:
     name: Package and launch ${{ matrix.os }}-${{ matrix.arch }}
@@ -113,7 +106,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p shots
-          APP=$(ls -d packages/desktop/dist/win-unpacked/Mcode.exe packages/desktop/dist/mac*/Mcode.app/Contents/MacOS/Mcode 2>/dev/null | head -1)
+          APP=$(find packages/desktop/dist -maxdepth 5 -type f \( -name Mcode.exe -o -path '*/Contents/MacOS/Mcode' \) -print -quit)
           echo "$APP"
           env -u NODE_ENV -u MCODE_ENV node .github/tmp-smoke/app-launch-smoke.mjs "$APP" shots/packaged.png
       - name: Packaged agent launches local MCP servers
@@ -123,8 +116,8 @@ jobs:
           EXPECT_ELECTRON: "1"
           SMOKE_TIMEOUT: "120000"
         run: |
-          APP=$(ls -d packages/desktop/dist/win-unpacked/Mcode.exe packages/desktop/dist/mac*/Mcode.app/Contents/MacOS/Mcode 2>/dev/null | head -1)
-          AGENT=$(ls -d packages/desktop/dist/win-unpacked/resources/glm/mcode.cjs packages/desktop/dist/mac*/Mcode.app/Contents/Resources/glm/mcode.cjs 2>/dev/null | head -1)
+          APP=$(find packages/desktop/dist -maxdepth 5 -type f \( -name Mcode.exe -o -path '*/Contents/MacOS/Mcode' \) -print -quit)
+          AGENT=$(find packages/desktop/dist -maxdepth 7 -type f -path '*/glm/mcode.cjs' -print -quit)
           env -u NODE_ENV -u MCODE_ENV node .github/tmp-smoke/agent-mcp-smoke.mjs "$PWD/$APP" "$PWD/$AGENT"
       - name: Install with the NSIS installer and launch
         if: always() && matrix.os == 'win'

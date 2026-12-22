@@ -3,9 +3,9 @@
 import { spawn, execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve as toAbsolute } from "node:path";
 
-const [execPath, agentEntry] = process.argv.slice(2);
+const [execPath, agentEntry] = process.argv.slice(2).map((path) => toAbsolute(path));
 const isWin = process.platform === "win32";
 const root = mkdtempSync(join(tmpdir(), "mcode mcp (smoke) "));
 const home = join(root, "home");
@@ -87,11 +87,13 @@ agent.stdout.setEncoding("utf8").on("data", (chunk) => {
     if (message.id !== undefined && !message.method) waiting.get(message.id)?.(message);
   }
 });
-agent.on("exit", (code, signal) => { for (const resolve of waiting.values()) resolve({ error: { message: `agent exited ${code} ${signal}` } }); });
+let exited;
+agent.on("exit", (code, signal) => { exited = `agent exited ${code} ${signal}`; for (const resolve of waiting.values()) resolve({ error: { message: `agent exited ${code} ${signal}` } }); });
 let id = 0;
 const request = (method, params) =>
   new Promise((resolve) => {
     const requestId = ++id;
+    if (exited) return resolve({ error: { message: exited } });
     const timer = setTimeout(() => resolve({ error: { message: "timed out" } }), Number(process.env.SMOKE_TIMEOUT ?? 180_000));
     waiting.set(requestId, (message) => { clearTimeout(timer); resolve(message); });
     agent.stdin.write(`${JSON.stringify({ id: requestId, method, params })}\n`);
