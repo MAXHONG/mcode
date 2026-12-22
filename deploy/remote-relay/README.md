@@ -61,4 +61,4 @@ MCODE_RELAY_IT_URL=wss://remote.hjh.im/ws npx vitest run packages/server/test/se
 
 ## CI 部署
 
-`.github/workflows/remote-relay.yml`：在仓库 Secrets 配置 `CLOUDFLARE_API_TOKEN`（Workers 编辑权限）、`CLOUDFLARE_ACCOUNT_ID` 后，在 Actions 手动触发：构建两份手机页、在本机 workerd 跑协议与页面测试、部署 Worker、再对线上跑同样的测试。部署前的测试失败时不会部署。
+`.github/workflows/remote-relay.yml`：在仓库 Secrets 配置 `CLOUDFLARE_API_TOKEN`（Workers 编辑权限）、`CLOUDFLARE_ACCOUNT_ID` 后，在 Actions 手动触发：构建两份手机页、在本机 workerd 跑协议与页面测试、部署 Worker、等各节点都切到新页面（`scripts/wait-live.mjs`，约 1～2 分钟）、再对线上跑同样的测试。部署前的测试失败时不会部署。

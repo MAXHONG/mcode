@@ -58,7 +58,9 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Test production
         working-directory: deploy/remote-relay
-        run: node --test test/relay.test.mjs test/page.test.mjs
+        run: |
+          node scripts/wait-live.mjs
+          node --test test/relay.test.mjs test/page.test.mjs
         env:
           RELAY_WS_URL: wss://remote.hjh.im/ws
           PAGE_ORIGIN: https://remote.hjh.im
