@@ -30,7 +30,7 @@ Mcode 是 AI 编程工作台，提供桌面应用、浏览器界面和终端 Age
 | Linux ARM64           | 同上，文件名含 `arm64` / `aarch64`                             |
 | 命令行 / Web（无界面服务器） | `mcode-<版本>.tar.gz` + `install.sh`（需要 Node.js 24+，见下文）    |
 
-安装包没有苹果开发者证书（仅 ad-hoc 签名）：macOS 首次打开提示“无法验证开发者”时，到 系统设置 → 隐私与安全性 点「仍要打开」（新版 macOS 已不能用右键“打开”跳过）；若仍提示“已损坏”（3.15.4 及更早的 DMG），执行 `sudo xattr -rd com.apple.quarantine /Applications/Mcode.app`；Windows SmartScreen 提示时选择「更多信息 → 仍要运行」。
+macOS 安装包已使用 Developer ID 签名并经过苹果公证，可以直接打开；如果提示“无法验证开发者”或“已损坏”，通常是早期版本的 DMG，请从官网下载最新版覆盖安装。Windows 安装包没有代码签名，SmartScreen 提示时选择「更多信息 → 仍要运行」。
 
 ### 无界面 Linux 服务器（Web 模式）
 
@@ -49,7 +49,7 @@ Mcode 启动后会定期从官网更新源 `https://mcode.hjh.im/download/latest
 
 - **Windows**：提示新版本后可在应用内下载，重启时自动安装。
 - **Linux**：应用内下载后点击「重启以更新」，Mcode 会先在运行中完成安装（deb/rpm/pacman 弹出系统授权窗口，AppImage 直接替换文件）并核对已安装版本，成功后才重启到新版本；授权取消或安装失败时应用不退出，更新窗口会显示原因、可复制的手动安装命令与重试按钮（v4.2.1 起）。
-- **macOS**：签名构建（`MCODE_MAC_SIGNED_UPDATES=1`）原地更新；未签名构建提示新版本后会打开官网下载页，下载新 DMG 覆盖安装即可。
+- **macOS**：应用内下载后点击「重启以更新」，原地完成安装。自行编译的未签名版本可设置 `MCODE_MAC_SIGNED_UPDATES=0`，改为打开官网下载页手动安装。
 
 v3.15.6 起从官网检查更新。v3.15.2 – v3.15.5 仍读取 GitHub Releases（仓库已公开，可正常检查），会先自动升级到 v3.15.6，之后改从官网更新；v3.15.1 及更早版本没有自动更新，需要手动从官网安装一次。命令行 / Web 版重新执行 `curl -fsSL https://mcode.hjh.im/install.sh | sh` 即可升级。
 
