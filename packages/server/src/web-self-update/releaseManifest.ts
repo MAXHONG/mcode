@@ -6,6 +6,7 @@
  * scripts/mcode-distribution/self-update.mjs 完全一致（启动器是零依赖脚本，不能 import 本文件），
  * scripts/mcode-distribution.test.mjs 对两侧跑同一组用例。
  */
+import { checkReleaseManifestSignature } from "@mcode/shared/update-signature";
 import type { ReleaseManifest, ReleaseManifestCheck } from "./contract.js";
 
 const MAX_VERSION_LENGTH = 64;
@@ -118,6 +119,19 @@ export function validateReleaseManifest(raw: unknown): ReleaseManifestCheck {
   }
   const manifest: ReleaseManifest = { version, tarball, sha256 };
   return { ok: true, manifest };
+}
+
+/** 准入一个更新源返回的 latest.json：格式校验之后，官方更新源还必须通过签名校验。 */
+export function admitReleaseManifest(
+  base: string,
+  raw: unknown,
+  trustedKeys?: readonly string[],
+): ReleaseManifestCheck {
+  const checked = validateReleaseManifest(raw);
+  if (!checked.ok) return checked;
+  const { signature } = raw as { signature?: unknown };
+  const signed = checkReleaseManifestSignature(base, checked.manifest, signature, trustedKeys);
+  return signed.ok ? checked : signed;
 }
 
 export function normalizeUpdateBaseUrl(base: string): string {

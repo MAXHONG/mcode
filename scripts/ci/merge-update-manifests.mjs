@@ -13,7 +13,8 @@ function parse(text) {
   let list = null;
   let item = null;
   for (const raw of text.split(/\r?\n/)) {
-    if (!raw.trim()) continue;
+    // 补发时取回的旧清单末尾带签名注释；合并会改变内容，由后续签名步骤重新生成。
+    if (!raw.trim() || raw.startsWith("#")) continue;
     const top = raw.match(/^([A-Za-z0-9_]+):\s*(.*)$/);
     if (top) {
       const [, key, value] = top;

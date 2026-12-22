@@ -9,6 +9,11 @@ import { join, resolve } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { promisify, stripVTControlCharacters } from "node:util";
 import { pathToFileURL } from "node:url";
+import {
+  checkFormerOwnerAdopted,
+  checkWebProjects,
+  seedFormerOwnerData,
+} from "./mcode-distribution/web-project-smoke.mjs";
 
 const exec = promisify(execFile);
 const archive = process.argv[2];
@@ -17,9 +22,14 @@ const directory = await realpath(await mkdtemp(join(tmpdir(), "mcode-release-smo
 const root = join(directory, "mcode");
 const runner = join(root, "bin/mcode.mjs");
 const workspace = join(directory, "workspace");
+const home = join(directory, "data");
 const env = {
   ...process.env,
-  MCODE_DATA_BASE_DIR: join(directory, "data"),
+  // setting.json 固定在用户主目录，不跟随 MCODE_DATA_BASE_DIR；只隔离后者会把测试项目写进
+  // 真实用户的设置，并在下一次运行时当成旧项目迁移进来。
+  HOME: home,
+  USERPROFILE: home,
+  MCODE_DATA_BASE_DIR: home,
   NODE_PATH: "",
   NODE_OPTIONS: "",
   TERM: "xterm-256color",
@@ -29,6 +39,7 @@ let terminal;
 try {
   await exec("tar", ["-xzf", resolve(archive), "-C", directory]);
   await mkdir(workspace);
+  await mkdir(home);
   await exec(process.execPath, [runner, "--help"], { cwd: workspace, env });
   const version = (
     await exec(process.execPath, [runner, "--version"], { cwd: workspace, env })
@@ -80,16 +91,74 @@ try {
   assert.equal(tuiExit.exitCode, 0, screen);
   terminal = undefined;
 
+  const { base, token, authHeaders, info } = await startWeb();
+  assert.equal(info.workspaces[0].path, workspace);
+  const html = await fetch(base);
+  assert.equal(html.status, 200);
+  assert.match(await html.text(), /<html/i);
+  const { default: WebSocket } = await import(pathToFileURL(require.resolve("ws")).href);
+  const socket = new WebSocket(new URL("ws", base.replace("http:", "ws:")), {
+    headers: authHeaders,
+  });
+  await once(socket, "open");
+  socket.close();
+  await once(socket, "close");
+  // 浏览器跨站 WebSocket（CSWSH）必须被拒绝。
+  const crossSite = new WebSocket(new URL("ws", base.replace("http:", "ws:")), {
+    headers: { ...authHeaders, origin: "https://evil.example" },
+  });
+  // 被拒绝的握手在 terminate 后还会触发 error；必须监听，否则成为未处理异常。
+  crossSite.on("error", () => {});
+  const [, crossSiteResponse] = await once(crossSite, "unexpected-response");
+  assert.equal(crossSiteResponse.statusCode, 403);
+  crossSite.terminate();
+  const secondRoot = join(directory, "second-root");
+  await mkdir(secondRoot);
+  const { projectId } = await checkWebProjects({
+    connection: { base, token, WebSocket },
+    info,
+    workspace,
+    secondRoot,
+  });
+  await stopWeb();
+  const configDir = join(home, ".mcode", "v2");
+  await seedFormerOwnerData({ configDir, workspace });
+  const restarted = await startWeb();
+  await checkFormerOwnerAdopted({
+    connection: { base: restarted.base, token: restarted.token, WebSocket },
+    configDir,
+    projectId,
+  });
+  await stopWeb();
+  console.log(
+    JSON.stringify({
+      version,
+      platform: process.platform,
+      arch: process.arch,
+      tui: "native import, initialized render, keyboard exit passed",
+      web: "HTML, server-info, workspace, WebSocket, local projects, former owner data, shutdown passed",
+      isolated: true,
+    }),
+  );
+} finally {
+  terminal?.kill();
+  web?.kill();
+  await rm(directory, { recursive: true, force: true });
+}
+
+/** 启动发行包里的 Web 并等到带令牌的 API 可用。 */
+async function startWeb() {
   let webOutput = "";
-  web = spawn(process.execPath, [runner, "--web", "--workspace", workspace, "--no-open"], {
+  const child = spawn(process.execPath, [runner, "--web", "--workspace", workspace, "--no-open"], {
     cwd: workspace,
     env,
     stdio: ["ignore", "pipe", "pipe"],
   });
-  web.stdout.on("data", (data) => {
+  web = child;
+  child.stdout.on("data", (data) => {
     webOutput += data;
   });
-  web.stderr.on("data", (data) => {
+  child.stderr.on("data", (data) => {
     webOutput += data;
   });
   let base;
@@ -129,44 +198,14 @@ try {
     "Web readiness",
     () => webOutput,
   );
-  assert.equal(info.workspaces[0].path, workspace);
-  const html = await fetch(base);
-  assert.equal(html.status, 200);
-  assert.match(await html.text(), /<html/i);
-  const { default: WebSocket } = await import(pathToFileURL(require.resolve("ws")).href);
-  const socket = new WebSocket(new URL("ws", base.replace("http:", "ws:")), {
-    headers: authHeaders,
-  });
-  await once(socket, "open");
-  socket.close();
-  await once(socket, "close");
-  // 浏览器跨站 WebSocket（CSWSH）必须被拒绝。
-  const crossSite = new WebSocket(new URL("ws", base.replace("http:", "ws:")), {
-    headers: { ...authHeaders, origin: "https://evil.example" },
-  });
-  // 被拒绝的握手在 terminate 后还会触发 error；必须监听，否则成为未处理异常。
-  crossSite.on("error", () => {});
-  const [, crossSiteResponse] = await once(crossSite, "unexpected-response");
-  assert.equal(crossSiteResponse.statusCode, 403);
-  crossSite.terminate();
+  return { base, token, authHeaders, info };
+}
+
+async function stopWeb() {
   const exited = once(web, "exit");
   web.kill("SIGTERM");
   assert.deepEqual(await exited, [0, null]);
   web = undefined;
-  console.log(
-    JSON.stringify({
-      version,
-      platform: process.platform,
-      arch: process.arch,
-      tui: "native import, initialized render, keyboard exit passed",
-      web: "HTML, server-info, workspace, WebSocket, shutdown passed",
-      isolated: true,
-    }),
-  );
-} finally {
-  terminal?.kill();
-  web?.kill();
-  await rm(directory, { recursive: true, force: true });
 }
 
 async function until(check, label, diagnostic) {

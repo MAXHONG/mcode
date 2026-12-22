@@ -9,6 +9,7 @@ import {
   repairRemoteTaskOwnership,
   REMOTE_TASK_OWNERSHIP_MIGRATION,
 } from "#src/project-storage/legacy-tasks.js";
+import { adoptStandaloneServerOwner } from "#src/project-storage/standalone-owner.js";
 import { migrateProjects } from "#src/project-storage/migrate-projects.js";
 import {
   INITIAL_WORKSPACE_ORDER_SQL,
@@ -31,6 +32,7 @@ import {
 export type {
   ProjectMigrationContext,
   ProjectStorageContract,
+  StandaloneOwnerAdoption,
 } from "#src/project-storage/contract.js";
 export type { ProjectDataRepositoryContract } from "#src/project-storage/purge/contract.js";
 
@@ -118,5 +120,6 @@ export const projectStorage: ProjectStorageContract = {
     return result;
   },
   admitTaskIdentity,
+  adoptStandaloneServerOwner,
   repository: (db, hostId) => new ProjectRepository(db, hostId),
 };

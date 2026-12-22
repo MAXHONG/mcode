@@ -5,12 +5,13 @@
 1. **验证**：至少执行本文件「实现与验证」要求的检查（`pnpm typecheck`、`pnpm lint`、受影响的单测），以及与改动相关的运行验证（桌面启动、`node --test scripts/mcode-distribution.test.mjs`、`pnpm build:mcode` + `node scripts/mcode-distribution-smoke.mjs <tar.gz>` 等）。存在严重问题时停止发布，先修复。
 2. **版本号**：按语义化版本递增根目录 `package.json` 的 `version`（测试中硬编码的示例版本无需修改；同步上游时才修改 `mcodeUpstreamVersion`）。
 3. **文档**：更新 `README.md` 与 `README.en.md` 的「更新 / Updates」章节（日期、版本、变更摘要），以及所有受影响的文档（`REBRAND.md`、`docs/`、`specs/`、`deploy/` 等），保证文档与代码一致。
-4. **合并到仓库**：在分支上提交 → 推送 → 创建 PR → 合并到 `main`。不得把未合并的代码作为发布版本。
+4. **合并到仓库**：在分支上提交 → 推送 → 创建 PR → 等 **PR checks** 检查通过（见 `docs/github-actions.md`）→ 合并到 `main`。不得把未合并的代码作为发布版本。
 5. **发布 Release**：在 `main` 合并后的提交上打 `v<version>` 标签并推送，由 `.github/workflows/release-desktop.yml` 构建全部平台桌面安装包与命令行 / Web 发行包，并发布为最新 GitHub Release。
 6. **核对产物**：确认工作流成功，Release 资产齐全（各平台安装包、`latest*.yml`、`SHA256SUMS.txt`、`mcode-<version>.tar.gz`、`latest.json`、`install.sh`），版本号正确。失败时修复后重新发布，不得留下半成品 Release。个别平台失败（如苹果公证排队超时）时，已成功平台照常发布，Release 说明注明暂缺；随后用 Release Desktop 工作流的 `platforms` 输入补发同一标签，补齐后更新 Release 说明（见 `docs/macos-signing.md`）。
 7. **同步上游防更新回归铁律**：每次合并上游 `zai-org/ZCode` 源码后，发布前必须逐项核查并在 Release 记录中写明：
    - 桌面自动更新源保持为 `https://mcode.hjh.im/download/latest/`（`GitHubReleasesUpdateProvider`），且始终跳过 z.ai 远端强制升级检查；
    - Windows 社区未签名构建保留 `shouldVerifyWindowsUpdateSignature()` 门控（仅 `MCODE_WIN_SIGNED_UPDATES=1` 启用数字签名强校验，默认依赖 HTTPS + SHA-512），严禁上游无条件验签阻断用户点击「重启以更新」；
+   - 更新清单签名校验完整保留（`packages/shared/src/update-signature/`，见 `docs/update-signing.md`）：`TRUSTED_UPDATE_PUBLIC_KEYS` 写入公钥后不得清空或替换为未经维护者确认的公钥，桌面端必须先验签再解析 `latest*.yml`；
    - macOS 保留默认应用内原地更新（仅 `MCODE_MAC_SIGNED_UPDATES=0` 回退下载页）；
    - 桌面端与 Linux Web 端自动更新检测间隔保持 3 分钟；
    - Linux Web 在线升级 `/api/web-update/*` 与 CLI `mcode update` 完整保留并回归通过；

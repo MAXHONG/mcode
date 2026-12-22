@@ -23,6 +23,7 @@ import {
 } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
+import { checkReleaseManifestSignature } from "./update-signature.mjs";
 
 const execFileAsync = promisify(execFile);
 
@@ -144,6 +145,14 @@ export function validateReleaseManifest(raw) {
   return { ok: true, manifest: { version, tarball, sha256 } };
 }
 
+/** 准入一个更新源返回的 latest.json：格式校验之后，官方更新源还必须通过签名校验。 */
+export function admitReleaseManifest(base, raw, trustedKeys) {
+  const checked = validateReleaseManifest(raw);
+  if (!checked.ok) return checked;
+  const signed = checkReleaseManifestSignature(base, checked.manifest, raw.signature, trustedKeys);
+  return signed.ok ? checked : signed;
+}
+
 export function normalizeUpdateBaseUrl(base) {
   return String(base).trim().replace(/\/+$/u, "");
 }
@@ -187,6 +196,7 @@ export async function fetchLatestReleaseManifest({
   bases = resolveUpdateBaseUrls(),
   fetchImpl = fetch,
   timeoutMs = UPDATE_MANIFEST_TIMEOUT_MS,
+  trustedKeys,
 } = {}) {
   const failures = [];
   for (const rawBase of bases) {
@@ -196,7 +206,7 @@ export async function fetchLatestReleaseManifest({
         signal: AbortSignal.timeout(timeoutMs),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const checked = validateReleaseManifest(await res.json());
+      const checked = admitReleaseManifest(base, await res.json(), trustedKeys);
       if (!checked.ok) throw new Error(`rejected manifest: ${checked.reason}`);
       return { base, manifest: checked.manifest };
     } catch (error) {
