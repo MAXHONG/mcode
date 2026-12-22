@@ -31,3 +31,7 @@ readDirectory 是项目选目录的 Host 路由入口：未指定 path 返回所
 ## 2026-10-24 彻底删除数据
 
 `measureProjectData` / `deleteProjectData` 只在本机 Host 执行（远程与 Source Server 报 `project.data-local-only`，旧单 root 只读）。副作用经装配层注入的 `ProjectDataPort`：会话与记忆交给 CLI 的 `v4/storage/sessionData/*`（按 cwd 交给已有 Agent 进程，否则管理面进程），检查点目录由 Host 删除。`deleteProjectData` 只接受已软删除项目；目录在删任务索引行之前计算，保留（运行中 / 附件被引用）或失败会话的 cwd 不删记忆与检查点；目录全部删除成功后才删已删会话的任务索引行，项目不再被任务、自动化、闲时任务引用时删除项目行；有目录失败时只把这些行标为 CLI 已删除，项目保持软删除以便重试。目录 = roots ∪ 会话 cwd，扣除范围外项目（含已软删除、可恢复的项目）的 roots 与范围外未删除任务（`tasks.deleted=0`，含已软删除项目的任务：移除项目不改任务行）的 cwd。规则见 `docs/superpowers/specs/2026-10-24-project-management.md`「彻底删除数据」。
+
+## 2026-12-22 Mcode Web 使用本机规则
+
+`mcode --web` 的浏览器请求以 hostId 缺省或 `local` 到达，服务端的 ownerHostId 也必须是 `local`：无项目任务、0..n 目录、选目录与新建项目都按本机规则。上文“远端”“Source Server”限制只适用于 SSH/WSL/Docker 的 Core。Mcode Web 不声明 `virtualProjects`，桌面以开发用 server 直连它时走单 root 只读适配器。归属对照与旧数据接管见 `project-storage/CONTRACT.md`。

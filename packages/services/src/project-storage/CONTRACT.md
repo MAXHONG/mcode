@@ -53,3 +53,21 @@ App 控制创建与普通创建共用 `reserveCreatedTask` 的创建回执：会
 `0010_remote_task_ownership` 与 `0010_task_worktree_root` 是两个独立迁移 ID，合并后按现有顺序保留两者及各自 SQL/checksum；前者修复历史归属，后者增加 worktree 列和索引，不改名或重复执行已有账本记录。
 
 组织库 migration runner（`session/tasksDatabase`）也归本模块，统一维护 tasks-index 迁移账本。归档永久删除增加最小 `task_purge` 准入/完成身份屏障；不保存标题或正文。Host 在事务内复检归档后准入，CLI 确认删除成功后物理清除索引及分组引用，迟到 upsert 被拒绝。
+
+## 2026-12-22 Mcode Web 按本机持库
+
+持库身份由入口的使用者在哪台机器决定，不由“是否独立 Server 进程”决定：
+
+| 入口                                         | 使用者                 | `projectOwner`  | 持库身份                      | 项目规则                               |
+| -------------------------------------------- | ---------------------- | --------------- | ----------------------------- | -------------------------------------- |
+| 桌面 Host                                    | 本机窗口               | 不经此装配      | `local`                       | 0..n roots，允许无项目任务             |
+| Mcode Web（`packages/server/entry-http.ts`） | 浏览器直接使用这台机器 | `local`         | `local`                       | 与桌面 Host 相同                       |
+| SSH/WSL/Docker 的 Source Server Core         | 另一台机器上的桌面     | `source-server` | `remote:server:<安装级 UUID>` | 远程单目录合同，声明 `virtualProjects` |
+
+`adoptStandaloneServerOwner` 处理 4.0.1 至 4.3.0 的 Mcode Web 留下的 `remote:server:<主机名>` 数据，在 migration 与首次项目导入之后、服务装配之前执行：
+
+- 只接管 `hosts.kind='server'`、没有 `target_json`，且身份等于当前 Server ID 或不是 UUID 的行。桌面连接过的设备带 `target_json`，Core 使用 UUID，两者都不接管；主机名变过而留下的多个旧身份一并接管。
+- 同一写事务内把 projects、tasks、automations、off*peak_tasks 的 `host_id` 改为 `local`。目录、归档、置顶、未读、执行目录与 `cli*\*` 不变；`workspace_key`以`remote:` 开头的行是控制端影子数据，不改。
+- 与已有未删除本机项目重名时沿用“名称 (n)”分配；已存在同 ID 的本机任务时保留本机行。
+- 没有剩余行时不写入，每次启动可重复执行；失败回滚并阻止启动，不留下一半归属。
+- 不写 migration 账本：旧版本回退运行后会再次产生旧身份的行，下次启动仍需接管。回退到 4.0.1 至 4.3.0 时，已归到 `local` 的项目在旧版 Web 里不可见，数据仍在库中。
