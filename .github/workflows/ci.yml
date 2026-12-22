@@ -94,7 +94,7 @@ jobs:
         run: pnpm typecheck
 
   # 发版流程里“构建命令行 / Web 发行包 + 冒烟”这一步的合并前版本。
-  # v3.15.4、v3.15.6、v4.0.0、v4.0.1 都是合并、打标签之后才在这一步发现代码问题。
+  # v3.15.6、v4.0.0、v4.0.1 都是合并、打标签之后才在这一步发现代码问题。
   cli-bundle:
     name: CLI / Web bundle smoke test
     runs-on: ubuntu-22.04
