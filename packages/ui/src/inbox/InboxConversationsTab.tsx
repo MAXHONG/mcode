@@ -25,7 +25,7 @@ import { useInboxErrorToast } from "./inboxErrors.js";
 import { useInboxFormats } from "./inboxFormat.js";
 import { InboxIssueText } from "./InboxIssueText.js";
 import { useInboxMemory } from "./inboxMemory.js";
-import { useInboxPage } from "./inboxPage.js";
+import { useInboxPage } from "./inboxContext.js";
 import { InboxSectionPage } from "./InboxSectionPage.js";
 import { useConversationTitle, useInboxText } from "./inboxText.js";
 import {

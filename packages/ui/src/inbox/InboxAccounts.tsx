@@ -15,7 +15,7 @@ import { PanelChip, type PanelTone } from "@/panel-kit/index.js";
 import { InboxDialog } from "./InboxDialog.js";
 import { useInboxFormats } from "./inboxFormat.js";
 import { InboxIssueText } from "./InboxIssueText.js";
-import { useInboxPage } from "./inboxPage.js";
+import { useInboxPage } from "./inboxContext.js";
 import { useInboxText } from "./inboxText.js";
 
 /** 有没有没收到的：停了、出错，或中间缺了一段。第一次还没收完是正常的，不算。 */

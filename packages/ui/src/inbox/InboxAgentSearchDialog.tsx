@@ -18,7 +18,7 @@ import { InboxAccountSelect } from "./InboxAccountSelect.js";
 import { InboxDialog } from "./InboxDialog.js";
 import { reportInboxFailure, useInboxErrorToast } from "./inboxErrors.js";
 import { InboxIssueText } from "./InboxIssueText.js";
-import { useInboxPage } from "./inboxPage.js";
+import { useInboxPage } from "./inboxContext.js";
 import { useInboxText } from "./inboxText.js";
 
 type SearchState =

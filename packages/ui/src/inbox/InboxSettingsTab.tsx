@@ -27,7 +27,7 @@ import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { InboxAccounts } from "./InboxAccounts.js";
 import { useInboxErrorToast } from "./inboxErrors.js";
 import { useInboxFormats } from "./inboxFormat.js";
-import { useInboxPage } from "./inboxPage.js";
+import { useInboxPage } from "./inboxContext.js";
 import { InboxSectionPage } from "./InboxSectionPage.js";
 import { useInboxText } from "./inboxText.js";
 

@@ -12,7 +12,7 @@ import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { InboxConversationPicker } from "./InboxConversationPicker.js";
 import { InboxDialog } from "./InboxDialog.js";
 import { useInboxErrorToast } from "./inboxErrors.js";
-import { useInboxPage } from "./inboxPage.js";
+import { useInboxPage } from "./inboxContext.js";
 import { useConversationTitle, useInboxText } from "./inboxText.js";
 
 type RangeId = "today" | "yesterday" | "days3" | "days7";

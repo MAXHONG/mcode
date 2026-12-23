@@ -7,7 +7,7 @@ import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { cn } from "@/components/lib/utils.js";
 import { SettingsSearchInput } from "@/settings/SettingsSearchInput.js";
 import { InboxIssueText } from "./InboxIssueText.js";
-import { useInboxPage } from "./inboxPage.js";
+import { useInboxPage } from "./inboxContext.js";
 import { useConversationTitle, useInboxText } from "./inboxText.js";
 import { useConversations } from "./useConversations.js";
 

@@ -3,7 +3,7 @@ import { FileTextIcon } from "lucide-react";
 import type { LibraryCitation } from "@mcode/shared";
 import { TID_INBOX_CITATION } from "@mcode/shared/test-ids";
 import { useCompanySiteLinks } from "@/company-sites/links.js";
-import { useInboxPage } from "./inboxPage.js";
+import { useInboxPage } from "./inboxContext.js";
 import { useOpenLink } from "./InboxPlainText.js";
 import { useInboxText } from "./inboxText.js";
 import { isHttpsUrl } from "./plainText.js";

@@ -9,7 +9,7 @@ import { PanelNotice } from "@/panel-kit/index.js";
 import { useInboxErrorToast } from "./inboxErrors.js";
 import { useInboxFormats } from "./inboxFormat.js";
 import { InboxIssueText, InboxSendFailureText } from "./InboxIssueText.js";
-import { useInboxPage } from "./inboxPage.js";
+import { useInboxPage } from "./inboxContext.js";
 import { InboxPlainText } from "./InboxPlainText.js";
 import { InboxSendStatus } from "./InboxSendStatus.js";
 import { useInboxText } from "./inboxText.js";
