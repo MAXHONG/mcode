@@ -8,6 +8,7 @@ export type SettingsSectionId =
   | "migration"
   | "browser"
   | "modelProvider"
+  | "connections"
   | "remoteDevices"
   | "dataSync"
   | "personalization"
@@ -44,7 +45,9 @@ const SETTINGS_MODEL_PROVIDER_ID_INTENT_KEY = "mcode-settings-model-provider-id-
 const SETTINGS_WORKTREES_TARGET_INTENT_KEY = "mcode-settings-worktrees-target-intent";
 const SETTINGS_HOOK_WORKSPACE_PATH_INTENT_KEY = "mcode-settings-hook-workspace-path-intent";
 const SETTINGS_SECTION_INTENT_EVENT = "mcode:settings-section-intent",
-  SETTINGS_LAST_SECTION_STORAGE_KEY = "mcode-settings-last-section";
+  SETTINGS_LAST_SECTION_STORAGE_KEY = "mcode-settings-last-section",
+  OPEN_SETTINGS_EVENT = "mcode:open-settings",
+  OPEN_LIBRARY_EVENT = "mcode:open-library";
 const HIDDEN_SETTINGS_SECTIONS = new Set<SettingsSectionId>([
   // 产品语义：定时任务是 workspace 主视图，不能再作为设置页分区出现。
   // 注意：hooks 已是正式设置页分区，不在此列。
@@ -93,6 +96,7 @@ function isSettingsSectionId(value: string): value is SettingsSectionId {
     value === "migration" ||
     value === "browser" ||
     value === "modelProvider" ||
+    value === "connections" ||
     value === "remoteDevices" ||
     value === "dataSync" ||
     value === "personalization" ||
@@ -351,6 +355,34 @@ export function setPendingSettingsSectionIntent(
       },
     }),
   );
+}
+
+/**
+ * 在拿不到标签页 store 的地方打开设置的某个分区：先写下跳转意图，再请 App 打开设置页。
+ * 设置页已经打开时，跳转意图会直接切换分区。
+ */
+export function requestSettingsSection(section: SettingsSectionId): void {
+  if (typeof window === "undefined") return;
+  setPendingSettingsSectionIntent(section);
+  window.dispatchEvent(new Event(OPEN_SETTINGS_EVENT));
+}
+
+export function addOpenSettingsListener(listener: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener(OPEN_SETTINGS_EVENT, listener);
+  return () => window.removeEventListener(OPEN_SETTINGS_EVENT, listener);
+}
+
+/** 从设置页去资料库。设置层盖在工作区上面，调用方还要自己关闭设置页。 */
+export function requestLibraryOpen(): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new Event(OPEN_LIBRARY_EVENT));
+}
+
+export function addOpenLibraryListener(listener: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener(OPEN_LIBRARY_EVENT, listener);
+  return () => window.removeEventListener(OPEN_LIBRARY_EVENT, listener);
 }
 
 function clearPendingSettingsSectionIntent(): void {

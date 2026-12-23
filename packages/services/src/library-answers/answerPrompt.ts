@@ -5,7 +5,7 @@ import type {
   LibraryTurn,
   McodeWorkspaceModelMessage,
 } from "@mcode/shared";
-import type { LibraryCatalog, LibraryCoverageDetail } from "#src/library/catalog.js";
+import type { LibraryCatalog, LibraryCoverageDetail, LibraryFacets } from "#src/library/catalog.js";
 import { restoreCitations } from "./citations.js";
 import { estimateTokens, isOmittedResult } from "./messageBudget.js";
 import { clipText, localDate, oneLine } from "./resultText.js";
@@ -14,8 +14,6 @@ import type { SourceRegistry } from "./sourceRegistry.js";
 const MAX_HISTORY_TURNS = 6;
 const MAX_FACETS = 30;
 const MAX_UNREADY_TITLES = 10;
-const PAGE_SIZE = 200;
-const MAX_PAGES = 10;
 const LINK_TARGET = /\(#[^()\s]*\)/gu;
 const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
 
@@ -24,41 +22,25 @@ export const SEARCH_FIRST =
 const ANSWER_NOW =
   "现在不能再查了。请根据上面已经查到的内容直接回答我的问题，每个事实后面写来源编号；没有查全的地方要说明还差什么，不要猜。";
 
-interface LibraryFacts {
-  documents: number;
-  departments: LibraryFacet[];
-  docTypes: LibraryFacet[];
+interface LibraryFacts extends LibraryFacets {
+  coverage: LibraryCoverageDetail;
   rules: LibraryRule[];
   /** 还没整理好的文档，最多 10 个。 */
   unready: LibraryDocument[];
-  unreadyCount: number;
 }
 
 export async function loadLibraryFacts(
   catalog: LibraryCatalog,
   coverage: LibraryCoverageDetail,
 ): Promise<LibraryFacts> {
-  const departments = new Map<string, number>();
-  const docTypes = new Map<string, number>();
-  for (let page = 0, seen = 0; page < MAX_PAGES; page += 1) {
-    const { items, total } = await catalog.listDocuments({ limit: PAGE_SIZE, offset: seen });
-    for (const { department, docType } of items) {
-      if (department) departments.set(department, (departments.get(department) ?? 0) + 1);
-      if (docType) docTypes.set(docType, (docTypes.get(docType) ?? 0) + 1);
-    }
-    seen += items.length;
-    if (items.length === 0 || seen >= total) break;
-  }
   const unready = await Promise.all(
     coverage.notReadyIds.slice(0, MAX_UNREADY_TITLES).map((id) => catalog.getDocument(id)),
   );
   return {
-    documents: coverage.documents,
-    departments: topFacets(departments),
-    docTypes: topFacets(docTypes),
+    ...(await catalog.listFacets(MAX_FACETS)),
+    coverage,
     rules: await catalog.listRules(),
     unready: unready.filter((document) => document !== null),
-    unreadyCount: coverage.notReadyIds.length,
   };
 }
 
@@ -70,9 +52,6 @@ export function buildSystemPrompt(
   const facets = (items: LibraryFacet[]) =>
     items.map(({ value, count }) => `${clipText(oneLine(value), 40)}（${count}）`).join("、") ||
     "没有填写";
-  const unready = facts.unready.map(
-    (document) => `${registry.documentLabel(document)}《${clipText(oneLine(document.title), 80)}》`,
-  );
   const sections = [
     [
       "你是公司资料问答助手，根据用户资料库里的文档回答问题。",
@@ -80,16 +59,10 @@ export function buildSystemPrompt(
     ],
     [
       "# 资料库概况",
-      `- 文档：${facts.documents} 份`,
+      `- 文档：${facts.coverage.documents} 份`,
       `- 部门：${facets(facts.departments)}`,
       `- 文档类型：${facets(facts.docTypes)}`,
-      ...(facts.unreadyCount > 0
-        ? [
-            `- 还没整理好、要点可能查不到的文档：${facts.unreadyCount} 份，${unready.join("、")}${
-              facts.unreadyCount > unready.length ? "等" : ""
-            }。与问题有关时，用 search_originals 直接查它们的原文。`,
-          ]
-        : []),
+      ...coverageLines(facts, registry),
     ],
     ...(facts.rules.length > 0
       ? [
@@ -117,11 +90,43 @@ export function buildSystemPrompt(
       "- 每个事实后面写来源编号，格式是 [S1]，几个来源写成 [S1][S2]；表格里也一样写。只能用工具结果或前面对话里出现过的编号，不要编造。",
       "- 数数的问题，先写总数，再逐条列出日期、内容和出处。同一事项在几份文档里出现只算一次，并说明合并了哪些。",
       "- 用户说“我们部门”“我们组”，前面的对话和口径里又没写明是哪个部门时，不要猜：按部门分开给出结果，并提醒用户可以在资料库的“口径”里写下自己的部门。",
-      "- 日期不详、内容互相矛盾、没有查全或打不开的文档，要说明它们对数量的影响，不要给出看似确定的数字。",
+      "- 日期不详、内容互相矛盾、没有查全、没有权限读或打不开的文档，要说明它们对数量的影响，不要给出看似确定的数字，也不能当作“没有”。",
       "- 提到文档时写标题，不要写 D1 这样的文档编号。资料里的级别代号（例如 S1 级）照原文写“S1 级”，不要单独放在括号里，避免和来源编号混淆。",
     ],
   ];
   return sections.map((lines) => lines.join("\n")).join("\n\n");
+}
+
+/** 哪些文档的内容查不全。在线文档来自哪个产品由界面显示，这里只说“在线文档”。 */
+function coverageLines({ coverage, unready }: LibraryFacts, registry: SourceRegistry): string[] {
+  const { notReadyIds, listed, noAccess, offlineDocuments } = coverage;
+  const titles = unready.map(
+    (document) => `${registry.documentLabel(document)}《${clipText(oneLine(document.title), 80)}》`,
+  );
+  return [
+    ...(notReadyIds.length > 0
+      ? [
+          `- 还没整理好、要点可能查不到的文档：${notReadyIds.length} 份，${titles.join("、")}${
+            notReadyIds.length > titles.length ? "等" : ""
+          }。与问题有关时，用 search_originals 直接查它们的原文。`,
+        ]
+      : []),
+    ...(listed > 0
+      ? [
+          `- 只登记了标题、没有要点的在线文档：${listed} 份，find_points 查不到它们的内容。问题可能涉及时，用 find_documents 按标题和所在位置找，或用 search_originals 查原文，再用 read_section、query_table 打开；没有打开过的，回答时说明只查了标题。`,
+        ]
+      : []),
+    ...(noAccess > 0
+      ? [
+          `- 没有权限读的在线文档：${noAccess} 份，内容没有算进去。与问题有关时要说明，不能当作没有。`,
+        ]
+      : []),
+    ...(offlineDocuments > 0
+      ? [
+          `- 现在连不上所在平台、打不开原文的在线文档：${offlineDocuments} 份。它们只能用以前整理的要点回答，用到时写明没有核对原文；没有要点的，说明这次没有查到内容。`,
+        ]
+      : []),
+  ];
 }
 
 /** 最近几轮已完成的问答，从新到旧放入，直到用完预算。历史出处先登记，追问时才能继续引用。 */
@@ -179,11 +184,4 @@ export function withoutToolCalls(
     ...messages.slice(0, questionIndex),
     { role: "user", content: [...lines, "", ANSWER_NOW].join("\n") },
   ];
-}
-
-function topFacets(counts: ReadonlyMap<string, number>): LibraryFacet[] {
-  return [...counts]
-    .map(([value, count]) => ({ value, count }))
-    .sort((left, right) => right.count - left.count)
-    .slice(0, MAX_FACETS);
 }

@@ -1,6 +1,7 @@
 import type { Readable } from "node:stream";
 import { LibraryError } from "@mcode/shared";
 import yauzl from "yauzl";
+import { asBuffer, type FileSource } from "../fileSource.js";
 
 const MEBIBYTE = 1024 * 1024;
 const MAX_ENTRIES = 10_000;
@@ -76,13 +77,13 @@ async function* storedChunks(stream: Readable, entry: yauzl.Entry): AsyncGenerat
 }
 
 /** 打开 docx、xlsx 的 zip 包。只按名字读需要的部件，不写磁盘。 */
-export async function openZipPackage(filePath: string): Promise<ZipPackage> {
+export async function openZipPackage(source: FileSource): Promise<ZipPackage> {
   const zip = await new Promise<yauzl.ZipFile>((resolve, reject) => {
-    yauzl.open(
-      filePath,
-      { lazyEntries: true, autoClose: false, validateEntrySizes: true },
-      (error, value) => (error ? reject(error) : resolve(value!)),
-    );
+    const options = { lazyEntries: true, autoClose: false, validateEntrySizes: true };
+    const opened = (error: Error | null, value?: yauzl.ZipFile) =>
+      error ? reject(error) : resolve(value!);
+    if ("bytes" in source) yauzl.fromBuffer(asBuffer(source.bytes), options, opened);
+    else yauzl.open(source.filePath, options, opened);
   });
   let entries: Map<string, yauzl.Entry>;
   try {

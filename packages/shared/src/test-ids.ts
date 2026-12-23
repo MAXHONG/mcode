@@ -868,6 +868,7 @@ export const TID_LIBRARY_COMPOSER_TOGGLE = "library-composer-toggle";
 export const TID_LIBRARY_GUIDE = "library-guide";
 export const TID_LIBRARY_GUIDE_MODEL = "library-guide-model";
 export const TID_LIBRARY_GUIDE_IMPORT = "library-guide-import";
+export const TID_LIBRARY_GUIDE_CONNECT = "library-guide-connect";
 export const TID_LIBRARY_GUIDE_ASK = "library-guide-ask";
 /** 模型设置弹窗 */
 export const TID_LIBRARY_MODEL_DIALOG = "library-model-dialog";
@@ -886,16 +887,23 @@ export const TID_LIBRARY_UPLOAD_NOTICE_CONFIRM = "library-upload-notice-confirm"
 export const TID_LIBRARY_DOCUMENTS = "library-documents";
 export const TID_LIBRARY_SEARCH = "library-search";
 export const TID_LIBRARY_FILTER_STATUS = "library-filter-status";
+export const TID_LIBRARY_FILTER_SOURCE = "library-filter-source";
 export const TID_LIBRARY_FILTER_DEPARTMENT = "library-filter-department";
 export const TID_LIBRARY_FILTER_DOC_TYPE = "library-filter-doc-type";
 export const TID_LIBRARY_CLEAR_FILTERS = "library-clear-filters";
 export const TID_LIBRARY_QUEUE = "library-queue";
 export const TID_LIBRARY_QUEUE_ACTION = "library-queue-action";
 export const TID_LIBRARY_DOCUMENT_ITEM = "library-document-item";
+export const TID_LIBRARY_DOCUMENT_SOURCE = "library-document-source";
 export const TID_LIBRARY_LOAD_MORE = "library-load-more";
 /** 文档详情；FIELD 的动态后缀为 LibraryCardField */
 export const TID_LIBRARY_DETAIL = "library-detail";
 export const TID_LIBRARY_DETAIL_BACK = "library-detail-back";
+export const TID_LIBRARY_DETAIL_SOURCE = "library-detail-source";
+export const TID_LIBRARY_DETAIL_STATE = "library-detail-state";
+export const TID_LIBRARY_DETAIL_ORGANIZE = "library-detail-organize";
+export const TID_LIBRARY_DETAIL_CONNECTIONS = "library-detail-connections";
+export const TID_LIBRARY_DETAIL_OPEN_URL = "library-detail-open-url";
 export const TID_LIBRARY_DETAIL_ORIGINAL = "library-detail-original";
 export const TID_LIBRARY_DETAIL_REMOVE = "library-detail-remove";
 export const TID_LIBRARY_DETAIL_REREAD = "library-detail-reread";
@@ -932,6 +940,53 @@ export const TID_LIBRARY_RULE_ADD = "library-rule-add";
 export const TID_LIBRARY_RULE_DIALOG = "library-rule-dialog";
 export const TID_LIBRARY_RULE_TEXT = "library-rule-text";
 export const TID_LIBRARY_RULE_SAVE = "library-rule-save";
+
+// 设置 › 连接
+export const TID_CONNECTIONS_PAGE = "connections-page";
+/** 连接器卡片和“连接”按钮，动态后缀为连接器 id */
+export const TID_CONNECTIONS_CARD = "connections-card";
+export const TID_CONNECTIONS_CONNECT = "connections-connect";
+/** 已连接的账号，动态后缀为账号 id */
+export const TID_CONNECTIONS_ACCOUNT = "connections-account";
+export const TID_CONNECTIONS_ACCOUNT_SYNC = "connections-account-sync";
+export const TID_CONNECTIONS_ACCOUNT_MENU = "connections-account-menu";
+export const TID_CONNECTIONS_ADD_SOURCE = "connections-add-source";
+/** 正在同步的来源，动态后缀为来源 id */
+export const TID_CONNECTIONS_SOURCE = "connections-source";
+export const TID_CONNECTIONS_SOURCE_MENU = "connections-source-menu";
+/** 说明、登录、选择来源等共用的弹窗，`data-kind` 是当前内容 */
+export const TID_CONNECTIONS_DIALOG = "connections-dialog";
+/** 登录前的说明；GRANT 的动态后缀为授权 id */
+export const TID_CONNECTIONS_GRANT = "connections-grant";
+export const TID_CONNECTIONS_LOGIN_BEGIN = "connections-login-begin";
+/** 登录步骤，`data-step` 是 ConnectorLoginStep 的 kind；FIELD 的动态后缀为字段 key */
+export const TID_CONNECTIONS_LOGIN = "connections-login";
+export const TID_CONNECTIONS_LOGIN_QR = "connections-login-qr";
+export const TID_CONNECTIONS_LOGIN_OPEN = "connections-login-open";
+export const TID_CONNECTIONS_LOGIN_PASTE = "connections-login-paste";
+export const TID_CONNECTIONS_LOGIN_ADDRESS = "connections-login-address";
+export const TID_CONNECTIONS_LOGIN_FIELD = "connections-login-field";
+export const TID_CONNECTIONS_LOGIN_SUBMIT = "connections-login-submit";
+export const TID_CONNECTIONS_LOGIN_CANCEL = "connections-login-cancel";
+export const TID_CONNECTIONS_LOGIN_RETRY = "connections-login-retry";
+/** 登录弹窗关掉后留在卡片上的提示 */
+export const TID_CONNECTIONS_LOGIN_NOTICE = "connections-login-notice";
+export const TID_CONNECTIONS_LOGIN_RESUME = "connections-login-resume";
+/** 选择来源；ITEM 的动态后缀为 remoteId，POLICY 的为整理方式 */
+export const TID_CONNECTIONS_PICKER_LINK = "connections-picker-link";
+export const TID_CONNECTIONS_PICKER_LINK_ADD = "connections-picker-link-add";
+export const TID_CONNECTIONS_PICKER_ITEM = "connections-picker-item";
+export const TID_CONNECTIONS_PICKER_MORE = "connections-picker-more";
+export const TID_CONNECTIONS_PICKER_POLICY = "connections-picker-policy";
+export const TID_CONNECTIONS_PICKER_SUBMIT = "connections-picker-submit";
+/** 停止同步、移除账号；CHOICE 的动态后缀为 remove 或 keep */
+export const TID_CONNECTIONS_REMOVAL_CHOICE = "connections-removal-choice";
+export const TID_CONNECTIONS_REMOVAL_CONFIRM = "connections-removal-confirm";
+/** 同步设置和恢复移除过的文档 */
+export const TID_CONNECTIONS_SETTINGS_SEARCH = "connections-settings-search";
+export const TID_CONNECTIONS_SETTINGS_BUDGET = "connections-settings-budget";
+export const TID_CONNECTIONS_SETTINGS_SAVE = "connections-settings-save";
+export const TID_CONNECTIONS_EXCLUDED_RESTORE = "connections-excluded-restore";
 
 // Automations / 定时任务
 export const TID_AUTOMATIONS_OPEN = "automations-open";

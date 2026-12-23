@@ -9903,6 +9903,332 @@ const enUS: Record<string, string> = {
   "favorites.exportLabel.conversationTitle": "Mcode Conversation",
   "favorites.exportLabel.bundleTitle": "Mcode Favorites Export",
   "favorites.exportLabel.markdownColon": ": ",
+  "library.source.unnamed": "the source app",
+  "library.status.listed": "Title only",
+  "library.status.listed.hint":
+    "It isn't organized yet, so there's no summary or key points. Questions can still find it by title and open the original.",
+  "library.status.noAccess": "No access",
+  "library.status.noAccess.hint":
+    "You don't have permission to read this document, so its key points are no longer used in answers. Ask its owner for access in {product}, then try again.",
+  "library.status.restricted": "Download blocked",
+  "library.status.restricted.hint":
+    "The owner doesn't allow downloading or copying, so its content can't be read or used in answers. You can view it in {product}.",
+  "library.status.detached": "Sync stopped",
+  "library.status.detached.hint":
+    "Content stays as of {date}. Existing key points can still be searched and used in answers. To keep it up to date, add its source again in Settings › Connections.",
+  "library.status.detached.emptyHint":
+    "Sync stopped before it was organized, so it has no key points. If you need it, add its source again in Settings › Connections.",
+  "library.status.missing.onlineHint":
+    "It was deleted in {product}. Key points can still be searched but not checked against the original. Remove it if you no longer need it.",
+  "library.detail.organize": "Organize",
+  "library.detail.retry": "Try again",
+  "library.detail.updatedAt": "Updated {date}",
+  "library.detail.seenAt": "Last checked {date}",
+  "library.detail.removeOnlineDescription":
+    "The document and its key points are removed from the library. The original in {product} isn't affected. Later syncs won't add it back. You can restore it in Settings › Connections.",
+  "library.original.openIn": "Open in {product}",
+  "library.connections.open": "Connections",
+  "library.filter.source": "Filter by source",
+  "library.filter.anySource": "Any source",
+  "library.filter.status.listed": "Title only",
+  "library.filter.status.no-access": "No access",
+  "library.guide.import.connect": "Connect {products}",
+  "library.guide.import.connectDescription":
+    "Import Word, Excel, PDF and other files, or drag them in. You can also connect an account and have the document spaces you pick added automatically.",
+  "library.citation.offline": "Not connected, not checked",
+  "library.coverage.noAccess": "{count} you don't have permission to read",
+  "library.coverage.listed": "Title only, not organized: {count}",
+  "library.coverage.offline": "Couldn't connect to ",
+  "library.coverage.offlineNote":
+    ". That content comes from key points organized earlier and wasn't checked against the originals.",
+  "library.issue.source-signed-out":
+    "The connected account is signed out, so this document can't be read. Sign in again in Settings › Connections.",
+  "library.issue.source-offline":
+    "This online document can't be reached right now. Check your network and try again.",
+  "library.issue.source-rate-limited":
+    "There were too many requests, so access is limited for now. Try again in a few minutes.",
+  "library.issue.source-quota-exceeded":
+    "This month's read limit is used up and resets next month. You can open the link to view it for now.",
+  "library.issue.source-forbidden":
+    "You don't have permission to read this document. Ask its owner for access, then try again.",
+  "library.issue.source-restricted":
+    "The owner doesn't allow downloading or copying, so its content can't be read. You can open the link to view it.",
+  "library.issue.source-removed":
+    "The original was deleted and can't be checked any more. Remove this document if you no longer need it.",
+  "library.issue.source-unsupported":
+    "This kind of document can't be read yet. You can open the link to view it.",
+  "connections.title": "Connections",
+  "connections.intro":
+    "Sign in to the products your company uses to sync their knowledge bases and online documents to the library. You sign in on the official page; Mcode never sees your password.",
+  "connections.notBots":
+    "This is separate from bots. A bot lets you give Mcode instructions from a chat app; it does not let Mcode read company documents.",
+  "connections.search": "Sign in to company products",
+  "connections.searchHint":
+    "Connect DingTalk, Feishu and other products to sync knowledge bases and online documents to the library.",
+  "connections.loadFailed": "Could not read your connections. {reason}",
+  "connections.unavailable.title": "Connections can't be managed here",
+  "connections.unavailable.description":
+    "Open this page on the computer that runs Mcode, or in its web version.",
+  "connections.empty.title": "No products to connect yet",
+  "connections.empty.description": "This version has no connectors. Please update Mcode.",
+  "connections.card.documents":
+    "Sync knowledge bases and online documents, then ask questions about them in the library.",
+  "connections.card.documentsSearch":
+    "Sync the documents its search can find (not a full list), then ask questions about them in the library.",
+  "connections.card.documentsAndMessages":
+    "Sync knowledge bases and online documents, and read your messages.",
+  "connections.card.messages": "Read your messages.",
+  "connections.card.missing":
+    "This connector is not available right now. You can still sign out of or remove its accounts.",
+  "connections.connect": "Connect",
+  "connections.connectAnother": "Connect another account",
+  "connections.unverified": "Not tested with a real account",
+  "connections.unverifiedNote":
+    "Not yet tested with a real account, only with simulated data. You may run into problems.",
+  "connections.connect.title": "Connect {name}",
+  "connections.connect.description": "Before you sign in, here is what connecting means.",
+  "connections.connect.begin": "Sign in",
+  "connections.fact.identity": "Identity",
+  "connections.fact.approval": "Approval",
+  "connections.fact.documents": "Documents",
+  "connections.fact.messages": "Messages",
+  "connections.fact.limits": "Limits",
+  "connections.fact.notices": "Please note",
+  "connections.identity.user": "Your own account. It can only read what you can already see.",
+  "connections.identity.bot": "A bot account. It can only read what has been shared with the bot.",
+  "connections.identity.app": "A company app. Your administrator decides what it can read.",
+  "connections.listing.complete": "Can list every document you have access to.",
+  "connections.listing.search":
+    "Can only find documents by searching, so the list may be incomplete with no way to tell what is missing.",
+  "connections.changes.poll": "Checks for updates on a schedule.",
+  "connections.changes.push": "Updates as soon as a document changes.",
+  "connections.receive.poll": "Checks for new messages on a schedule.",
+  "connections.receive.push": "Receives new messages right away.",
+  "connections.send.yes": "Can send messages, and asks you every time.",
+  "connections.send.no": "Cannot send messages.",
+  "connections.grant.list": "Permissions",
+  "connections.grant.title": "Add permissions for {name}",
+  "connections.grant.description":
+    "Select the permissions to add, then approve them on the official page. Synced documents are not affected.",
+  "connections.grant.begin": "Continue",
+  "connections.grant.open": "Add permissions…",
+  "connections.grant.request": "Add permissions",
+  "connections.grant.needed":
+    "Missing permissions: {grants}. Related content will not update until you add them.",
+  "connections.grant.reviewing": "Waiting for your administrator to approve: {grants}.",
+  "connections.grantState.required": "Required",
+  "connections.grantState.optional": "Optional",
+  "connections.grantState.granted": "Granted",
+  "connections.grantState.missing": "Not granted",
+  "connections.grantState.pending-review": "Waiting for approval",
+  "connections.grantState.expired": "Expired",
+  "connections.openInBrowser": "Open in browser",
+  "connections.login.title": "Sign in to {name}",
+  "connections.login.userCode": "Confirmation code",
+  "connections.login.waitingScan": "Waiting for you to scan and confirm",
+  "connections.login.waitingBrowser": "Waiting for you to finish in the browser",
+  "connections.login.expiresIn": "Expires in {time}",
+  "connections.login.maybeExpired":
+    "This may have expired. If nothing happens, cancel and sign in again.",
+  "connections.login.qrAlt": "Sign-in QR code",
+  "connections.login.qrFailed":
+    "The QR code could not be created. Open the page in a browser instead.",
+  "connections.login.unofficialLink":
+    "This sign-in link is not on an official domain, so it was not opened. Cancel and update Mcode.",
+  "connections.login.pasteTitle": "Browser on another computer? Paste the address it stopped at",
+  "connections.login.pasteDescription":
+    "After you sign in, the browser stops at a page that won't load. Copy the whole address from the address bar and paste it here.",
+  "connections.login.pasteExample": "It starts with {url}",
+  "connections.login.pastePlaceholder": "Paste the full address",
+  "connections.login.pasteSubmit": "Submit",
+  "connections.login.optionalField": "(optional)",
+  "connections.login.submit": "Continue",
+  "connections.login.closeHint":
+    "Closing this window won't stop the sign-in. You can come back any time.",
+  "connections.login.cancel": "Cancel sign-in",
+  "connections.login.restart": "Sign in again",
+  "connections.login.resume": "Continue",
+  "connections.login.working": "Checking with the product…",
+  "connections.login.unfinished": "Sign-in is not finished.",
+  "connections.login.failed": "Sign-in did not finish.",
+  "connections.login.succeeded": "Signed in.",
+  "connections.login.missingGrants": "Permissions not granted yet: {grants}.",
+  "connections.account.unnamed": "Signed-in account",
+  "connections.account.connected": "Connected",
+  "connections.account.signedOut": "Sign in again",
+  "connections.account.paused": "Paused",
+  "connections.account.syncing": "Syncing",
+  "connections.account.attention": "Sync problem",
+  "connections.account.menu": "More actions",
+  "connections.account.relogin": "Sign in again",
+  "connections.account.pause": "Pause sync",
+  "connections.account.resume": "Resume sync",
+  "connections.account.pausedNote":
+    "Sync is paused. Documents stay as they were at the last sync, and you are still signed in.",
+  "connections.account.handledElsewhere":
+    "Another open Mcode is syncing the same data. The progress shown here is the same.",
+  "connections.sync.now": "Sync now",
+  "connections.sync.running": "Syncing",
+  "connections.sync.never": "Not synced yet",
+  "connections.sync.last": "Last synced {time}",
+  "connections.sync.next": "Next {time}",
+  "connections.calls.used": "About {used} calls this month",
+  "connections.calls.usedOf": "About {used} calls this month (background limit {budget})",
+  "connections.source.add": "Add knowledge base",
+  "connections.source.choose": "Choose what to sync",
+  "connections.source.none": "Nothing selected to sync yet.",
+  "connections.source.menu": "More actions for {name}",
+  "connections.source.count.total": "Total: {count}",
+  "connections.source.count.ready": "Organized: {count}",
+  "connections.source.count.waiting": "Waiting: {count}",
+  "connections.source.count.listed": "Titles only: {count}",
+  "connections.source.count.noAccess": "No access: {count}",
+  "connections.source.neverSynced": "Not fully listed yet",
+  "connections.source.incomplete":
+    "The last listing did not finish. Documents already listed still work.",
+  "connections.policy.label": "How to organize",
+  "connections.policy.auto": "Organize automatically",
+  "connections.policy.listed": "Titles only",
+  "connections.policy.autoDescription":
+    "Starts with the most recently updated, up to 200 documents a day across the library. Document content is sent to the model chosen in the library.",
+  "connections.policy.autoWithModel":
+    "Starts with the most recently updated, up to 200 documents a day across the library. Document content is sent to the model chosen in the library ({model}).",
+  "connections.policy.listedDescription":
+    "Records only the title, path and modified time, and sends no content. A document is opened only when a question needs it.",
+  "connections.policy.noModel":
+    "No model is chosen in the library yet, so only titles are recorded. Organizing starts after you choose one.",
+  "connections.policy.chooseModel": "Choose a model in the library",
+  "connections.readAll.open": "Organize all…",
+  "connections.readAll.title": "Organize all documents?",
+  "connections.readAll.description":
+    "Documents left: {count}. All of them will be queued, without the 200-a-day limit. Their content is sent to the model chosen in the library, which may use a lot of tokens. If no model is chosen yet, organizing starts once you choose one.",
+  "connections.readAll.confirm": "Organize all",
+  "connections.picker.title": "Choose what to sync",
+  "connections.picker.description":
+    "Select knowledge bases, or paste a link to a folder or a single document. You can change this any time.",
+  "connections.picker.link": "Paste a link",
+  "connections.picker.linkAdd": "Add",
+  "connections.picker.linkResolving": "Looking up…",
+  "connections.picker.linkFound": "Found and selected: {name}",
+  "connections.picker.linkAlreadyAdded": "Already syncing: {name}",
+  "connections.picker.list": "Available knowledge bases",
+  "connections.picker.loading": "Loading the list…",
+  "connections.picker.listIncomplete": "The list is incomplete.",
+  "connections.picker.empty": "No knowledge bases found. You can paste a link instead.",
+  "connections.picker.more": "Show more",
+  "connections.picker.already": "Added",
+  "connections.picker.kind.library": "Knowledge base",
+  "connections.picker.kind.folder": "Folder",
+  "connections.picker.kind.document": "Document",
+  "connections.picker.chosen": "Selected: {count}",
+  "connections.picker.later": "Not now",
+  "connections.picker.submit": "Start syncing",
+  "connections.picker.added": "Added. Reading the document list.",
+  "connections.removal.openSource": "Stop syncing…",
+  "connections.removal.openAccount": "Remove account…",
+  "connections.removal.sourceTitle": "Stop syncing “{name}”?",
+  "connections.removal.sourceDescription":
+    "This only affects the library. The original documents are not changed.",
+  "connections.removal.sourceConfirm": "Stop syncing",
+  "connections.removal.accountTitle": "Remove this account?",
+  "connections.removal.accountDescription":
+    "This stops all syncing and deletes the sign-in information on this computer. The original documents are not changed.",
+  "connections.removal.accountConfirm": "Remove account",
+  "connections.removal.counting": "Counting documents…",
+  "connections.removal.previewFailed":
+    "Could not count the affected documents, so this can't continue yet. {reason}",
+  "connections.removal.choice": "What to do with the listed documents",
+  "connections.removal.remove": "Delete from the library",
+  "connections.removal.removeCount": "Documents deleted with their key points: {count}.",
+  "connections.removal.keepEdited":
+    "Documents kept because you starred, edited or added points to them: {count}. They are marked “no longer syncing”.",
+  "connections.removal.keep": "Keep them all",
+  "connections.removal.keepCount":
+    "Documents kept: {count}. They are marked “no longer syncing” and stop updating.",
+  "connections.removal.inOtherSources": "Also in another source and not affected: {count}.",
+  "connections.removal.nothing": "There are no documents in the library to deal with.",
+  "connections.signOut.open": "Sign out…",
+  "connections.signOut.title": "Sign out?",
+  "connections.signOut.description":
+    "This stops syncing and deletes the sign-in information on this computer. Documents and key points already in the library are kept. To fully withdraw access, you can also revoke it in the product's own authorization settings.",
+  "connections.signOut.confirm": "Sign out",
+  "connections.settings.open": "Sync settings…",
+  "connections.settings.title": "Sync settings",
+  "connections.settings.description": "Applies to this account only.",
+  "connections.settings.search": "Use the product's own search when asking",
+  "connections.settings.searchDescription":
+    "Finds documents that are not organized yet more quickly. When on, search terms from your questions are sent to the product.",
+  "connections.settings.budget": "Monthly call limit for background sync",
+  "connections.settings.budgetNone": "No limit",
+  "connections.settings.budgetDescription":
+    "Number of calls. Leave empty for no limit. Sync slows down as it gets close. Used this month: about {used}.",
+  "connections.settings.budgetInvalid":
+    "Enter a number above 0. To stop syncing, use “Pause sync”.",
+  "connections.excluded.open": "Restore removed documents…",
+  "connections.excluded.title": "Restore removed documents",
+  "connections.excluded.description":
+    "Online documents you removed from the library no longer sync. Select the ones to bring back.",
+  "connections.excluded.empty": "You haven't removed any online documents.",
+  "connections.excluded.restore": "Restore ({count})",
+  "connections.excluded.restored": "Restored. They will be listed again at the next sync.",
+  "connections.issueExtra.retry": "{reason} Trying again at {time}.",
+  "connections.issueExtra.detail": "Details: {detail}",
+  "connections.issueExtra.traceId": "Trace ID: {id}",
+  "connections.issue.signed-out":
+    "Your sign-in has expired. Please sign in again. Your documents and key points are still here.",
+  "connections.issue.offline": "Can't reach the product. Check your network and proxy settings.",
+  "connections.issue.rate-limited": "The product is limiting requests. Please wait a while.",
+  "connections.issue.quota-exceeded":
+    "The product's API quota is used up. Sync can't run until it resets.",
+  "connections.issue.budget-reached":
+    "Background sync reached the monthly limit you set and continues next month. You can raise it in sync settings.",
+  "connections.issue.permission-missing": "A required permission is missing. Please add it.",
+  "connections.issue.blocked-by-admin":
+    "Your administrator has not allowed this. Please contact them.",
+  "connections.issue.platform-changed":
+    "The product's interface has changed and this version can't read it. Please update Mcode.",
+  "connections.issue.platform-failed": "The product returned an error. Please try again later.",
+  "connections.issue.credential-unavailable":
+    "The sign-in information saved on this computer can't be read. Please sign in again.",
+  "connections.issue.login-denied": "The request was not approved during sign-in.",
+  "connections.issue.login-expired": "This sign-in took too long and is no longer valid.",
+  "connections.issue.login-failed":
+    "The product did not return a sign-in result. Please try again.",
+  "connections.issue.login-address-mismatch":
+    "This is not the address this sign-in stopped at. Copy the whole address from the address bar.",
+  "connections.issue.account-mismatch":
+    "You signed in with a different account or organization, so nothing was changed. To use another account, choose “Connect another account”.",
+  "connections.issue.app-unavailable":
+    "The app used for sign-in is unavailable. It may have been disabled or deleted. Connect again, or contact your administrator.",
+  "connections.issue.source-not-found":
+    "This knowledge base or folder can't be found. It may have been deleted, or you may not have access.",
+  "connections.issue.link-unsupported":
+    "This link is not recognized. Paste a link to a knowledge base, folder or document in this product.",
+  "connections.issue.document-forbidden": "You don't have access to this content.",
+  "connections.issue.document-restricted":
+    "The owner does not allow copying or downloading, so the content is not read.",
+  "connections.issue.document-removed": "The document has been deleted.",
+  "connections.issue.document-unsupported": "This type of document is not supported yet.",
+  "connections.issue.document-too-large": "The document is too large to read.",
+  "connections.issue.not-found": "This item can't be found. It may have just been removed.",
+  "connections.issue.conflict": "Something just changed. Please try again.",
+  "connections.issue.busy": "The previous action is still running. Please wait.",
+  "connections.issue.interrupted":
+    "Mcode was closed or restarted partway through. Please start again.",
+  "connections.issue.invalid-request":
+    "Something you entered isn't valid. Please check it and try again.",
+  "connections.issue.internal": "Something went wrong. Please try again.",
+  "library.issue.online.file-too-large":
+    "This document has too much content to read. You can open the link instead.",
+  "library.issue.online.file-empty": "There's no text to organize in this document.",
+  "library.issue.online.needs-ocr":
+    "This is a scanned document, so its text can't be read. You can open the link instead.",
+  "library.issue.online.parse-timeout":
+    "There's too much content or the platform responded too slowly, so reading didn't finish. Try again later.",
+  "library.issue.online.content-truncated":
+    "There's too much content, so only part of it was organized. Questions will still check the original.",
+  "library.issue.online.parts-unread":
+    "Some of this document is in images, attachments or embedded content, and that text wasn't read. You can open the link to see it.",
   ...requestSecurityMessagesEnUS,
 };
 

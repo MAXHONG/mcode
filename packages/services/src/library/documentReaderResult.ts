@@ -14,6 +14,8 @@ import { charPairs, normalizeForSearch, pairShare, singleLine } from "./searchTe
 export interface ReadDocumentInput {
   documentId: string;
   fileName: string;
+  /** 在线文档的修改日期是真的编辑时间，不是导出时间。 */
+  online: boolean;
   sourceModifiedAt: number;
   parsed: ParsedDocument;
   rules: readonly string[];

@@ -56,6 +56,7 @@ export type TableReply = z.infer<typeof tableReplySchema>;
 
 interface PromptDocument {
   fileName: string;
+  online: boolean;
   title: string | null;
   sourceModifiedAt: number;
 }
@@ -225,12 +226,14 @@ function rulesSection(rules: readonly string[]): string | null {
 
 function documentFacts(document: PromptDocument): string {
   const modified = new Date(document.sourceModifiedAt);
+  const day = Number.isNaN(modified.getTime()) ? null : modified.toISOString().slice(0, 10);
   const facts = [
-    `文件名：${singleLine(document.fileName)}`,
+    `${document.online ? "在线文档标题" : "文件名"}：${singleLine(document.fileName)}`,
     document.title && `文档标题：${singleLine(document.title)}`,
-    Number.isNaN(modified.getTime())
-      ? null
-      : `文件修改日期：${modified.toISOString().slice(0, 10)}（可能是导出时间，不能单凭它补全年份）`,
+    day &&
+      (document.online
+        ? `在线文档最后修改日期：${day}（以前写的内容也会改动它，不能单凭它补全年份）`
+        : `文件修改日期：${day}（可能是导出时间，不能单凭它补全年份）`),
   ];
   return facts.filter(Boolean).join("\n");
 }

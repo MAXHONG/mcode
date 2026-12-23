@@ -31,10 +31,12 @@ import { resolveDynamicWorkflowModeSettingView } from "@/settings/DynamicWorkflo
 export function SettingsSearch({
   sections,
   availability,
+  isWebRemoteControl,
   onSelect,
 }: {
   sections: ReturnType<typeof createSettingsPageConfig>["settingsSections"];
   availability: Omit<SettingsSearchAvailability, "workflow">;
+  isWebRemoteControl: boolean;
   onSelect: (result: SettingsSearchResult) => void;
 }) {
   const { intl } = useMcodeIntl();
@@ -86,7 +88,7 @@ export function SettingsSearch({
   const results = entries
     .flatMap((entry) => {
       if (
-        !isSettingsSectionAvailable(entry.section, availability.desktop) ||
+        !isSettingsSectionAvailable(entry.section, availability.desktop, isWebRemoteControl) ||
         (entry.visibility !== "all" && !visible[entry.visibility])
       )
         return [];

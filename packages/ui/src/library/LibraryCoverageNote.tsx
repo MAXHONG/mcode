@@ -3,9 +3,25 @@ import type { LibraryCoverage } from "@mcode/shared";
 import { TID_LIBRARY_COVERAGE } from "@mcode/shared/test-ids";
 import { Button } from "@/components/ui/button.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
-import { LibraryNotice } from "./LibraryParts.js";
+import { PanelNotice } from "@/panel-kit/index.js";
+import { useLibraryProductName } from "./useLibraryProductName.js";
 
-export type LibraryCoverageGroup = "notReady" | "missing" | "changed";
+/** 说明里的一项对应哪些文档；connector 是这次没有连上的产品。 */
+export type LibraryCoverageGroup =
+  | "notReady"
+  | "missing"
+  | "noAccess"
+  | "changed"
+  | "listed"
+  | { connector: string };
+
+interface CoverageLine {
+  id: string;
+  /** 每一项前后的说明文字。 */
+  before?: string;
+  after?: string;
+  parts: Array<{ key: string; label: string; group: LibraryCoverageGroup }>;
+}
 
 /** 没有算进答案的文档必须写出来，否则会被当成“没有”。每一项都能点到对应的文档。 */
 export function LibraryCoverageNote({
@@ -16,32 +32,61 @@ export function LibraryCoverageNote({
   onShowDocuments: (group: LibraryCoverageGroup) => void;
 }) {
   const { intl } = useMcodeIntl();
+  const productName = useLibraryProductName();
   if (!coverage) return null;
-  const lines = [
+  const text = (id: string) => intl.formatMessage({ id: `library.coverage.${id}` });
+  // 4.4 保存的回答没有在线文档的几项，按 0 处理。
+  const { notReady, missing, changed, noAccess = 0, listed = 0, offlineConnectors = [] } = coverage;
+  const counted = (
+    key: "notReady" | "missing" | "noAccess" | "changed" | "listed",
+    count: number,
+  ) =>
+    count > 0
+      ? [
+          {
+            key,
+            label: intl.formatMessage({ id: `library.coverage.${key}` }, { count }),
+            group: key,
+          },
+        ]
+      : [];
+  const lines: CoverageLine[] = [
     {
-      id: "library.coverage.excluded",
+      id: "excluded",
+      before: text("excluded"),
       parts: [
-        { id: "library.coverage.notReady", count: coverage.notReady, group: "notReady" },
-        { id: "library.coverage.missing", count: coverage.missing, group: "missing" },
+        ...counted("notReady", notReady),
+        ...counted("missing", missing),
+        ...counted("noAccess", noAccess),
       ],
     },
+    { id: "outdated", before: text("outdated"), parts: counted("changed", changed) },
     {
-      id: "library.coverage.outdated",
-      parts: [{ id: "library.coverage.changed", count: coverage.changed, group: "changed" }],
+      id: "offline",
+      before: text("offline"),
+      after: text("offlineNote"),
+      parts: offlineConnectors.map((connector) => ({
+        key: connector,
+        label: productName(connector),
+        group: { connector },
+      })),
     },
-  ] as const;
-  const visible = lines
-    .map((line) => ({ ...line, parts: line.parts.filter((part) => part.count > 0) }))
-    .filter((line) => line.parts.length > 0);
+    { id: "listed", parts: counted("listed", listed) },
+  ];
+  const visible = lines.filter((line) => line.parts.length > 0);
   if (visible.length === 0) return null;
 
   return (
-    <LibraryNotice tone="warning" data-testid={TID_LIBRARY_COVERAGE}>
+    <PanelNotice
+      // 在线文档大多只登记了标题，这一项很常见，单独出现时不用警告色。
+      tone={visible.every((line) => line.id === "listed") ? "neutral" : "warning"}
+      data-testid={TID_LIBRARY_COVERAGE}
+    >
       {visible.map((line) => (
         <p key={line.id}>
-          {intl.formatMessage({ id: line.id })}
+          {line.before}
           {line.parts.map((part, index) => (
-            <Fragment key={part.id}>
+            <Fragment key={part.key}>
               {index > 0 ? intl.formatMessage({ id: "common.listSeparator" }) : null}
               <Button
                 type="button"
@@ -49,12 +94,13 @@ export function LibraryCoverageNote({
                 className="h-auto px-0 text-ui-sm text-inherit underline"
                 onClick={() => onShowDocuments(part.group)}
               >
-                {intl.formatMessage({ id: part.id }, { count: part.count })}
+                {part.label}
               </Button>
             </Fragment>
           ))}
+          {line.after}
         </p>
       ))}
-    </LibraryNotice>
+    </PanelNotice>
   );
 }

@@ -1615,6 +1615,9 @@ importers:
       '@mcode/shared':
         specifier: workspace:*
         version: link:../shared
+      '@modelcontextprotocol/client':
+        specifier: 2.4.0
+        version: 2.4.0
       chokidar:
         specifier: 4.0.3
         version: 4.0.3(patch_hash=f3c42aafb24ac5ab412c2aae5ddba7db2048877ebcb859e37708ec6d728e0807)

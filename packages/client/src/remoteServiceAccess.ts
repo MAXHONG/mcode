@@ -55,6 +55,7 @@ import {
   IPluginManagementService,
   ISubagentsService,
   ICommandsService,
+  IConnectorsService,
   IHooksService,
   IMemoryService,
   IFavoritesService,
@@ -146,6 +147,7 @@ export class RemoteServiceAccess implements IServiceAccessor {
   readonly favoritesService: IFavoritesService;
   readonly libraryService: ILibraryService;
   readonly libraryAnswerService: ILibraryAnswerService;
+  readonly connectorsService: IConnectorsService;
   readonly outputStyleService: IOutputStyleService;
   readonly settingsSyncService: ISettingsSyncService;
   readonly feedbackService: IFeedbackService;
@@ -390,6 +392,9 @@ export class RemoteServiceAccess implements IServiceAccessor {
     );
     this.libraryAnswerService = ProxyChannel.toService<ILibraryAnswerService>(
       channelClient.getChannel(ILibraryAnswerService.channelName),
+    );
+    this.connectorsService = ProxyChannel.toService<IConnectorsService>(
+      channelClient.getChannel(IConnectorsService.channelName),
     );
     this.outputStyleService = ProxyChannel.toService<IOutputStyleService>(
       channelClient.getChannel(IOutputStyleService.channelName),

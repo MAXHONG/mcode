@@ -27,16 +27,21 @@ const citationsSchema: z.ZodType<LibraryCitation[]> = z.array(
     anchor: z.string().nullable(),
     quote: z.string().nullable(),
     sourceUrl: z.string().nullable(),
+    connector: z.string().optional(),
     verified: z.boolean(),
-    sourceState: z.enum(["current", "changed", "missing"]),
+    sourceState: z.enum(["current", "changed", "missing", "no-access", "detached"]),
     sourceModifiedAt: z.number(),
   }),
 );
+/** 后三项是有了在线文档以后加的，更早的记录里没有。 */
 const coverageSchema: z.ZodType<LibraryCoverage> = z.object({
   documents: count,
   notReady: count,
   missing: count,
   changed: count,
+  listed: count.default(0),
+  noAccess: count.default(0),
+  offlineConnectors: z.array(z.string()).default([]),
 });
 const issueSchema: z.ZodType<LibraryIssue> = z.object({
   code: z.string().transform((code) => code as LibraryIssueCode),

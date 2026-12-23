@@ -247,6 +247,8 @@ export type { ProjectMemoryFileSummary, ProjectMemoryWorkspaceSummary } from "./
 export { IFavoritesService } from "./favorites/contract.js";
 // Library services — 资料库与资料库问答。
 export { ILibraryService, LIBRARY_BROADCAST_CHANNEL } from "./library/contract.js";
+// Connectors service — 钉钉、飞书等产品的连接管理。
+export { CONNECTORS_BROADCAST_CHANNEL, IConnectorsService } from "./connectors/contract.js";
 export {
   ILibraryAnswerService,
   LIBRARY_ANSWERS_BROADCAST_CHANNEL,

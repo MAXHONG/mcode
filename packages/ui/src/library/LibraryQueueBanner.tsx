@@ -3,8 +3,8 @@ import { TID_LIBRARY_QUEUE, TID_LIBRARY_QUEUE_ACTION } from "@mcode/shared/test-
 import { Button } from "@/components/ui/button.js";
 import { Progress } from "@/components/ui/progress.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
+import { PanelNotice } from "@/panel-kit/index.js";
 import { libraryIssueText } from "./libraryErrors.js";
-import { LibraryNotice } from "./LibraryParts.js";
 
 /** 整理进度。暂停时写明原因；和模型有关的原因可以直接去换模型。 */
 export function LibraryQueueBanner({
@@ -22,7 +22,7 @@ export function LibraryQueueBanner({
   if (queue.state === "paused") {
     const reason = queue.pauseReason ?? "internal";
     return (
-      <LibraryNotice
+      <PanelNotice
         tone="warning"
         className="mx-3 mb-2 shrink-0"
         data-testid={TID_LIBRARY_QUEUE}
@@ -50,13 +50,13 @@ export function LibraryQueueBanner({
           {waiting}
         </p>
         <p>{libraryIssueText(intl, reason)}</p>
-      </LibraryNotice>
+      </PanelNotice>
     );
   }
 
   const { current } = queue;
   return (
-    <LibraryNotice
+    <PanelNotice
       tone="progress"
       className="mx-3 mb-2 shrink-0"
       data-testid={TID_LIBRARY_QUEUE}
@@ -85,6 +85,6 @@ export function LibraryQueueBanner({
         ) : null}
         {counts.queued > 0 ? <span>{waiting}</span> : null}
       </div>
-    </LibraryNotice>
+    </PanelNotice>
   );
 }

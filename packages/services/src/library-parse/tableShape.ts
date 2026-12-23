@@ -158,7 +158,7 @@ function fillMerges(
   return filled;
 }
 
-function uniqueNames(names: readonly string[]): string[] {
+export function uniqueNames(names: readonly string[]): string[] {
   const used = new Set<string>();
   return names.map((raw, index) => {
     const base = raw || `列${index + 1}`;

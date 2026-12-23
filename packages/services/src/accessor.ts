@@ -58,6 +58,7 @@ import type { IHooksService } from "./hooks/hooks.js";
 import type { IMemoryService } from "./memory/memory.js";
 import type { IFavoritesService } from "./favorites/contract.js";
 import type { ILibraryService } from "./library/contract.js";
+import type { IConnectorsService } from "./connectors/contract.js";
 import type { ILibraryAnswerService } from "./library-answers/contract.js";
 import type { IOutputStyleService } from "./output-style/outputStyle.js";
 import type { ISettingsSyncService } from "./settings-sync/settingsSync.js";
@@ -154,6 +155,8 @@ export interface IServiceAccessor {
   /** 资料库只在本机 Host 或 Linux 服务端上存在，手机远控没有。 */
   readonly libraryService?: ILibraryService;
   readonly libraryAnswerService?: ILibraryAnswerService;
+  /** 连接管理与资料库在同一处；手机远控没有。 */
+  readonly connectorsService?: IConnectorsService;
   readonly outputStyleService: IOutputStyleService;
   readonly settingsSyncService: ISettingsSyncService;
   readonly feedbackService: IFeedbackService;

@@ -9,8 +9,8 @@ import { Button } from "@/components/ui/button.js";
 import { Spinner } from "@/components/ui/spinner.js";
 import { cn } from "@/components/lib/utils.js";
 import { useMcodeIntl, useRelativeTime } from "@/i18n/IntlProvider.js";
+import { PanelIconButton, PanelNotice } from "@/panel-kit/index.js";
 import { libraryIssueText } from "./libraryErrors.js";
-import { LibraryIconButton, LibraryNotice } from "./LibraryParts.js";
 import type { LibraryQuery } from "./useLibraryQuery.js";
 
 export function LibraryConversationList({
@@ -54,7 +54,7 @@ export function LibraryConversationList({
       {conversations.data === null ? (
         conversations.issue ? (
           <div className="px-3">
-            <LibraryNotice
+            <PanelNotice
               tone="danger"
               role="alert"
               action={
@@ -68,7 +68,7 @@ export function LibraryConversationList({
               }
             >
               {libraryIssueText(intl, conversations.issue)}
-            </LibraryNotice>
+            </PanelNotice>
           </div>
         ) : (
           <p className="px-4 py-2 text-ui-sm text-foreground-subtle" role="status">
@@ -111,7 +111,7 @@ export function LibraryConversationList({
                   )}
                 </span>
               </button>
-              <LibraryIconButton
+              <PanelIconButton
                 label={intl.formatMessage(
                   { id: "library.conversation.remove" },
                   { title: conversation.title },

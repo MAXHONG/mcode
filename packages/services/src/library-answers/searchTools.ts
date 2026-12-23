@@ -1,6 +1,6 @@
 import type { LibraryDocument } from "@mcode/shared";
 import { withAbort } from "./abort.js";
-import { clipText, dateText, EntryList, listText, localDate, oneLine } from "./resultText.js";
+import { clipText, dateText, EntryList, listText, oneLine } from "./resultText.js";
 import {
   type AnswerToolContext,
   compose,
@@ -8,6 +8,7 @@ import {
   departmentOf,
   entryRoom,
   loadDocument,
+  modifiedText,
   noteRoom,
   scopeOf,
   titleOf,
@@ -126,7 +127,8 @@ export async function findDocuments(
         document.department ?? "部门不详",
         document.date ? dateText(document.date) : "日期不详",
         statusText(document),
-        `导出日期 ${localDate(document.sourceModifiedAt)}`,
+        ...placeText(document),
+        modifiedText(document),
         `格式 ${document.format}`,
         `要点 ${document.pointCount} 条`,
       ].join("｜"),
@@ -207,12 +209,17 @@ export async function searchOriginals(
       : []),
     ...(incompleteIds.length > 0
       ? [
-          `有 ${incompleteIds.length} 份的原文里有读不出的部分（图片、扫描页、批注或超出上限的内容），可能漏掉命中，回答数量时要说明：${await titlesOf(incompleteIds, context)}。`,
+          `有 ${incompleteIds.length} 份的原文里有读不出的部分（图片、附件、扫描页、批注或超出上限的内容），可能漏掉命中，回答数量时要说明：${await titlesOf(incompleteIds, context)}。`,
         ]
       : []),
     ...(result.unreadableIds.length > 0
       ? [
           `有 ${result.unreadableIds.length} 份打不开原文，没有查到：${await titlesOf(result.unreadableIds, context)}。`,
+        ]
+      : []),
+    ...(result.offlineIds.length > 0
+      ? [
+          `有 ${result.offlineIds.length} 份在线文档现在连不上，没有查到原文：${await titlesOf(result.offlineIds, context)}。只能用已整理的要点回答，并说明没有核对原文，不要反复重试。`,
         ]
       : []),
     ...(result.remaining > 0
@@ -237,8 +244,18 @@ function pageNote(
   }`;
 }
 
+/** 在线文档在知识库里的位置，标题相近时靠它区分。 */
+function placeText({ remote }: LibraryDocument): string[] {
+  const [first] = remote?.locations ?? [];
+  if (!first) return [];
+  return [
+    `位置 ${clipText(oneLine([first.scopeName, first.path].filter(Boolean).join(" / ")), 120)}`,
+  ];
+}
+
 function statusText(document: LibraryDocument): string {
   const status = {
+    listed: "只登记了标题",
     queued: "排队整理中",
     reading: "正在整理",
     ready: "已整理",
@@ -247,6 +264,8 @@ function statusText(document: LibraryDocument): string {
   }[document.status];
   if (document.sourceState === "missing") return `${status}，找不到原文`;
   if (document.sourceState === "changed") return `${status}，原文有更新`;
+  if (document.sourceState === "no-access") return `${status}，没有权限读`;
+  if (document.sourceState === "detached") return `${status}，已停止同步`;
   return status;
 }
 

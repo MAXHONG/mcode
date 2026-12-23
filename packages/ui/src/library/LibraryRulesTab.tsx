@@ -4,8 +4,8 @@ import { TID_LIBRARY_RULE, TID_LIBRARY_RULE_ADD } from "@mcode/shared/test-ids";
 import { Button } from "@/components/ui/button.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
+import { PanelIconButton } from "@/panel-kit/index.js";
 import { useLibraryErrorToast } from "./libraryErrors.js";
-import { LibraryIconButton } from "./LibraryParts.js";
 import type { LibraryRuleDraft } from "./LibraryRuleDialog.js";
 import { useLibraryServices } from "./useLibraryServices.js";
 
@@ -83,12 +83,12 @@ export function LibraryRulesTab({
                 <p className="min-w-0 flex-1 py-1 text-ui-base leading-relaxed whitespace-pre-wrap break-words text-foreground">
                   {rule.text}
                 </p>
-                <LibraryIconButton
+                <PanelIconButton
                   label={text("edit")}
                   icon={PencilIcon}
                   onClick={() => onEdit({ ruleId: rule.id, text: rule.text })}
                 />
-                <LibraryIconButton
+                <PanelIconButton
                   label={text("remove")}
                   icon={Trash2Icon}
                   className="hover:text-destructive"

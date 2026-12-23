@@ -1,5 +1,6 @@
 export type * from "./contract.js";
 export type * from "./answers.js";
+export type * from "./remoteSource.js";
 export {
   formatLibraryCitationHref,
   parseLibraryCitationHref,

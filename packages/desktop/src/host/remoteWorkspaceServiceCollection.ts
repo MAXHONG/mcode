@@ -38,6 +38,8 @@ import {
   IHooksService,
   IMemoryService,
   IFavoritesService,
+  CONNECTORS_BROADCAST_CHANNEL,
+  IConnectorsService,
   ILibraryAnswerService,
   ILibraryService,
   LIBRARY_ANSWERS_BROADCAST_CHANNEL,
@@ -119,6 +121,7 @@ const CONTROLLER_BROADCAST_CHANNELS: ReadonlySet<string> = new Set([
   "state:task-groups",
   LIBRARY_BROADCAST_CHANNEL,
   LIBRARY_ANSWERS_BROADCAST_CHANNEL,
+  CONNECTORS_BROADCAST_CHANNEL,
 ]);
 
 function createUnsupportedRemoteConversationShareService(): IConversationShareService {
@@ -287,11 +290,13 @@ export function createServerRemoteWorkspaceServiceCollection(params: {
       }),
     );
   }
-  // 资料库只在用户自己的电脑上，远程工作区沿用同一个实例，不能再建第二份队列和数据库连接。
+  // 资料库和连接只在用户自己的电脑上，远程工作区沿用同一个实例，不能再建第二份队列和数据库连接。
   const library = params.sourceServices?.getOptional(ILibraryService);
   const libraryAnswers = params.sourceServices?.getOptional(ILibraryAnswerService);
   if (library) services.register(ILibraryService, library);
   if (libraryAnswers) services.register(ILibraryAnswerService, libraryAnswers);
+  const connectors = params.sourceServices?.getOptional(IConnectorsService);
+  if (connectors) services.register(IConnectorsService, connectors);
   const controllerGroups = params.sourceServices?.getOptional(ITaskGroupService);
   const controllerBroadcast = params.sourceServices?.getOptional(IBroadcastService);
   if (controllerGroups) services.register(ITaskGroupService, controllerGroups);

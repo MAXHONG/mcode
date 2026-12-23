@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
 import { Textarea } from "@/components/ui/textarea.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
-import { LibraryIconButton } from "./LibraryParts.js";
+import { PanelIconButton } from "@/panel-kit/index.js";
 
 export const LIBRARY_TEXTAREA_CLASS =
   "rounded-lg border-input-border bg-input px-3 hover:border-input-border-hover focus-visible:border-input-border-focused focus-visible:bg-input-focused focus-visible:ring-0 compact-web:text-mobile-input-safe";
@@ -25,6 +25,46 @@ export interface LibraryFieldInput {
   suggestions?: readonly string[];
   /** 返回说明文字表示不能保存。 */
   validate?: (value: string) => string | null;
+}
+
+function LibraryFieldRow({
+  name,
+  label,
+  children,
+}: {
+  name: string;
+  label: string | null;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex items-start gap-2" data-testid={testId(TID_LIBRARY_FIELD, name)}>
+      {label === null ? null : (
+        <span className="w-20 shrink-0 text-ui-sm leading-7 text-foreground-subtle">{label}</span>
+      )}
+      {children}
+    </div>
+  );
+}
+
+function LibraryFieldContent({ children }: { children: ReactNode }) {
+  return <div className="min-w-0 flex-1 break-words leading-7">{children}</div>;
+}
+
+/** 由来源决定、不能在这里修改的一行。 */
+export function LibraryReadOnlyField({
+  name,
+  label,
+  children,
+}: {
+  name: string;
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <LibraryFieldRow name={name} label={label}>
+      <LibraryFieldContent>{children}</LibraryFieldContent>
+    </LibraryFieldRow>
+  );
 }
 
 /** 平时显示内容，点铅笔后在原处编辑。保存失败时留在编辑状态，输入不丢。 */
@@ -63,10 +103,7 @@ export function LibraryEditableField({
   };
 
   return (
-    <div className="flex items-start gap-2" data-testid={testId(TID_LIBRARY_FIELD, name)}>
-      {hideLabel ? null : (
-        <span className="w-20 shrink-0 text-ui-sm leading-7 text-foreground-subtle">{label}</span>
-      )}
+    <LibraryFieldRow name={name} label={hideLabel ? null : label}>
       {editing ? (
         <FieldEditor
           label={label}
@@ -80,13 +117,13 @@ export function LibraryEditableField({
         />
       ) : (
         <>
-          <div className="min-w-0 flex-1 break-words leading-7">{children}</div>
+          <LibraryFieldContent>{children}</LibraryFieldContent>
           {edited ? (
             <span className="shrink-0 text-ui-sm leading-7 text-foreground-subtlest">
               {intl.formatMessage({ id: "library.field.edited" })}
             </span>
           ) : null}
-          <LibraryIconButton
+          <PanelIconButton
             ref={editButton}
             label={intl.formatMessage({ id: "library.field.edit" }, { field: label })}
             icon={PencilIcon}
@@ -95,7 +132,7 @@ export function LibraryEditableField({
           />
         </>
       )}
-    </div>
+    </LibraryFieldRow>
   );
 }
 

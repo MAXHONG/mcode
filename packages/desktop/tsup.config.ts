@@ -377,6 +377,8 @@ export default defineConfig([
       "@mcode/provider",
       "@mcode/provider-node",
       "@mcode/mcode-cua",
+      // 连接钉钉官方服务用；随 Host 内联，不依赖安装包里有没有它。
+      /^@modelcontextprotocol\//,
     ],
     define: createSharedDefines(),
     // 与 main 保持一致的 chunk 隔离策略，避免 host/main 产物相互覆盖。

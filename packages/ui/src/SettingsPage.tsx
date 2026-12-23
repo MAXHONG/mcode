@@ -59,6 +59,7 @@ import {
   consumePendingSettingsModelProviderTarget,
   consumePendingSettingsUsageTab,
   consumePendingSettingsWorktreesTarget,
+  requestLibraryOpen,
   resolveSettingsSection,
   setPendingSettingsSectionIntent,
   shouldFallbackSettingsUsageTabToApp,
@@ -66,6 +67,7 @@ import {
   type SettingsModelProviderTarget,
   type SettingsWorktreesTarget,
 } from "@/lib/settingsNavigation.js";
+import { ConnectionsSettings } from "@/connectors/index.js";
 import { WorktreesSettingsSection } from "@/managed-worktrees/index.js";
 import { readSidebarUsageCodingPlanSourcePreference } from "@/lib/sidebarUsageCodingPlanProviderPreference.js";
 import {
@@ -740,10 +742,10 @@ export function SettingsPage({
     if (setting) setSearchTarget({ id: setting });
   };
   useEffect(() => {
-    if (!isSettingsSectionAvailable(activeSection, Boolean(isDesktop))) {
+    if (!isSettingsSectionAvailable(activeSection, Boolean(isDesktop), isWebRemoteControl)) {
       setActiveSettingsSection("general");
     }
-  }, [activeSection, isDesktop, setActiveSettingsSection]);
+  }, [activeSection, isDesktop, isWebRemoteControl, setActiveSettingsSection]);
   const handleOpenCodingPlanUpgradeSettings = useCallback(
     (
       providerId: string,
@@ -1634,6 +1636,7 @@ export function SettingsPage({
                       workspaceIdentity: activeWorkspaceIdentity,
                     }).supported,
                   }}
+                  isWebRemoteControl={isWebRemoteControl}
                   onSelect={({ section, setting }) => navigateToSettingsSection(section, setting)}
                 />
               </div>
@@ -1668,7 +1671,9 @@ export function SettingsPage({
                           {groupLabel}
                         </div>
                         {group.sections
-                          .filter(({ id }) => isSettingsSectionAvailable(id, Boolean(isDesktop)))
+                          .filter(({ id }) =>
+                            isSettingsSectionAvailable(id, Boolean(isDesktop), isWebRemoteControl),
+                          )
                           .map(({ id, icon: Icon, titleId }) => {
                             const isActive = activeSection === id;
                             const label = intl.formatMessage({ id: titleId });
@@ -2129,6 +2134,17 @@ export function SettingsPage({
                                 }
                               />
                             </ServiceProvider>
+                          ) : activeSection === "connections" && !isWebRemoteControl ? (
+                            <ConnectionsSettings
+                              // 没有打开的工作区时回不去，资料库也没有挂载，不给入口。
+                              onOpenLibrary={
+                                onBack &&
+                                (() => {
+                                  requestLibraryOpen();
+                                  onBack();
+                                })
+                              }
+                            />
                           ) : activeSection === "personalization" ? (
                             // 个性化指令编辑的是本机 ~/.mcode/AGENTS.md（Agent 实际读取的文件）。
                             // 仅桌面本地入口可编辑：手机远控的 base services 可能归属远程

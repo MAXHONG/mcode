@@ -4,12 +4,22 @@ import { toast } from "@/components/ui/toast.js";
 import { useOptionalPlatform } from "@/hooks/usePlatform.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { isLibrarySourceUrl } from "./libraryFormat.js";
+import { useLibraryProductName } from "./useLibraryProductName.js";
 
 /** 打开原文件和来源链接。原文件只有桌面能打开：网页看到的路径在运行 mcode 的电脑上。 */
 export function useLibraryLinks() {
   const { intl } = useMcodeIntl();
+  const productName = useLibraryProductName();
   const platform = useOptionalPlatform();
 
+  /** 在线文档写明会打开哪个产品。 */
+  const urlLabel = ({ remote }: Pick<LibraryDocument, "remote">) =>
+    remote
+      ? intl.formatMessage(
+          { id: "library.original.openIn" },
+          { product: productName(remote.connector) },
+        )
+      : intl.formatMessage({ id: "library.original.openUrl" });
   const openUrl = useCallback(
     (url: string) => {
       if (isLibrarySourceUrl(url)) platform?.openExternal(url);
@@ -30,5 +40,5 @@ export function useLibraryLinks() {
       document.sourceState !== "missing",
     [platform],
   );
-  return { openUrl, openFile, canOpenFile };
+  return { urlLabel, openUrl, openFile, canOpenFile };
 }

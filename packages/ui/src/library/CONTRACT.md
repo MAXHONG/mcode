@@ -9,4 +9,7 @@
 - 服务错误用 `libraryErrorCode` 取错误码再本地化，不显示内部错误原文；
 - “公司资料”打开时，问题只交给 `library-answers`，不创建 Agent 会话，也不带附件；
 - 手机远控没有资料库服务，侧栏入口和开关都不显示；
-- 答案里的出处只认 `parseLibraryCitationHref` 能还原的站内锚点。
+- 答案里的出处只认 `parseLibraryCitationHref` 能还原的站内锚点；
+- 在线文档不按产品分支：产品名、来源和是否接过账号只来自 `connectors-ui` 的 `useConnectorsSummary`，查不到名称时用统称，不显示内部编号；
+- 在线文档的链接由来源决定，只读；本机文件的原文地址才能改；
+- 覆盖说明和出处的在线字段在旧回答里没有，按 0 或未提供处理。

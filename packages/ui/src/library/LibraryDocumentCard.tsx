@@ -8,9 +8,13 @@ import {
   type LibraryOverview,
 } from "@mcode/shared";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
-import { LibraryEditableField, type LibraryFieldInput } from "./LibraryEditableField.js";
+import { PanelChip } from "@/panel-kit/index.js";
+import {
+  LibraryEditableField,
+  LibraryReadOnlyField,
+  type LibraryFieldInput,
+} from "./LibraryEditableField.js";
 import { isLibrarySourceUrl } from "./libraryFormat.js";
-import { LibraryChip } from "./LibraryParts.js";
 
 export type LibraryCardPatch = Omit<LibraryDocumentPatch, "id">;
 
@@ -23,7 +27,7 @@ const splitKeywords = (value: string) => [
   ),
 ];
 
-/** 文档卡片上除标题外的字段；每个字段单独保存，不影响其他字段。 */
+/** 文档卡片上除标题外的字段；每个字段单独保存，不影响其他字段。在线文档的链接由来源决定，不能改。 */
 export function LibraryDocumentCard({
   document,
   overview,
@@ -44,6 +48,18 @@ export function LibraryDocumentCard({
     edited: document.editedFields.includes(name),
     input,
   });
+
+  const link = document.sourceUrl ? (
+    <button
+      type="button"
+      className="inline-flex max-w-full items-center gap-1 rounded-sm text-icon-blue outline-none hover:underline focus-visible:ring-2 focus-visible:ring-input-border-focused"
+      title={document.sourceUrl}
+      onClick={() => onOpenUrl(document.sourceUrl!)}
+    >
+      <span className="truncate">{document.sourceUrl}</span>
+      <ExternalLinkIcon className="size-3.5 shrink-0" aria-hidden="true" />
+    </button>
+  ) : null;
 
   return (
     <div className="flex flex-col gap-1 text-ui-base">
@@ -111,37 +127,33 @@ export function LibraryDocumentCard({
         {document.keywords.length > 0 ? (
           <span className="flex min-h-7 flex-wrap items-center gap-1">
             {document.keywords.map((keyword) => (
-              <LibraryChip key={keyword}>{keyword}</LibraryChip>
+              <PanelChip key={keyword}>{keyword}</PanelChip>
             ))}
           </span>
         ) : (
           empty
         )}
       </LibraryEditableField>
-      <LibraryEditableField
-        {...field("sourceUrl", {
-          value: document.sourceUrl ?? "",
-          placeholder: "https://",
-          hint: text("field.sourceUrlHint"),
-          validate: (value) =>
-            value && !isLibrarySourceUrl(value) ? text("field.sourceUrlInvalid") : null,
-        })}
-        onSave={(sourceUrl) => onSave({ sourceUrl: sourceUrl || null })}
-      >
-        {document.sourceUrl ? (
-          <button
-            type="button"
-            className="inline-flex max-w-full items-center gap-1 rounded-sm text-icon-blue outline-none hover:underline focus-visible:ring-2 focus-visible:ring-input-border-focused"
-            title={document.sourceUrl}
-            onClick={() => onOpenUrl(document.sourceUrl!)}
-          >
-            <span className="truncate">{document.sourceUrl}</span>
-            <ExternalLinkIcon className="size-3.5 shrink-0" aria-hidden="true" />
-          </button>
-        ) : (
-          empty
-        )}
-      </LibraryEditableField>
+      {document.remote ? (
+        link ? (
+          <LibraryReadOnlyField name="sourceUrl" label={text("field.sourceUrl")}>
+            {link}
+          </LibraryReadOnlyField>
+        ) : null
+      ) : (
+        <LibraryEditableField
+          {...field("sourceUrl", {
+            value: document.sourceUrl ?? "",
+            placeholder: "https://",
+            hint: text("field.sourceUrlHint"),
+            validate: (value) =>
+              value && !isLibrarySourceUrl(value) ? text("field.sourceUrlInvalid") : null,
+          })}
+          onSave={(sourceUrl) => onSave({ sourceUrl: sourceUrl || null })}
+        >
+          {link ?? empty}
+        </LibraryEditableField>
+      )}
     </div>
   );
 }

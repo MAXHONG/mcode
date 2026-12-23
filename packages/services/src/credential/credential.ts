@@ -24,6 +24,45 @@ export const ICredentialService = createServiceDescriptor<ICredentialService>(
   ServiceChannels.Credential,
 );
 
+/** 连接器凭证的键都以它开头，只在 Host 进程内读写。 */
+export const CONNECTOR_CREDENTIAL_PREFIX = "connector:";
+
+/**
+ * 注册给 RPC 的凭据服务。界面、网页、手机和扩展都经过它，因此 Host 私有的键不能读，也不能
+ * 覆盖或删除。只放行按键读写和整库恢复；批量、比较写入等 Host 内部方法不在返回值里。
+ */
+export function hidePrivateCredentials(
+  service: ICredentialService,
+  privateKeys: readonly string[],
+): ICredentialService {
+  const assertPublic = (key: unknown): void => {
+    // 凭据服务读写前会去掉首尾空白，判断必须用同一个结果，否则加个空格就能绕过。
+    const name = typeof key === "string" ? key.trim() : "";
+    if (
+      !name ||
+      name.toLowerCase().startsWith(CONNECTOR_CREDENTIAL_PREFIX) ||
+      privateKeys.includes(name)
+    )
+      throw new Error("Host private credential");
+  };
+  return {
+    inspectStore: () => service.inspectStore(),
+    recoverStore: (fingerprint) => service.recoverStore(fingerprint),
+    load: async (key) => {
+      assertPublic(key);
+      return service.load(key);
+    },
+    save: async (key, value) => {
+      assertPublic(key);
+      return service.save(key, value);
+    },
+    delete: async (key) => {
+      assertPublic(key);
+      return service.delete(key);
+    },
+  };
+}
+
 export function scopeCredentialServiceForRpc(
   service: ICredentialService,
   localDesktopRecovery: boolean,

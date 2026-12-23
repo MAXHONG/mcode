@@ -4,7 +4,16 @@
  */
 export const libraryUiModule = {
   id: "library-ui",
-  requires: ["library-shared", "library-service", "library-answers", "services", "shared", "ui"],
+  requires: [
+    "library-shared",
+    "library-service",
+    "library-answers",
+    "connectors-ui",
+    "panel-kit",
+    "services",
+    "shared",
+    "ui",
+  ],
   provides: ["library-ui"],
   publicEntrypoints: ["index.ts", "contract.ts"],
 } as const;

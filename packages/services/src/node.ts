@@ -426,7 +426,7 @@ import { ISystemService } from "./system/system.js";
 import { ITerminalService } from "./terminal/terminal.js";
 import { ISettingService } from "./setting/setting.js";
 import { IOnboardingRecordService } from "./onboarding/onboardingRecord.js";
-import { ICredentialService } from "./credential/credential.js";
+import { hidePrivateCredentials, ICredentialService } from "./credential/credential.js";
 import { IBroadcastService } from "./broadcast/broadcast.js";
 import { IMcodeTaskService } from "./session/mcodeTaskService.js";
 import { IMcodeAgentService } from "./mcode-agent/mcodeAgent.js";
@@ -588,6 +588,10 @@ import { ILibraryAnswerService } from "./library-answers/contract.js";
 import { createLibraryParser } from "./library-parse/index.js";
 import { createLibrary } from "./library/index.js";
 import { ILibraryService } from "./library/contract.js";
+import { createConnectors } from "./connectors/index.js";
+import { IConnectorsService } from "./connectors/contract.js";
+import { createDingtalkDriver } from "./connector-dingtalk/index.js";
+import { createFeishuDriver } from "./connector-feishu/index.js";
 import { createOutputStyleService } from "./output-style/outputStyleService.js";
 import { createSettingsSyncService } from "./settings-sync/settingsSyncService.js";
 import {
@@ -785,6 +789,8 @@ const providerProvisioningTriggerDisposers = new WeakMap<
 >();
 // 自动归档定时扫描器不是 IPC 服务，随 services 释放时停掉定时器与设置监听。
 const taskAutoArchiveDisposers = new WeakMap<ServiceCollection, () => void>();
+/** 连接器和资料库一共只有 1 秒收尾，连接器最多用这么多。 */
+const CONNECTORS_STOP_MS = 600;
 // 释放动作不能挂在服务对象上：RPC 会把服务的方法原样暴露给页面。
 const libraryDisposers = new WeakMap<ServiceCollection, () => Promise<void>>();
 // TaskIndexRepo / OffPeakTaskRepo 等各自持有 tasks-index.sqlite 的连接句柄；
@@ -1360,6 +1366,11 @@ export function createLocalServices(options: {
   preinstalledToolsBinDir?: string;
   /** 资料库解析线程的打包产物。只有用户自己的电脑或 Linux Web 服务端注入；SSH/WSL 远端不注入，也就没有资料库。 */
   libraryParseWorkerUrl?: URL;
+  /**
+   * 钉钉、飞书等产品的连接。只有用户自己的电脑或 Linux Web 服务端传入；SSH/WSL/Docker 远端不传，
+   * 使用本机的连接。文档登记在资料库里，没有资料库时不装配。
+   */
+  connectors?: { enabled: true };
   /** 本地桌面上次 workspace 缺失时，仅用于 Agent 子进程 spawn.cwd 兜底。 */
   zcodeAgentSpawnFallbackCwd?: string;
   /** desktop-attached remote server 从 Desktop Host 收到的一次性 Agent 网络配置。 */
@@ -1487,6 +1498,10 @@ export function createLocalServices(options: {
       }
     },
   });
+  // 键名可能来自界面的地方都用它：RPC，以及机器人配置里可以任意填写的 credentialRef。
+  const publicCredentialService = hidePrivateCredentials(credentialService, [
+    OAUTH_LINKED_BIGMODEL_KEY,
+  ]);
   const accountProviderCredentialStore = createAccountProviderCredentialStore({
     credentialService,
   });
@@ -3098,23 +3113,8 @@ export function createLocalServices(options: {
     .register(ISettingService, settingService)
     .register(IOnboardingRecordService, onboardingRecordService)
     // RPC 根据运行时方法名分发，不能把 Host 私有批量凭据端口直接注册给 Renderer。
-    .register(ICredentialService, {
-      // 整库检查/恢复不按键读写；是否对当前连接开放由 exposeOnChannelServer 的恢复策略决定。
-      inspectStore: () => credentialService.inspectStore(),
-      recoverStore: (fingerprint) => credentialService.recoverStore(fingerprint),
-      load: (key) => {
-        if (key === OAUTH_LINKED_BIGMODEL_KEY) throw new Error("Host private credential");
-        return credentialService.load(key);
-      },
-      save: (key, value) => {
-        if (key === OAUTH_LINKED_BIGMODEL_KEY) throw new Error("Host private credential");
-        return credentialService.save(key, value);
-      },
-      delete: (key) => {
-        if (key === OAUTH_LINKED_BIGMODEL_KEY) throw new Error("Host private credential");
-        return credentialService.delete(key);
-      },
-    })
+    // 整库检查和恢复是否对当前连接开放，由 exposeOnChannelServer 的恢复策略决定。
+    .register(ICredentialService, publicCredentialService)
     .register(IBroadcastService, broadcastService)
     .register(IMcodeTaskService, zcodeTaskService)
     .register(IMcodeAgentService, zcodeAgentService)
@@ -3132,7 +3132,7 @@ export function createLocalServices(options: {
         projectService,
         remoteProjectService,
         ownerHostId: options?.projectStorageHostId ?? "local",
-        credentialService,
+        credentialService: publicCredentialService,
         zcodeTaskService,
         broadcastService,
         settingService,
@@ -3490,7 +3490,27 @@ export function createLocalServices(options: {
     services
       .register(ILibraryService, library.service)
       .register(ILibraryAnswerService, answers.service);
+    const connectors = options.connectors
+      ? createConnectors({
+          drivers: [createDingtalkDriver(), createFeishuDriver()],
+          library: library.remote,
+          credentials: credentialService,
+          fetch: hostApiNetworkTransport.fetch,
+          appVersion: MCODE_VERSION,
+          broadcast: (channel) => void broadcastService.send({ channel, payload: {} }),
+        })
+      : null;
+    if (connectors) {
+      services.register(IConnectorsService, connectors.service);
+      connectors.start();
+    }
     libraryDisposers.set(services, async () => {
+      // 连接器往资料库里登记文档，最先停。它可能在等刷新中的令牌落盘，不能因此耽误资料库交还认领。
+      if (connectors)
+        await Promise.race([
+          connectors.disposeAllAndWait().catch(() => {}),
+          delay(CONNECTORS_STOP_MS, undefined, { ref: false }),
+        ]);
       // 先停问答再停整理：两者共用资料库的数据库和解析线程。
       await answers.disposeAllAndWait();
       await library.disposeAllAndWait();
@@ -3757,6 +3777,7 @@ export async function createServerHostServices(options: {
   providerProvisioningTargetEnabled?: boolean;
   /** 见 createLocalServices 的同名选项。 */
   libraryParseWorkerUrl?: URL;
+  connectors?: { enabled: true };
   credentialCipherProvider?: CredentialCipher;
   /** 正在进行的受管 worktree 操作（docs/git/worktree.md §6.4）：Core 列入运行中任务清单。 */
   worktreeActivityReporter?: NonNullable<
@@ -3814,6 +3835,7 @@ export async function createServerHostServices(options: {
     ...(options.libraryParseWorkerUrl
       ? { libraryParseWorkerUrl: options.libraryParseWorkerUrl }
       : {}),
+    ...(options.connectors ? { connectors: options.connectors } : {}),
     ...(options.worktreeActivityReporter
       ? { worktreeActivityReporter: options.worktreeActivityReporter }
       : {}),

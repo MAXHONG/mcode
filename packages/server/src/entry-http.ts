@@ -1,6 +1,7 @@
 import {
   createServerHostServices,
   createTopicResourcePeers,
+  disposeServiceResourcesAndWait,
   getAppConfigDir,
 } from "@mcode/services/node";
 import {
@@ -13,6 +14,7 @@ import { WebPasswordAuth } from "./webPasswordAuth.js";
 import { randomBytes } from "node:crypto";
 import { chmod, mkdir, open } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 /**
  * Mcode Web 服务端凭据密钥兜底：跨平台 CLI/Web 发行包不含原生 OS Keyring 绑定，
@@ -35,6 +37,35 @@ async function ensureServerCredentialSecret(configDir: string): Promise<void> {
     if ((error as NodeJS.ErrnoException)?.code !== "EEXIST") throw error;
   }
   process.env["MCODE_CREDENTIAL_SECRET_FILE"] = secretFile;
+}
+
+/** 要小于启动器强制结束的期限（scripts/mcode-distribution/runner.mjs，被监管时 4 秒）。 */
+const SHUTDOWN_TIMEOUT_MS = 3_500;
+
+/** 停下后台工作并交还租约，最多等 3.5 秒；重复调用只收尾一次。 */
+function createShutdown(dispose: () => Promise<void>): () => Promise<void> {
+  let stopping: Promise<void> | null = null;
+  return () =>
+    (stopping ??= Promise.race([
+      dispose().catch((error: unknown) =>
+        console.error("[mcode-server:http] shutdown cleanup failed", error),
+      ),
+      delay(SHUTDOWN_TIMEOUT_MS),
+    ]));
+}
+
+/**
+ * 停止服务、系统关机和在终端按 Ctrl+C 都是信号。收尾后用同一个信号结束自己，
+ * 启动器和 systemd 看到的退出方式与没有收尾时一样。
+ */
+function stopOnSignal(shutdown: () => Promise<void>): void {
+  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const)
+    process.on(signal, () => {
+      void shutdown().finally(() => {
+        process.removeAllListeners(signal);
+        process.kill(process.pid, signal);
+      });
+    });
 }
 
 async function main(): Promise<void> {
@@ -62,7 +93,9 @@ async function main(): Promise<void> {
       zcodeBuiltinProviderConfigFilePath,
       providerProvisioningTargetEnabled: Boolean(authToken),
       libraryParseWorkerUrl: new URL("./library-parse-worker.js", import.meta.url),
+      connectors: { enabled: true },
     });
+  const shutdown = createShutdown(() => disposeServiceResourcesAndWait(services));
 
   // 手机扫码远控：默认随 Web 版启用；MCODE_WEB_REMOTE_CONTROL=0 关闭。
   const webRemoteControlDisabled = ["0", "false", "off", "no"].includes(
@@ -105,7 +138,9 @@ async function main(): Promise<void> {
     ...(host ? { host } : {}),
     ...(staticRoot ? { staticRoot, spaFallback: true } : {}),
     ...(authToken ? { authToken, authRequired: true } : {}),
+    beforeRestart: shutdown,
   });
+  stopOnSignal(shutdown);
 }
 
 void main().catch((error: unknown) => {

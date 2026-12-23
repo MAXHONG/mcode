@@ -14,6 +14,10 @@ import { createLibraryService } from "./libraryService.js";
 import { createLibraryModelGateway } from "./modelGateway.js";
 import { OriginalReader } from "./originalReader.js";
 import { ReaderQueue } from "./readerQueue.js";
+import type { LibraryRemote } from "./remote.js";
+import { RemoteOriginals } from "./remoteOriginals.js";
+import { repairRolledBack } from "./remoteStore.js";
+import { createLibraryRemote } from "./remoteSync.js";
 import { readSettings } from "./settingsStore.js";
 import { SourceMonitor } from "./sourceMonitor.js";
 import { LibraryUploads } from "./uploads.js";
@@ -36,8 +40,10 @@ export interface LibraryRuntime {
   catalog: LibraryCatalog;
   /** 资料库唯一的模型出口。 */
   gateway: LibraryModelGateway;
+  /** 连接器登记在线文档的入口；只在进程内使用，不经过 RPC。 */
+  remote: LibraryRemote;
   dataDir(): string;
-  /** 停止整理并交还认领，关闭数据库。解析器由创建它的一方关闭。 */
+  /** 停止整理并交还认领，关闭数据库。连接器要先停下，解析器在这之后由创建它的一方关闭。 */
   disposeAllAndWait(): Promise<void>;
 }
 
@@ -45,7 +51,7 @@ export interface LibraryRuntime {
 export function createLibrary(deps: LibraryDependencies): LibraryRuntime {
   const logger = deps.logger ?? createServiceLogger("library");
   const dataDir = () => deps.dataDir ?? join(getMcodeDataRootDir(), "library");
-  const database = new LibraryDatabase(dataDir, logger);
+  const database = new LibraryDatabase(dataDir, logger, repairRolledBack);
   const notifier = new ChangeNotifier(deps.broadcast, logger);
   const gateway = createLibraryModelGateway({
     agent: deps.agent,
@@ -67,16 +73,33 @@ export function createLibrary(deps: LibraryDependencies): LibraryRuntime {
     },
     logger,
   );
-  const queue = new ReaderQueue({
+  const remoteOriginals = new RemoteOriginals({
+    database,
+    parser: deps.parser,
+    onChanged: (_documentId, requeued) => {
+      notifier.changed();
+      if (requeued) queue.wake();
+    },
+    logger,
+  });
+  const queue: ReaderQueue = new ReaderQueue({
     database,
     parser: deps.parser,
     reader: createDocumentReader({ gateway, logger }),
     gateway,
     monitor,
+    remoteOriginals,
     notifier,
     logger,
   });
-  const originals = new OriginalReader(deps.parser, monitor);
+  const originals = new OriginalReader(deps.parser, monitor, remoteOriginals);
+  const remote = createLibraryRemote({
+    database,
+    originals: remoteOriginals,
+    queue,
+    notifier,
+    logger,
+  });
   const uploads = new LibraryUploads(database, dataDir, logger);
   return {
     service: createLibraryService({
@@ -90,8 +113,16 @@ export function createLibrary(deps: LibraryDependencies): LibraryRuntime {
       uploads,
       logger,
     }),
-    catalog: createLibraryCatalog({ database, monitor, originals, logger }),
+    catalog: createLibraryCatalog({
+      database,
+      monitor,
+      originals,
+      remote: remoteOriginals,
+      requestReading: (documentIds) => remote.requestReading({ documentIds }, "answer"),
+      logger,
+    }),
     gateway,
+    remote,
     dataDir,
     async disposeAllAndWait() {
       await queue.close();

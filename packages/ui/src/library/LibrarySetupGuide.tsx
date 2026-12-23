@@ -1,13 +1,21 @@
 import type { ReactNode } from "react";
-import { CheckIcon, FileUpIcon, FolderUpIcon, MessageCircleQuestionIcon } from "lucide-react";
+import {
+  CheckIcon,
+  FileUpIcon,
+  FolderUpIcon,
+  LinkIcon,
+  MessageCircleQuestionIcon,
+} from "lucide-react";
 import {
   TID_LIBRARY_GUIDE,
   TID_LIBRARY_GUIDE_ASK,
+  TID_LIBRARY_GUIDE_CONNECT,
   TID_LIBRARY_GUIDE_IMPORT,
   TID_LIBRARY_GUIDE_MODEL,
 } from "@mcode/shared/test-ids";
 import { Button } from "@/components/ui/button.js";
 import { cn } from "@/components/lib/utils.js";
+import { openConnectionsSettings, useConnectorsSummary } from "@/connectors/index.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 
 /** 首次使用的三步。做完的步骤打勾，仍可再次点击。 */
@@ -30,7 +38,10 @@ export function LibrarySetupGuide({
   onImportFolders: (() => void) | null;
   onAsk: () => void;
 }) {
-  const { intl } = useMcodeIntl();
+  const { intl, locale } = useMcodeIntl();
+  const connectors = useConnectorsSummary();
+  const canConnect =
+    connectors.available && connectors.accounts === 0 && connectors.products.length > 0;
   const text = (id: string) => intl.formatMessage({ id: `library.${id}` });
   // 主按钮只给当前该做的一步，避免三个按钮一样重。
   const current = !hasModel ? 1 : !hasDocuments ? 2 : 3;
@@ -63,7 +74,9 @@ export function LibrarySetupGuide({
             index={2}
             done={hasDocuments}
             title={text("guide.import.title")}
-            description={text("guide.import.description")}
+            description={text(
+              canConnect ? "guide.import.connectDescription" : "guide.import.description",
+            )}
           >
             <Button
               type="button"
@@ -86,6 +99,25 @@ export function LibrarySetupGuide({
               >
                 <FolderUpIcon data-icon="inline-start" aria-hidden="true" />
                 {text("import.folders")}
+              </Button>
+            ) : null}
+            {canConnect ? (
+              <Button
+                type="button"
+                size="lg"
+                variant="outline"
+                data-testid={TID_LIBRARY_GUIDE_CONNECT}
+                onClick={openConnectionsSettings}
+              >
+                <LinkIcon data-icon="inline-start" aria-hidden="true" />
+                {intl.formatMessage(
+                  { id: "library.guide.import.connect" },
+                  {
+                    products: new Intl.ListFormat(locale, { type: "disjunction" }).format(
+                      connectors.products.map((product) => product.name),
+                    ),
+                  },
+                )}
               </Button>
             ) : null}
           </GuideStep>

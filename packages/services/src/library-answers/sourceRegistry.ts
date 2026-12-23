@@ -1,4 +1,9 @@
-import type { LibraryCitation, LibraryDocument, LibraryPoint } from "@mcode/shared";
+import type {
+  LibraryCitation,
+  LibraryDocument,
+  LibraryPoint,
+  LibraryRemoteInfo,
+} from "@mcode/shared";
 import { clipText } from "./resultText.js";
 
 export const MAX_QUOTE_CHARS = 300;
@@ -7,7 +12,7 @@ export const MAX_QUOTE_CHARS = 300;
 export type SourceDocument = Pick<
   LibraryDocument,
   "id" | "title" | "sourceUrl" | "sourceState" | "sourceModifiedAt"
->;
+> & { remote: Pick<LibraryRemoteInfo, "connector"> | null };
 
 export interface AnswerSource {
   documentId: string;
@@ -70,6 +75,7 @@ export class SourceRegistry {
       sourceUrl: citation.sourceUrl,
       sourceState: citation.sourceState,
       sourceModifiedAt: citation.sourceModifiedAt,
+      remote: citation.connector === undefined ? null : { connector: citation.connector },
     };
     const label = this.place(document, citation, quoteLines(citation.quote ?? ""));
     this.labelByCitation.set(`${turnId}/${citation.index}`, label);

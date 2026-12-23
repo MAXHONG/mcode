@@ -1,7 +1,7 @@
-import { parseLibraryDate } from "@mcode/shared";
+import { type LibraryDocument, type LibrarySourceState, parseLibraryDate } from "@mcode/shared";
 import type { LibraryCatalog, LibraryScope } from "#src/library/catalog.js";
 import { withAbort } from "./abort.js";
-import { type EntryList, oneLine } from "./resultText.js";
+import { type EntryList, localDate, oneLine } from "./resultText.js";
 import type { SourceDocument, SourceRegistry } from "./sourceRegistry.js";
 
 export interface AnswerToolContext {
@@ -63,14 +63,22 @@ export function documentOf(label: string, registry: SourceRegistry): SourceDocum
   return document;
 }
 
+const STATE_NOTES: Readonly<Record<LibrarySourceState, string>> = {
+  current: "",
+  changed: "（原文有更新，还没重新整理）",
+  missing: "（找不到原文）",
+  "no-access": "（没有权限读）",
+  detached: "（已停止同步，内容可能不是最新的）",
+};
+
 export function titleOf(document: SourceDocument, registry: SourceRegistry): string {
-  const state =
-    document.sourceState === "missing"
-      ? "（找不到原文）"
-      : document.sourceState === "changed"
-        ? "（原文有更新，还没重新整理）"
-        : "";
-  return `${registry.documentLabel(document)}《${oneLine(document.title)}》${state}`;
+  return `${registry.documentLabel(document)}《${oneLine(document.title)}》${STATE_NOTES[document.sourceState]}`;
+}
+
+/** 导出的文件只知道文件时间；在线文档的修改时间由平台给出。 */
+export function modifiedText(document: LibraryDocument): string {
+  const label = document.sourceKind === "connector" ? "更新于" : "导出日期";
+  return `${label} ${localDate(document.sourceModifiedAt)}`;
 }
 
 export async function loadDocument(

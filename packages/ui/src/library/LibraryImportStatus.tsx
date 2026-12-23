@@ -11,9 +11,9 @@ import { Button } from "@/components/ui/button.js";
 import { Progress } from "@/components/ui/progress.js";
 import { cn } from "@/components/lib/utils.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
+import { PanelIconButton } from "@/panel-kit/index.js";
 import { libraryIssueText } from "./libraryErrors.js";
 import type { LibraryImportState } from "./libraryImporter.js";
-import { LibraryIconButton } from "./LibraryParts.js";
 
 const OUTCOMES = ["added", "updated", "unchanged", "rejected"] as const;
 
@@ -134,7 +134,7 @@ function FinishedImport({
             />
           </Button>
         ) : null}
-        <LibraryIconButton
+        <PanelIconButton
           label={intl.formatMessage({ id: "common.close" })}
           icon={XIcon}
           data-testid={TID_LIBRARY_IMPORT_CLOSE}

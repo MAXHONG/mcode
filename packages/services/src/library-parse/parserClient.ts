@@ -34,7 +34,7 @@ class WorkerLibraryParser implements LibraryParser {
     this.#options = options;
   }
 
-  parse({ filePath, format, signal }: LibraryParseInput): Promise<ParsedDocument> {
+  parse({ signal, unreadParts = 0, ...source }: LibraryParseInput): Promise<ParsedDocument> {
     return new Promise((resolve, reject) => {
       if (signal?.aborted) {
         reject(signal.reason);
@@ -45,7 +45,7 @@ class WorkerLibraryParser implements LibraryParser {
         return;
       }
       const job: Job = {
-        request: { id: ++this.#lastId, filePath, format },
+        request: { id: ++this.#lastId, source, unreadParts },
         signal,
         onAbort: () => this.#cancel(job, signal!.reason),
         resolve,
@@ -81,7 +81,13 @@ class WorkerLibraryParser implements LibraryParser {
       this.#abandon(new LibraryError("parse-timeout")),
     );
     this.#worker ??= this.#startWorker();
-    this.#worker.postMessage(job.request);
+    try {
+      const { request, transfer } = withoutCopy(job.request);
+      this.#worker.postMessage(request, transfer);
+    } catch {
+      // 送不进线程（例如内容已经转移给别人）时只放弃这一份，不能让后面的一直排队。
+      this.#abandon(new LibraryError("internal"));
+    }
   }
 
   #startWorker(): Worker {
@@ -164,6 +170,20 @@ class WorkerLibraryParser implements LibraryParser {
     if (this.#timer) clearTimeout(this.#timer);
     this.#timer = null;
   }
+}
+
+/**
+ * 大文件转移给线程，不再复制一份。只占用一部分内存块的（例如 Buffer 池里的小块）不能转移，
+ * 否则会连带收走同一块里别人的数据，先复制出来。
+ */
+function withoutCopy(request: ParseRequest): { request: ParseRequest; transfer: ArrayBuffer[] } {
+  const { source } = request;
+  if (!("bytes" in source)) return { request, transfer: [] };
+  const { buffer, byteLength } = source.bytes;
+  if (buffer instanceof ArrayBuffer && buffer.byteLength === byteLength)
+    return { request, transfer: [buffer] };
+  const bytes = new Uint8Array(source.bytes);
+  return { request: { ...request, source: { ...source, bytes } }, transfer: [bytes.buffer] };
 }
 
 /** 创建解析器；线程在第一次解析时才启动。 */

@@ -3,12 +3,14 @@ import { ExternalLinkIcon, FileIcon, FileTextIcon, XIcon } from "lucide-react";
 import type { LibraryDocument, LibraryIssueCode, LibraryOriginalView } from "@mcode/shared";
 import { TID_LIBRARY_ORIGINAL, TID_LIBRARY_ORIGINAL_CLOSE } from "@mcode/shared/test-ids";
 import { Button } from "@/components/ui/button.js";
+import { openConnectionsSettings, useConnectorsSummary } from "@/connectors/index.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
+import { PanelIconButton, PanelNotice } from "@/panel-kit/index.js";
 import { libraryIssueText, reportLibraryFailure } from "./libraryErrors.js";
 import { formatLibraryDay } from "./libraryFormat.js";
 import { LibraryOriginalBlocks } from "./LibraryOriginalBlocks.js";
-import { LibraryIconButton, LibraryNotice } from "./LibraryParts.js";
 import { useLibraryLinks } from "./useLibraryLinks.js";
+import { useLibraryProductName } from "./useLibraryProductName.js";
 import { useLibraryServices } from "./useLibraryServices.js";
 
 export interface LibraryOriginalTarget {
@@ -41,6 +43,8 @@ export function LibraryOriginalPanel({
   const { intl, locale } = useMcodeIntl();
   const { library } = useLibraryServices();
   const links = useLibraryLinks();
+  const { available: canConnect } = useConnectorsSummary();
+  const productName = useLibraryProductName();
   const [state, setState] = useState<OriginalState | null>(null);
   const panel = useRef<HTMLElement>(null);
   const opener = useRef<Element | null>(null);
@@ -111,14 +115,15 @@ export function LibraryOriginalPanel({
             ) : null}
             {source ? (
               <p className="text-ui-sm text-foreground-subtle">
+                {source.remote ? `${productName(source.remote.connector)} · ` : null}
                 {intl.formatMessage(
-                  { id: "library.detail.contentAsOf" },
+                  { id: source.remote ? "library.detail.updatedAt" : "library.detail.contentAsOf" },
                   { date: formatLibraryDay(source.sourceModifiedAt, locale) },
                 )}
               </p>
             ) : null}
           </div>
-          <LibraryIconButton
+          <PanelIconButton
             label={intl.formatMessage({ id: "common.close" })}
             icon={XIcon}
             data-testid={TID_LIBRARY_ORIGINAL_CLOSE}
@@ -134,7 +139,7 @@ export function LibraryOriginalPanel({
                 onClick={() => links.openUrl(source.sourceUrl!)}
               >
                 <ExternalLinkIcon data-icon="inline-start" aria-hidden="true" />
-                {text("openUrl")}
+                {links.urlLabel(source)}
               </Button>
             ) : null}
             {links.canOpenFile(source) ? (
@@ -164,9 +169,19 @@ export function LibraryOriginalPanel({
         ) : loaded.view ? (
           <LibraryOriginalBlocks view={loaded.view} />
         ) : (
-          <LibraryNotice tone="warning" role="alert">
-            {libraryIssueText(intl, loaded.issue ?? "internal")}
-          </LibraryNotice>
+          <PanelNotice
+            tone="warning"
+            role="alert"
+            action={
+              loaded.issue === "source-signed-out" && canConnect ? (
+                <Button type="button" variant="outline" onClick={openConnectionsSettings}>
+                  {intl.formatMessage({ id: "library.connections.open" })}
+                </Button>
+              ) : null
+            }
+          >
+            {libraryIssueText(intl, loaded.issue ?? "internal", source?.remote != null)}
+          </PanelNotice>
         )}
       </div>
     </aside>

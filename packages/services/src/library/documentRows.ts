@@ -6,6 +6,7 @@ import type {
   LibraryFileFormat,
   LibraryIssue,
   LibraryIssueCode,
+  LibraryRemoteInfo,
   LibrarySourceKind,
   LibrarySourceState,
 } from "@mcode/shared";
@@ -49,10 +50,31 @@ export interface DocumentRow extends DateColumns {
   read_at: number | null;
   updated_at: number;
   point_count: number;
+  /** 在线文档的来历，JSON；其他文档为 null。 */
+  remote: string | null;
+  /** 在排队，但它的账号现在用不了。 */
+  blocked_code: LibraryIssueCode | null;
 }
 
+/** 来历随文档一起取出，列表里有多少篇都只查一次。 */
+const REMOTE_INFO = `CASE d.source_kind WHEN 'connector' THEN (SELECT json_object(
+    'connector', r.connector, 'accountId', r.account_id, 'seenAt', r.seen_at,
+    'locations', json((SELECT json_group_array(json_object(
+        'scopeId', l.id, 'scopeName', l.name, 'path', l.path)) FROM (
+      SELECT s.id, s.name, m.path FROM remote_memberships m
+      JOIN remote_scopes s ON s.id = m.scope_id
+      WHERE m.document_id = d.id ORDER BY s.created_at, s.id) l)))
+  FROM remote_documents r WHERE r.document_id = d.id) END`;
+
+/** 按账号记一次，不逐篇改：几千篇在排队时账号会反复断开和恢复。 */
+const BLOCKED_CODE = `CASE WHEN d.source_kind = 'connector' AND d.status = 'queued' THEN (
+  SELECT a.issue_code FROM remote_documents r
+  JOIN remote_accounts a ON a.connector = r.connector AND a.account_id = r.account_id
+  WHERE r.document_id = d.id AND a.blocked_until > unixepoch('subsec') * 1000) END`;
+
 export const SELECT_DOCUMENT = `SELECT d.*,
-  (SELECT COUNT(*) FROM points p WHERE p.document_id = d.id) AS point_count
+  (SELECT COUNT(*) FROM points p WHERE p.document_id = d.id) AS point_count,
+  ${REMOTE_INFO} AS remote, ${BLOCKED_CODE} AS blocked_code
   FROM documents d`;
 
 export function dateOf(row: DateColumns): LibraryDate | null {
@@ -91,6 +113,7 @@ export function editedFieldsOf(row: Pick<DocumentRow, "edited_fields">): Library
 }
 
 export function toDocument(row: DocumentRow): LibraryDocument {
+  const issueCode = row.issue_code ?? row.blocked_code;
   return {
     id: row.id,
     sourceKind: row.source_kind,
@@ -108,10 +131,11 @@ export function toDocument(row: DocumentRow): LibraryDocument {
     editedFields: editedFieldsOf(row),
     starred: row.starred === 1,
     status: row.status,
-    issue: row.issue_code
-      ? { code: row.issue_code, ...(row.issue_detail ? { detail: row.issue_detail } : {}) }
+    issue: issueCode
+      ? { code: issueCode, ...(row.issue_detail ? { detail: row.issue_detail } : {}) }
       : null,
     sourceState: row.source_state,
+    remote: row.remote ? (JSON.parse(row.remote) as LibraryRemoteInfo) : null,
     pointCount: row.point_count,
     sourceModifiedAt: row.source_modified_at,
     importedAt: row.imported_at,

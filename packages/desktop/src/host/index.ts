@@ -4235,6 +4235,7 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
           establishOwner: () => {
             const initializedServices = createLocalServices({
               libraryParseWorkerUrl: new URL("./libraryParseWorker.js", import.meta.url),
+              connectors: { enabled: true },
               // 固定目录与发布目标无关；准备完成后，既有会话下一条命令即可找到入口。
               preinstalledToolsBinDir: resolvePreinstalledToolsBinDir({
                 dataRoot: getMcodeDataRootDir(),

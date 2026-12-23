@@ -1,3 +1,5 @@
+import type { LibraryRemoteInfo } from "./remoteSource.js";
+
 /**
  * library-shared 对外契约：资料库的文档卡片、要点、口径、设置和问答类型。
  * 规则见 docs/library/2026-12-22-library-spec.md。
@@ -5,12 +7,20 @@
 
 export type LibraryFileFormat = "markdown" | "text" | "html" | "csv" | "docx" | "xlsx" | "pdf";
 
-/** 文档来源。以后的钉钉、飞书连接器在这里追加，仍写入同一个资料库。 */
-export type LibrarySourceKind = "local-file" | "upload";
+/** 文档来源。connector 是钉钉、飞书等在线文档，来自哪个产品见 LibraryDocument.remote。 */
+export type LibrarySourceKind = "local-file" | "upload" | "connector";
 
-export type LibraryDocumentStatus = "queued" | "reading" | "ready" | "partial" | "failed";
+/** listed：在线文档只登记了标题，还没有整理；提问时可以按标题找到并打开原文。 */
+export type LibraryDocumentStatus =
+  | "listed"
+  | "queued"
+  | "reading"
+  | "ready"
+  | "partial"
+  | "failed";
 
-export type LibrarySourceState = "current" | "changed" | "missing";
+/** no-access：本人没有权限读，或所有者禁止下载；detached：已停止同步，内容停在当时。 */
+export type LibrarySourceState = "current" | "changed" | "missing" | "no-access" | "detached";
 
 /** 稳定错误码；界面按 code 本地化，不展示内部错误原文。 */
 export type LibraryIssueCode =
@@ -43,6 +53,15 @@ export type LibraryIssueCode =
   | "interrupted"
   | "invalid-request"
   | "too-many-files"
+  // 在线文档
+  | "source-signed-out"
+  | "source-offline"
+  | "source-rate-limited"
+  | "source-quota-exceeded"
+  | "source-forbidden"
+  | "source-restricted"
+  | "source-removed"
+  | "source-unsupported"
   | "internal";
 
 export interface LibraryIssue {
@@ -101,6 +120,8 @@ export interface LibraryDocument {
   status: LibraryDocumentStatus;
   issue: LibraryIssue | null;
   sourceState: LibrarySourceState;
+  /** 只有 sourceKind 为 connector 时有值。 */
+  remote: LibraryRemoteInfo | null;
   pointCount: number;
   /** 原文件的修改时间；手动导出的文档据此说明内容截至何时。 */
   sourceModifiedAt: number;
@@ -140,6 +161,10 @@ export interface LibraryFacet {
 export interface LibraryOverview {
   counts: {
     total: number;
+    /** 只登记了标题的在线文档。 */
+    listed: number;
+    /** 没有权限读的在线文档。 */
+    noAccess: number;
     ready: number;
     queued: number;
     reading: number;
@@ -163,10 +188,14 @@ export interface LibraryOverview {
 
 export interface LibraryListInput {
   query?: string;
-  status?: LibraryDocumentStatus | "attention";
+  /** attention：需要用户处理；no-access：没有权限读的在线文档。 */
+  status?: LibraryDocumentStatus | "attention" | "no-access";
   department?: string;
   docType?: string;
   starredOnly?: boolean;
+  /** 只看某个连接器，或其中某个来源的文档。 */
+  connector?: string;
+  sourceScopeId?: string;
   limit?: number;
   offset?: number;
 }

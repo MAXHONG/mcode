@@ -1,4 +1,5 @@
 import { parseCellRef } from "../anchors.js";
+import { type MergeRange, toMerges } from "../sheetWriter.js";
 import type { CellMerge } from "../tableShape.js";
 import { MAX_TABLE_COLUMNS, MAX_TABLE_ROWS } from "../tableLimits.js";
 import { cleanText } from "../textTools.js";
@@ -86,34 +87,6 @@ function cellText(cell: PendingCell, workbook: WorkbookContext): string {
   // 公式没有缓存结果时写出公式本身：不自己计算，也不能让单元格看起来是空的。
   if (cell.formula) return `=${cell.formula}`;
   return cell.sharedFormula ? "=（公式没有计算结果）" : "";
-}
-
-interface MergeRange {
-  from: { column: number; row: number };
-  to: { column: number; row: number };
-}
-
-/** 第一个行号不小于 row 的下标。 */
-function lowerBound(rowNumbers: readonly number[], row: number): number {
-  let low = 0;
-  let high = rowNumbers.length;
-  while (low < high) {
-    const middle = (low + high) >>> 1;
-    if (rowNumbers[middle]! < row) low = middle + 1;
-    else high = middle;
-  }
-  return low;
-}
-
-function toMerges(ranges: readonly MergeRange[], rowNumbers: readonly number[]): CellMerge[] {
-  return ranges.flatMap(({ from, to }) => {
-    const top = lowerBound(rowNumbers, from.row);
-    // 左上角所在行不存在时，合并区域里没有值可补。
-    if (rowNumbers[top] !== from.row || from.column > MAX_TABLE_COLUMNS) return [];
-    const bottom = lowerBound(rowNumbers, to.row + 1) - 1;
-    const right = Math.min(to.column, MAX_TABLE_COLUMNS) - 1;
-    return [{ top, bottom, left: from.column - 1, right }];
-  });
 }
 
 /** 合并区域写在所有行后面。超出上限后继续扫过这么多行去找它，否则多级表头会认错。 */

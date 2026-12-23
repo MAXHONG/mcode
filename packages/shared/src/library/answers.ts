@@ -15,6 +15,8 @@ export interface LibraryCitation {
   anchor: string | null;
   quote: string | null;
   sourceUrl: string | null;
+  /** 在线文档来自哪个连接器；本机文件和旧记录没有。 */
+  connector?: string;
   /** 摘录是否已在当前原文里核对到。 */
   verified: boolean;
   sourceState: LibrarySourceState;
@@ -27,6 +29,12 @@ export interface LibraryCoverage {
   notReady: number;
   missing: number;
   changed: number;
+  /** 只登记了标题、没有逐篇整理的在线文档。 */
+  listed: number;
+  /** 没有权限读的在线文档，内容没有算进去。 */
+  noAccess: number;
+  /** 回答时连不上、只能用以前整理的要点的连接器 id。 */
+  offlineConnectors: string[];
 }
 
 export interface LibraryTurn {

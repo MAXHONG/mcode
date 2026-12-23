@@ -1,6 +1,6 @@
 import type { LibraryTableFilter, LibraryTableResult } from "#src/library/catalog.js";
 import { withAbort } from "./abort.js";
-import { clipText, EntryList, listText, localDate, oneLine } from "./resultText.js";
+import { clipText, EntryList, listText, oneLine } from "./resultText.js";
 import { MAX_QUOTE_CHARS, type SourceRegistry } from "./sourceRegistry.js";
 import {
   type AnswerToolContext,
@@ -8,6 +8,7 @@ import {
   dateRange,
   documentOf,
   entryRoom,
+  modifiedText,
   noteRoom,
   titleOf,
   ToolInputError,
@@ -56,14 +57,14 @@ export async function readSection(
     [
       `${titleOf(document, registry)}原文`,
       ...(section.section ? [`章节：${oneLine(section.section)}`] : []),
-      `导出日期 ${localDate(document.sourceModifiedAt)}`,
+      modifiedText(document),
     ].join("｜"),
     next
       ? `后面还有内容，继续读：document="${registry.documentLabel(document)}"，at="${next}"。`
       : "已读到末尾。",
     ...(section.incomplete
       ? [
-          "这份文档里有读不出的部分（图片、扫描页、批注或超出上限的内容），上面的文字可能不全，回答数量时要说明。",
+          "这份文档里有读不出的部分（图片、附件、扫描页、批注或超出上限的内容），上面的文字可能不全，回答数量时要说明。",
         ]
       : []),
   ];
@@ -158,7 +159,7 @@ export async function queryTable(
           `有 ${clipped} 个单元格太长，没有显示完；用 read_section 读那一行的来源编号可以看到全文，仍写着“未显示完”时一次只读一行。`,
         ]
       : []),
-    ...(result.truncated ? ["这张表太大，只读到一部分，实际数量可能更多。"] : []),
+    ...(result.truncated ? ["这张表没有读全，实际数量可能更多，回答时要说明。"] : []),
     `列：${listText(columns.map(oneLine), " | ", noteRoom(maxChars) * 2)}`,
     ...(result.groups.length > 0
       ? [

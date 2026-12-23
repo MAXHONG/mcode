@@ -5,12 +5,12 @@ import { TID_LIBRARY_DOCUMENTS } from "@mcode/shared/test-ids";
 import { Button } from "@/components/ui/button.js";
 import { cn } from "@/components/lib/utils.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
+import { PanelNotice } from "@/panel-kit/index.js";
 import { LibraryDocumentDetail } from "./LibraryDocumentDetail.js";
 import { LibraryDocumentFilterBar } from "./LibraryDocumentFilterBar.js";
 import { LibraryDocumentList } from "./LibraryDocumentList.js";
 import { libraryIssueText } from "./libraryErrors.js";
 import type { LibraryOriginalTarget } from "./LibraryOriginalPanel.js";
-import { LibraryNotice } from "./LibraryParts.js";
 import { LibraryQueueBanner } from "./LibraryQueueBanner.js";
 import {
   hasLibraryFilters,
@@ -66,7 +66,7 @@ export function LibraryDocumentsTab({
         <LibraryQueueBanner overview={overview} onOpenModels={onOpenModels} />
         {/* 读取失败时不能留着旧列表：它会被当成这次搜索的结果。 */}
         {documents.issue ? (
-          <LibraryNotice
+          <PanelNotice
             tone="danger"
             className="mx-3"
             role="alert"
@@ -77,7 +77,7 @@ export function LibraryDocumentsTab({
             }
           >
             {libraryIssueText(intl, documents.issue)}
-          </LibraryNotice>
+          </PanelNotice>
         ) : documents.data ? (
           <>
             <p className="sr-only" role="status">
@@ -89,6 +89,7 @@ export function LibraryDocumentsTab({
             <LibraryDocumentList
               result={documents.data}
               query={documents.query}
+              sourceScopeId={filters.source?.scope?.id ?? null}
               loading={documents.loading}
               selectedId={selectedId}
               onSelect={onSelect}
