@@ -1,8 +1,8 @@
 import type { ConnectorAccount, ConnectorDescriptor } from "@mcode/shared";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { useConnections } from "./connectionsController.js";
+import { documentGrantGap } from "./connectorGrants.js";
 import { useConnectorText } from "./connectorText.js";
-import { documentGrantGap } from "./connectorView.js";
 
 export interface GrantGap {
   /** 缺哪项授权，下一步怎么办。 */
@@ -30,6 +30,9 @@ export function useGrantGap(
       { grant: text(grant.title) },
     ),
     linkStillWorks: !grant.required,
-    request: reviewing ? null : () => show({ kind: "connect", connector, account }),
+    // 缺的可能是可选的一项，要点明是文档，打开时才会替用户勾上。
+    request: reviewing
+      ? null
+      : () => show({ kind: "connect", connector, account, features: ["documents"] }),
   };
 }

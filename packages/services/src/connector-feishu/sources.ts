@@ -1,8 +1,8 @@
 import { ConnectorError } from "@mcode/shared";
 import type { ConnectorSourceOffer } from "#src/connectors/driver.js";
 import type { CallScope, FeishuApi } from "./apiClient.js";
-import { asSourceFailure } from "./apiErrors.js";
-import { ACCOUNT_ISSUES, readFactsOf, webUrl } from "./documentFacts.js";
+import { asSourceFailure, isLocalFailure } from "./apiErrors.js";
+import { readFactsOf, webUrl } from "./documentFacts.js";
 import { driveChildren, readRootFolder } from "./driveFolder.js";
 import { isDocumentHost } from "./endpoints.js";
 import { labelsOf, plainName } from "./labels.js";
@@ -72,7 +72,7 @@ async function hasWikiLibrary(api: FeishuApi, scope: CallScope): Promise<boolean
     await wikiChildren(api, MY_LIBRARY, null, scope).next();
     return true;
   } catch (error) {
-    if (!(error instanceof ConnectorError) || ACCOUNT_ISSUES.has(error.code)) throw error;
+    if (!isLocalFailure(error)) throw error;
     return false;
   }
 }

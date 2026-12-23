@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import type { ConnectorAccount, ConnectorDescriptor } from "@mcode/shared";
+import type { ConnectorAccount, ConnectorDescriptor, ConnectorFeature } from "@mcode/shared";
 import { TID_CONNECTIONS_LOGIN_BEGIN } from "@mcode/shared/test-ids";
 import { Button } from "@/components/ui/button.js";
 import {
@@ -11,34 +11,30 @@ import {
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PanelNotice } from "@/panel-kit/index.js";
 import { useConnections, usePending } from "./connectionsController.js";
+import { canAddFeature, initialChoice } from "./connectorGrants.js";
 import { ConnectorIcon } from "./ConnectorIcon.js";
 import { useConnectorText } from "./connectorText.js";
-import { requestableGrants } from "./connectorView.js";
 import { DialogScroll } from "./DialogScroll.js";
 import { GrantList } from "./GrantList.js";
 
-/** 登录之前的说明卡。已有账号补授权时不重复说明，只列授权。 */
+/** 登录之前的说明卡。登录着的账号只是补齐用着的那几类时不重复说明，只列授权。 */
 export function ConnectDialog({
   connector,
   account,
+  features,
 }: {
   connector: ConnectorDescriptor;
+  /** 退出过登录的账号重新登录时，和第一次连接一样重新选。 */
   account: ConnectorAccount | null;
+  /** 补授权时先勾上哪几类。 */
+  features: readonly ConnectorFeature[];
 }) {
   const { intl } = useMcodeIntl();
   const text = useConnectorText();
   const { close, beginLogin } = useConnections();
   const [pending, track] = usePending();
-  const requestable = account ? requestableGrants(connector, account) : connector.grants;
-  // 只同步文档时不申请消息和发送权限，这两类要用户自己勾。
-  const [chosen, setChosen] = useState<ReadonlySet<string>>(
-    () =>
-      new Set(
-        requestable
-          .filter((grant) => grant.required || grant.feature === "documents")
-          .map((grant) => grant.id),
-      ),
-  );
+  const current = account?.signedIn ? account : null;
+  const [chosen, setChosen] = useState(() => initialChoice(connector, current, features));
   const name = text(connector.title);
   const message = (id: string) => intl.formatMessage({ id: `connections.${id}` }, { name });
 
@@ -47,32 +43,37 @@ export function ConnectDialog({
       <DialogHeader>
         <DialogTitle className="flex items-center gap-2 pr-8">
           <ConnectorIcon icon={connector.icon} />
-          {message(account ? "grant.title" : "connect.title")}
+          {message(current ? "grant.title" : "connect.title")}
         </DialogTitle>
         <DialogDescription>
-          {message(account ? "grant.description" : "connect.description")}
+          {message(current ? "grant.description" : "connect.description")}
         </DialogDescription>
       </DialogHeader>
       <DialogScroll>
-        {account ? null : <ConnectorFacts connector={connector} />}
-        {requestable.length > 0 ? (
-          <GrantList
-            connector={connector}
-            account={account}
-            chosen={chosen}
-            disabled={pending}
-            onChange={setChosen}
-          />
+        {/* 补授权时先列要选的：说明很长，排在前面会把“发消息”这一项挤到看不见的地方。 */}
+        {current ? null : <ConnectorFacts connector={connector} />}
+        <GrantList
+          choice={{ connector, account: current, chosen }}
+          disabled={pending}
+          onChange={setChosen}
+        />
+        {current && canAddFeature(connector, current) ? (
+          <ConnectorFacts connector={connector} />
         ) : null}
       </DialogScroll>
-      <DialogFooter>
+      <DialogFooter className="flex-row flex-wrap items-center justify-end">
+        {chosen.size === 0 ? (
+          <span className="mr-auto text-ui-sm text-foreground-subtle" aria-live="polite">
+            {message("grant.chooseOne")}
+          </span>
+        ) : null}
         <Button type="button" variant="outline" size="lg" disabled={pending} onClick={close}>
           {intl.formatMessage({ id: "common.cancel" })}
         </Button>
         <Button
           type="button"
           size="lg"
-          disabled={pending || (account !== null && chosen.size === 0)}
+          disabled={pending || chosen.size === 0}
           data-testid={TID_CONNECTIONS_LOGIN_BEGIN}
           onClick={() =>
             void track(() =>
@@ -84,7 +85,7 @@ export function ConnectDialog({
             )
           }
         >
-          {message(account ? "grant.begin" : "connect.begin")}
+          {message(current ? "grant.begin" : "connect.begin")}
         </Button>
       </DialogFooter>
     </>

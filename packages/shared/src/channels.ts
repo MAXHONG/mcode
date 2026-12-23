@@ -85,6 +85,7 @@ import type {
   RemoteSessionReconnectedEvent,
   SSHConfigAliasOption,
   TaskNotificationPayload,
+  InboxNotificationPayload,
   WSLDistro,
   UpdateCheckResultPayload,
   UpdateStatePayload,
@@ -210,6 +211,12 @@ export const ServiceChannels = {
   Library: "library",
   /** 连接器：钉钉、飞书等产品的账号、登录和同步 */
   Connectors: "connectors",
+  /** 收件箱：钉钉、飞书里需要本人处理的消息 */
+  Inbox: "inbox",
+  /** 收件箱的设置和固定自动回复规则 */
+  InboxSettings: "inbox-settings",
+  /** 向公司里的机器人提问（实验） */
+  InboxAgents: "inbox-agents",
   /** 资料库问答 */
   LibraryAnswers: "library-answers",
   /** OutputStyle 管理服务 */
@@ -477,6 +484,10 @@ export const PlatformChannels = {
   ShowExtensionNotification: "mcode:show-extension-notification",
   /** Main → Preload：用户点了扩展通知，携带插件 id 与要打开的视图 */
   ExtensionNotificationClick: "mcode:extension-notification-click",
+  /** Renderer → Main：弹收件箱的系统通知并返回结果 */
+  ShowInboxNotification: "mcode:show-inbox-notification",
+  /** Main → Preload：用户点了收件箱通知，不带内容 */
+  InboxNotificationClick: "mcode:inbox-notification-click",
   /** Renderer → Main：导出日志（打包 ~/.mcode/v2 及外部 agent 日志为 zip 并在 Finder 中显示） */
   ExportLogs: "mcode:export-logs",
   /** Renderer → Main：截取当前窗口作为反馈附件 */
@@ -1317,6 +1328,14 @@ export interface PlatformChannelMap {
   };
   [PlatformChannels.ExtensionNotificationClick]: {
     request: ExtensionNotificationClick;
+    response: void;
+  };
+  [PlatformChannels.ShowInboxNotification]: {
+    request: InboxNotificationPayload;
+    response: NotificationsShowResult;
+  };
+  [PlatformChannels.InboxNotificationClick]: {
+    request: void;
     response: void;
   };
   [PlatformChannels.WindowFullscreenChanged]: {

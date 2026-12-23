@@ -592,6 +592,10 @@ import { createConnectors } from "./connectors/index.js";
 import { IConnectorsService } from "./connectors/contract.js";
 import { createDingtalkDriver } from "./connector-dingtalk/index.js";
 import { createFeishuDriver } from "./connector-feishu/index.js";
+import { IInboxAgentsService } from "./inbox/agentsContract.js";
+import { IInboxService } from "./inbox/contract.js";
+import { createInbox } from "./inbox/index.js";
+import { IInboxSettingsService } from "./inbox/settingsContract.js";
 import { createOutputStyleService } from "./output-style/outputStyleService.js";
 import { createSettingsSyncService } from "./settings-sync/settingsSyncService.js";
 import {
@@ -789,8 +793,9 @@ const providerProvisioningTriggerDisposers = new WeakMap<
 >();
 // 自动归档定时扫描器不是 IPC 服务，随 services 释放时停掉定时器与设置监听。
 const taskAutoArchiveDisposers = new WeakMap<ServiceCollection, () => void>();
-/** 连接器和资料库一共只有 1 秒收尾，连接器最多用这么多。 */
+/** 连接器、收件箱和资料库一共只有 1 秒收尾，前两个最多各用这么多。 */
 const CONNECTORS_STOP_MS = 600;
+const INBOX_STOP_MS = 200;
 // 释放动作不能挂在服务对象上：RPC 会把服务的方法原样暴露给页面。
 const libraryDisposers = new WeakMap<ServiceCollection, () => Promise<void>>();
 // TaskIndexRepo / OffPeakTaskRepo 等各自持有 tasks-index.sqlite 的连接句柄；
@@ -1367,8 +1372,8 @@ export function createLocalServices(options: {
   /** 资料库解析线程的打包产物。只有用户自己的电脑或 Linux Web 服务端注入；SSH/WSL 远端不注入，也就没有资料库。 */
   libraryParseWorkerUrl?: URL;
   /**
-   * 钉钉、飞书等产品的连接。只有用户自己的电脑或 Linux Web 服务端传入；SSH/WSL/Docker 远端不传，
-   * 使用本机的连接。文档登记在资料库里，没有资料库时不装配。
+   * 钉钉、飞书等产品的连接，和用它们收发消息的收件箱。只有用户自己的电脑或 Linux Web 服务端传入；
+   * SSH/WSL/Docker 远端不传，使用本机的。文档登记在资料库里，没有资料库时不装配。
    */
   connectors?: { enabled: true };
   /** 本地桌面上次 workspace 缺失时，仅用于 Agent 子进程 spawn.cwd 兜底。 */
@@ -3496,21 +3501,48 @@ export function createLocalServices(options: {
           library: library.remote,
           credentials: credentialService,
           fetch: hostApiNetworkTransport.fetch,
+          proxyEnvironment: async () => {
+            const settings = await settingService.get();
+            return buildAgentRuntimeEnv({
+              httpProxy: settings.httpProxy,
+              noProxy: settings.httpProxyNoProxy,
+              caCertPath: settings.httpProxyCaCertPath,
+            });
+          },
           appVersion: MCODE_VERSION,
           broadcast: (channel) => void broadcastService.send({ channel, payload: {} }),
         })
       : null;
-    if (connectors) {
-      services.register(IConnectorsService, connectors.service);
+    const inbox = connectors
+      ? createInbox({
+          messaging: connectors.messaging,
+          agent: zcodeAgentService,
+          models: providerRuntime.modelSelection,
+          lookup: answers.lookup,
+          broadcast: (channel) => void broadcastService.send({ channel, payload: {} }),
+        })
+      : null;
+    if (connectors && inbox) {
+      services
+        .register(IConnectorsService, connectors.service)
+        .register(IInboxService, inbox.service)
+        .register(IInboxSettingsService, inbox.settings)
+        .register(IInboxAgentsService, inbox.agents);
+      // 收件箱创建时已经登记到连接器上，这之后收到的消息才有地方存。
       connectors.start();
+      inbox.start();
     }
     libraryDisposers.set(services, async () => {
-      // 连接器往资料库里登记文档，最先停。它可能在等刷新中的令牌落盘，不能因此耽误资料库交还认领。
-      if (connectors)
-        await Promise.race([
-          connectors.disposeAllAndWait().catch(() => {}),
-          delay(CONNECTORS_STOP_MS, undefined, { ref: false }),
+      // 连接器往资料库和收件箱里写，最先停；收件箱起草时会查资料，排在问答之前。
+      // 两者可能在等平台回应，不能因此耽误资料库交还认领。
+      const stop = (runtime: { disposeAllAndWait(): Promise<void> } | null, ms: number) =>
+        runtime &&
+        Promise.race([
+          runtime.disposeAllAndWait().catch(() => {}),
+          delay(ms, undefined, { ref: false }),
         ]);
+      await stop(connectors, CONNECTORS_STOP_MS);
+      await stop(inbox, INBOX_STOP_MS);
       // 先停问答再停整理：两者共用资料库的数据库和解析线程。
       await answers.disposeAllAndWait();
       await library.disposeAllAndWait();

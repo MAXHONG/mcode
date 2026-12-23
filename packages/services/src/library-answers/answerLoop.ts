@@ -44,8 +44,6 @@ const MAX_TOOL_ROUNDS = 14;
 const MAX_CALLS_PER_ROUND = 16;
 const REQUEST_TIMEOUT_MS = 5 * 60_000;
 const RETRY_DELAY_MS = 3_000;
-/** 查到这个时候就要求作答，给整轮 12 分钟的上限留出写答案的时间。 */
-const ANSWER_AFTER_MS = 8 * 60_000;
 /** 在来源编号中间截断时留下的半个标记。 */
 const CUT_MARK = /[[【（(]\s*(?:S\d*)?$/iu;
 
@@ -63,6 +61,8 @@ interface AnswerLoopInput {
   /** 同一对话里更早的轮次，从旧到新。 */
   earlier: readonly LibraryTurn[];
   model: LibraryModelInfo;
+  /** 查了这么久就要求作答，给总时限留出写答案的时间。 */
+  answerAfterMs: number;
   signal: AbortSignal;
   onStage(stage: LibraryTurnStage): void;
 }
@@ -151,7 +151,7 @@ export async function runAnswerLoop(
   };
 
   for (let round = 1; ; round += 1) {
-    const final = round > MAX_TOOL_ROUNDS || now() - startedAt >= ANSWER_AFTER_MS;
+    const final = round > MAX_TOOL_ROUNDS || now() - startedAt >= input.answerAfterMs;
     const response = await request(final);
     const truncated = response.finishReason === "length";
     const complete = truncated ? response.text.replace(CUT_MARK, "") : response.text;

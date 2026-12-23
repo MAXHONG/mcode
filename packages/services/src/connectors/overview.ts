@@ -3,13 +3,17 @@ import type { ServiceLogger } from "#src/logger/serviceLogger.js";
 import type { LibraryRemote, RemoteScope } from "#src/library/remote.js";
 import { type AccountRow, currentIssue, listAccounts, readGrants } from "./accountStore.js";
 import type { ConnectorsDatabase } from "./database.js";
+import type { ConnectorDriver } from "./driver.js";
 import { toConnectorError } from "./failure.js";
+import { isChosen } from "./grants.js";
 import { type LeaseRow, listLeases, liveHolder } from "./leaseStore.js";
 import { fromSourceIssue } from "./libraryIssues.js";
+import { messagesStateOf } from "./messagingAccounts.js";
 import { budgetIssue, isSyncRequested } from "./schedule.js";
 import type { UsageMeter } from "./usageMeter.js";
 
 interface OverviewDependencies {
+  drivers: ReadonlyMap<string, ConnectorDriver>;
   database: ConnectorsDatabase;
   library: LibraryRemote;
   usage: UsageMeter;
@@ -32,10 +36,16 @@ export async function readAccounts(
   return Promise.all(
     rows.map(async (row) => {
       const now = Date.now();
+      const descriptor = deps.drivers.get(row.connector_id)?.descriptor;
       const live = liveHolder(leases.get(row.id), now, deps.leaseStaleMs);
       // 负责的进程突然退出时，进度会停在“正在同步”，租约失效后就不算了。
       // 由另一个进程负责时，它隔几秒才看到请求；这期间也显示正在同步，不然点了像没反应。
-      const syncing = live !== null && (row.sync_started_at !== null || isSyncRequested(row, now));
+      // 只授权了消息的账号没有人来取走同步请求，不能一直显示正在同步。
+      const syncing =
+        live !== null &&
+        (row.sync_started_at !== null || isSyncRequested(row, now)) &&
+        descriptor !== undefined &&
+        isChosen(descriptor, row, "documents");
       const { sources, issue } = await readSources(deps, row, syncing);
       const signedIn = row.state === "signed-in";
       const used = await deps.usage.usedThisMonth(row.id);
@@ -58,6 +68,7 @@ export async function readAccounts(
         nextSyncAt: signedIn && row.paused === 0 ? row.next_sync_at : null,
         connectedAt: row.created_at,
         sources,
+        messages: descriptor ? messagesStateOf(descriptor, row, live !== null, now) : null,
       };
     }),
   );

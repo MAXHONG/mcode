@@ -4,11 +4,11 @@ import {
   type McodeWorkspaceModelMessage,
 } from "@mcode/shared";
 import type { z } from "zod";
+import { readModelJson, withRetryNote } from "#src/private-model/index.js";
 import type { LibraryModelGateway } from "./catalog.js";
 import type { ReadBudget } from "./documentChunks.js";
 import type { PointCollector, ReadDocumentInput } from "./documentReaderResult.js";
-import { readModelJson } from "./modelJson.js";
-import { withRetryNote, type PromptContext } from "./readerPrompts.js";
+import type { PromptContext } from "./readerPrompts.js";
 
 const REQUEST_TIMEOUT_MS = 5 * 60_000;
 

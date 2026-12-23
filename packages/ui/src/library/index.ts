@@ -8,3 +8,4 @@ export type {
 export { LibraryComposerToggle } from "./LibraryComposerToggle.js";
 export { useLibraryComposerAvailability } from "./libraryOverviewStore.js";
 export { LibraryPage } from "./LibraryPage.js";
+export { useLibraryModelChoices } from "./useLibraryModelChoices.js";

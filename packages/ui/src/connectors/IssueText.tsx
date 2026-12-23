@@ -1,20 +1,21 @@
 import type { ConnectorIssue } from "@mcode/shared";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
-import { connectorIssueText } from "./connectorErrors.js";
+import { AdminRequest, needsAdminRequest } from "./AdminRequest.js";
+import { connectorDetailText, connectorIssueText } from "./connectorErrors.js";
 import { useConnectorFormats } from "./connectorText.js";
-import { isOwnBudget } from "./connectorView.js";
 
-/** 出错原因，加上下一次重试的时间和找平台排查用的追踪号。 */
+/**
+ * 出错原因，加上下一次重试的时间、找平台排查用的追踪号；要管理员放行时，再给一段可以转发的话。
+ * 全部用行内元素，可以放在段落里。
+ */
 export function IssueText({ issue }: { issue: ConnectorIssue }) {
   const { intl } = useMcodeIntl();
   const formats = useConnectorFormats();
   const text = (id: string, values?: Record<string, string>) =>
     intl.formatMessage({ id: `connections.issueExtra.${id}` }, values);
-  const ownBudget = isOwnBudget(issue);
-  const reason = ownBudget
-    ? intl.formatMessage({ id: "connections.issue.budget-reached" })
-    : connectorIssueText(intl, issue.code);
-  const detail = ownBudget ? undefined : issue.detail;
+  const reason = connectorIssueText(intl, issue);
+  // 已经写进原因里的不再重复。
+  const detail = connectorDetailText(intl, issue) === null ? issue.detail : undefined;
   return (
     <>
       {issue.retryAt ? text("retry", { reason, time: formats.time(issue.retryAt) }) : reason}
@@ -28,6 +29,7 @@ export function IssueText({ issue }: { issue: ConnectorIssue }) {
             .join(" · ")}
         </span>
       ) : null}
+      {needsAdminRequest(issue) ? <AdminRequest reason={issue.detail} /> : null}
     </>
   );
 }

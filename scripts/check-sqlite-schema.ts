@@ -12,6 +12,7 @@ import { AutomationRepo } from "../packages/services/src/session/automationRepo.
 import { OffPeakTaskRepo } from "../packages/services/src/session/offPeakTaskRepo.js";
 import { LIBRARY_ANSWERS_MIGRATIONS } from "../packages/services/src/library-answers/answersDatabase.js";
 import { CONNECTORS_MIGRATIONS } from "../packages/services/src/connectors/migrations.js";
+import { INBOX_MIGRATIONS } from "../packages/services/src/inbox/migrations.js";
 import { LIBRARY_MIGRATIONS } from "../packages/services/src/library/migrations.js";
 import { getTasksIndexDatabasePath, setDataBaseDir } from "../packages/services/src/paths.js";
 import { SQLITE_MIGRATIONS } from "../apps/mcode-cli/packages/adapters/src/storage/session-store/migrations.js";
@@ -62,6 +63,10 @@ try {
     [
       "packages/services/src/connectors/schema.baseline.sql",
       await migratedSchema("connectors", CONNECTORS_MIGRATIONS),
+    ],
+    [
+      "packages/services/src/inbox/schema.baseline.sql",
+      await migratedSchema("inbox", INBOX_MIGRATIONS),
     ],
   ];
   for (const [path, current] of schemas) {

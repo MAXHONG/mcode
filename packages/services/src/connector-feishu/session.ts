@@ -10,6 +10,7 @@ import { readSecrets } from "./credentials.js";
 import { verifyDocuments } from "./documentFacts.js";
 import { originsOf } from "./endpoints.js";
 import { listDocuments } from "./listing.js";
+import { createMessages } from "./messages.js";
 import { revokeToken } from "./oauthClient.js";
 import { openDocument } from "./openDocument.js";
 import { createPeopleNames } from "./people.js";
@@ -25,7 +26,7 @@ export function openSession(
   const closed = new AbortController();
   const tokens = createUserTokens(context, options, wait);
   const api = createFeishuApi(context, options, tokens, wait);
-  const people = createPeopleNames(api);
+  const people = createPeopleNames(api, () => context.now());
   const scopeOf = (signal: AbortSignal, priority: CallScope["priority"]): CallScope => ({
     signal: AbortSignal.any([signal, closed.signal, context.signal]),
     priority,
@@ -51,6 +52,7 @@ export function openSession(
 
   return {
     documents,
+    messages: createMessages(context, api, people, scopeOf),
     async revoke() {
       await tokens.settle();
       const { app, tokens: user } = readSecrets(await context.secrets.read());

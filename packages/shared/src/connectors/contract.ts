@@ -28,6 +28,8 @@ export type ConnectorIssueCode =
   | "login-address-mismatch"
   | "account-mismatch"
   | "app-unavailable"
+  /** 官方命令行工具下载、校验或启动失败；detail 为 unsupported 表示官方没有这个系统的版本。 */
+  | "tool-unavailable"
   // 来源和单篇文档
   | "source-not-found"
   | "link-unsupported"
@@ -36,6 +38,8 @@ export type ConnectorIssueCode =
   | "document-removed"
   | "document-unsupported"
   | "document-too-large"
+  // 发消息；确定没有发出去
+  | "message-refused"
   // 其他
   | "not-found"
   | "conflict"
@@ -43,6 +47,20 @@ export type ConnectorIssueCode =
   | "interrupted"
   | "invalid-request"
   | "internal";
+
+/**
+ * message-refused 的原因，写在 detail 里。blocked-content 是平台不让发，unsupported-content 是官方工具
+ * 发不了（例如钉钉的组合表情）。needs-app 表示平台要求先把应用加进群。
+ */
+export type ConnectorSendRefusal =
+  | "blocked-content"
+  | "unsupported-content"
+  | "too-long"
+  | "not-allowed"
+  | "needs-app"
+  | "recipient-unavailable"
+  | "conversation-gone"
+  | "quote-gone";
 
 export interface ConnectorIssue {
   code: ConnectorIssueCode;
@@ -62,7 +80,7 @@ export interface ConnectorGrant {
   title: ConnectorText;
   description: ConnectorText;
   feature: ConnectorFeature;
-  /** false 表示不授权也能用，只是少一部分内容。 */
+  /** 用同一类功能（feature）时必须有；false 表示不授权也能用，只是少一部分内容。 */
   required: boolean;
 }
 
@@ -74,8 +92,15 @@ export interface ConnectorCapabilities {
     /** 提问时能用平台自己的搜索；会把检索词发给平台，核心据此在连接前说明。 */
     search?: true;
   } | null;
-  /** 预留：收发消息还没有实现，现在的连接器都是 null。 */
-  messages: { receive: "poll" | "push"; send: boolean } | null;
+  messages: {
+    receive: "poll" | "push";
+    /** 定时收取隔多少秒：正在看收件箱时，和平时。 */
+    pollSeconds: { active: number; idle: number };
+    /** 能以本人名义发送；notice 写在发送确认框里，例如“发出后不能从 Mcode 撤回”。 */
+    send: { notice: ConnectorText } | null;
+    /** 能向可以单聊的机器人提问。 */
+    agents: boolean;
+  } | null;
 }
 
 /** 连接前的说明卡，加上能力和可授权的项目。 */
@@ -156,6 +181,17 @@ export interface ConnectorAccount {
   /** 第一次连接的时间；平台不给姓名和组织时，靠它分清几个账号。 */
   connectedAt: number;
   sources: ConnectorSource[];
+  /** 没有消息能力，或没有勾选过收消息时为 null。 */
+  messages: ConnectorMessagesState | null;
+}
+
+/** 收消息和同步文档互不影响，各有各的状态。 */
+export interface ConnectorMessagesState {
+  /** live：实时推送；polling：定时收取；stopped：停用、没登录或出错。 */
+  receiving: "live" | "polling" | "stopped";
+  /** 上次完整收取的时间。 */
+  checkedAt: number | null;
+  issue: ConnectorIssue | null;
 }
 
 export interface ConnectorFormField {
@@ -186,6 +222,8 @@ export type ConnectorLoginStep =
       expiresAt: number;
     }
   | { kind: "form"; title: ConnectorText; description: ConnectorText; fields: ConnectorFormField[] }
+  /** 继续之前要用户同意的事，例如从官方源下载命令行工具。 */
+  | { kind: "confirm"; title: ConnectorText; description: ConnectorText; action: ConnectorText }
   | { kind: "working" }
   | {
       kind: "succeeded";
@@ -195,7 +233,7 @@ export type ConnectorLoginStep =
       issue: ConnectorIssue | null;
       /** 平台写给用户的说明，按纯文本显示。 */
       note: string | null;
-      /** 平台没有说这次登录的是谁：提醒用户确认用的是原来的账号。 */
+      /** 平台没有说登录的是谁，核对不了是不是原来的账号，或几步授权是不是同一个人：提醒用户确认。 */
       unverified: boolean;
     }
   | { kind: "failed"; issue: ConnectorIssue };
@@ -225,63 +263,5 @@ export interface ConnectorLoginInput {
 
 export type ConnectorLoginSubmission =
   | { loginId: string; kind: "callback"; url: string }
-  | { loginId: string; kind: "form"; values: Record<string, string> };
-
-/** 可以加入同步的来源。 */
-export interface ConnectorSourceCandidate {
-  /** 连接器自己编码的 id，原样传回 addSources。 */
-  remoteId: string;
-  kind: "library" | "folder" | "document";
-  name: string;
-  url: string | null;
-  detail: string | null;
-  added: boolean;
-  /** 这台电脑上的另一个账号已经在同步它；再加一次，里面的文档会登记两份。 */
-  addedByAccountId: string | null;
-}
-
-export interface ConnectorSourcePage {
-  items: ConnectorSourceCandidate[];
-  nextCursor: string | null;
-}
-
-export type ConnectorBrowseInput =
-  | { accountId: string; kind: "list"; cursor: string | null }
-  | { accountId: string; kind: "link"; url: string };
-
-export interface ConnectorAddSourcesInput {
-  accountId: string;
-  sources: Array<Pick<ConnectorSourceCandidate, "remoteId" | "name" | "url">>;
-  readPolicy: ConnectorReadPolicy;
-}
-
-/** remove：删除用户没动过的文档，改过的保留；keep：全部保留，标为已停止同步。 */
-export type ConnectorDocumentDisposal = "remove" | "keep";
-
-export type ConnectorSourceEdit =
-  | { kind: "read-policy"; sourceId: string; readPolicy: ConnectorReadPolicy }
-  | { kind: "read-all"; sourceId: string }
-  | { kind: "remove"; sourceId: string; documents: ConnectorDocumentDisposal };
-
-export type ConnectorAccountEdit =
-  | { kind: "pause"; accountId: string; paused: boolean }
-  | { kind: "platform-search"; accountId: string; enabled: boolean }
-  | { kind: "monthly-budget"; accountId: string; calls: number | null }
-  | { kind: "restore-documents"; accountId: string; remoteIds: string[] }
-  | { kind: "sign-out"; accountId: string }
-  | { kind: "remove"; accountId: string; documents: ConnectorDocumentDisposal };
-
-export type ConnectorRemovalTarget = { sourceId: string } | { accountId: string };
-
-/** 停止同步前给用户看的数量。 */
-export interface ConnectorRemovalPreview {
-  removable: number;
-  userEdited: number;
-  inOtherSources: number;
-}
-
-/** 用户从资料库移除、不再同步回来的在线文档。 */
-export interface ConnectorExcludedDocument {
-  remoteId: string;
-  title: string;
-}
+  | { loginId: string; kind: "form"; values: Record<string, string> }
+  | { loginId: string; kind: "confirm" };

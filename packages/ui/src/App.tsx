@@ -50,6 +50,7 @@ import {
   selectQuickPickConversationTaskIds,
 } from "@/lib/quickPickConversationNavigation.js";
 import {
+  addOpenInboxListener,
   addOpenLibraryListener,
   addOpenSettingsListener,
   setPendingSettingsPluginIntent,
@@ -76,6 +77,7 @@ import { useWorkspaceServicesResolution } from "@/hooks/useWorkspaceServices.js"
 import { useWorkspaceTerminalTaskNotifications } from "@/hooks/useTaskNotifications.js";
 import { useMarketingTaskCompletionRefresh } from "@/components/marketing-touch/useMarketingTaskCompletionRefresh.js";
 import { useOffPeakTaskNotifications } from "@/hooks/useOffPeakTaskNotifications.js";
+import { showsOnlyCompanySites } from "@/app-shell/sidePaneLayout.js";
 import type { AppProps, WorkspaceMainView } from "@/app-shell/types.js";
 import type { LibraryNavigationTarget } from "@/library/contract.js";
 import type {
@@ -84,11 +86,12 @@ import type {
 } from "@/v4/legacyChatViewTypes.js";
 import { getActiveSidePaneTab } from "@/lib/workspaceSidePane.js";
 import { logger } from "@/logger.js";
+import { useInboxNotifications } from "@/inbox/index.js";
 import { taskListE2EActions } from "@/lib/taskListE2EActions.js";
 import {
   addCompanySitePaneListener,
   getShownCompanySiteTabId,
-  resolveLibraryCompanySiteTabId,
+  pickCompanySiteTabId,
 } from "@/company-sites/index.js";
 import {
   CLOSE_ACTIVE_CONTEXT_REQUEST_EVENT,
@@ -565,10 +568,9 @@ export function App({
         isWorkspaceVisible,
         isSidePaneCollapsed,
         sidePaneState,
-        displayedTabId:
-          workspaceMainView === "library"
-            ? resolveLibraryCompanySiteTabId(sidePaneState)
-            : (sidePaneState?.activeTabId ?? null),
+        displayedTabId: showsOnlyCompanySites(workspaceMainView)
+          ? pickCompanySiteTabId(sidePaneState)
+          : (sidePaneState?.activeTabId ?? null),
       });
       if (!activeTab) {
         return;
@@ -956,6 +958,7 @@ export function App({
     setLibraryTarget(target ? { ...target, key: String(libraryTargetSeqRef.current) } : null);
     setWorkspaceMainView("library");
   }, []);
+  const handleOpenInbox = useCallback(() => setWorkspaceMainView("inbox"), []);
   const { preserveNextSettingsExit } = useWorkspaceMainViewSettingsExit({
     isWorkspaceVisible,
     workspaceMainView,
@@ -1045,6 +1048,21 @@ export function App({
       }),
     [handleOpenLibrary, preserveNextSettingsExit],
   );
+  const handleOpenInboxFromSettings = useCallback(() => {
+    preserveNextSettingsExit();
+    handleOpenInbox();
+  }, [handleOpenInbox, preserveNextSettingsExit]);
+  useEffect(() => addOpenInboxListener(handleOpenInboxFromSettings), [handleOpenInboxFromSettings]);
+  // 点系统通知时可能停在设置页，先回到工作区再打开。
+  const handleOpenInboxFromNotification = useCallback(
+    () => runVisibleWorkspaceCommand(handleOpenInboxFromSettings),
+    [handleOpenInboxFromSettings, runVisibleWorkspaceCommand],
+  );
+  useInboxNotifications({
+    platform,
+    enabled: Boolean(isDesktop && notificationEnabled),
+    onOpen: handleOpenInboxFromNotification,
+  });
   // 设置页里的公司网址：退出设置后回到对话，在右侧面板打开。
   useEffect(() => addCompanySitePaneListener(handleOpenCompanySite), [handleOpenCompanySite]);
   const handleSelectAdjacentConversation = useCallback(
@@ -1092,11 +1110,12 @@ export function App({
     handleSelectAdjacentConversation("next");
   }, [handleSelectAdjacentConversation]);
   // Bug 原因：收藏夹没有进这两个判断，键盘后退会跳到上一个任务，而标题栏的后退按钮回到对话。
-  // 收藏夹和资料库都不进任务历史，后退统一回到对话。
+  // 收藏夹、资料库和收件箱都不进任务历史，后退统一回到对话。
   const isOutsideTaskHistory =
     workspaceMainView === "plugin-store" ||
     workspaceMainView === "favorites" ||
-    workspaceMainView === "library";
+    workspaceMainView === "library" ||
+    workspaceMainView === "inbox";
   const handlePrimaryNavigationBack = isOutsideTaskHistory
     ? handleNavigateToTaskMain
     : handleTaskNavBack;
@@ -1368,6 +1387,7 @@ export function App({
             handleOpenPluginStore={handleOpenPluginStoreForScope}
             libraryTarget={libraryTarget}
             handleOpenLibrary={handleOpenLibrary}
+            handleOpenInbox={handleOpenInbox}
             onConnectRemote={onConnectRemote}
             onSelectRemoteProject={onSelectRemoteProject}
             onCancelRemoteProject={onCancelRemoteProject}

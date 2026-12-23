@@ -1,6 +1,8 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { ConnectorError, type ConnectorGrantState } from "@mcode/shared";
 import type { ServiceLogger } from "#src/logger/serviceLogger.js";
+import { untilAborted } from "./abort.js";
+import type { AccountDirectories } from "./accountDirectories.js";
 import {
   type AccountRow,
   expireAccount,
@@ -20,6 +22,9 @@ import type {
   ConnectorSession,
 } from "./driver.js";
 import { driverLogger, failureFields } from "./failure.js";
+import { isChosen, isGranted } from "./grants.js";
+import type { ConnectorMessages } from "./messages.js";
+import { holdMessages, resumeAuthorizedMessages } from "./messageStore.js";
 import { trustedRetryAt } from "./schedule.js";
 import type { UsageMeter } from "./usageMeter.js";
 
@@ -32,11 +37,12 @@ interface AccountSessionsDependencies {
   database: ConnectorsDatabase;
   vault: CredentialVault;
   usage: UsageMeter;
-  context: Pick<ConnectorContext, "fetch" | "now" | "appVersion">;
+  directories: AccountDirectories;
+  context: Pick<ConnectorContext, "fetch" | "now" | "appVersion" | "proxyEnvironment">;
   logger: ServiceLogger;
   onChanged(): void;
-  /** 使用中发现某项授权恢复了，例如管理员刚审核通过。 */
-  onGrantRestored(account: { connector: string; accountId: string }): Promise<void>;
+  /** 使用中发现某项文档授权恢复了，例如管理员刚审核通过。 */
+  onDocumentsRestored(account: { connector: string; accountId: string }): Promise<void>;
 }
 
 interface OpenSession {
@@ -50,6 +56,7 @@ interface OpenSession {
 /** 每个账号在本进程只有一个会话，用到时才打开；换过凭证后自动换新的。 */
 export class AccountSessions {
   private readonly sessions = new Map<string, OpenSession>();
+  private readonly replacements = new Map<string, Promise<void>>();
 
   constructor(private readonly deps: AccountSessionsDependencies) {}
 
@@ -58,21 +65,59 @@ export class AccountSessions {
     accountId: string,
     run: (documents: ConnectorDocuments, account: AccountRow) => Promise<T>,
   ): Promise<T> {
-    const row = await this.deps.database.read((db) => requireSignedIn(db, accountId), null);
-    if (!row) throw new ConnectorError("not-found");
-    const entry = this.sessionOf(row);
+    const { row, entry, driver } = await this.open(accountId);
+    // 只授权了消息的账号，一次文档接口也不调用。
+    if (!isChosen(driver.descriptor, row, "documents"))
+      throw new ConnectorError("permission-missing");
     if (!entry.session.documents) throw new ConnectorError("invalid-request");
     try {
       return await run(entry.session.documents, row);
     } catch (error) {
-      if (error instanceof ConnectorError)
-        await this.recordFailure(row, error).catch((failure: unknown) =>
-          this.deps.logger.warn(undefined, "connector failure not saved", {
-            account: accountId,
-            ...failureFields(failure),
-          }),
-        );
+      await this.noteFailure(row, error, holdAccount);
       throw error;
+    }
+  }
+
+  /**
+   * 用账号收发消息。登录失效时账号同样过期；限流只推迟收消息，不影响文档同步。
+   * 交给 run 的 signal 在会话关闭时也会中止；对方不响应时也立即返回。
+   */
+  async messages<T>(
+    accountId: string,
+    feature: "messages" | "send",
+    signal: AbortSignal,
+    run: (messages: ConnectorMessages, signal: AbortSignal, account: AccountRow) => Promise<T>,
+  ): Promise<T> {
+    const { row, entry, driver } = await untilAborted(this.open(accountId), signal);
+    const { descriptor } = driver;
+    if (!isChosen(descriptor, row, "messages")) throw new ConnectorError("permission-missing");
+    if (feature === "send" && !isGranted(descriptor, row, "send"))
+      throw new ConnectorError("permission-missing");
+    if (!entry.session.messages) throw new ConnectorError("invalid-request");
+    const either = AbortSignal.any([signal, entry.controller.signal]);
+    either.throwIfAborted();
+    try {
+      return await untilAborted(run(entry.session.messages, either, row), either);
+    } catch (error) {
+      // 发送太快被拦下，和收消息的限制不是一回事。
+      await this.noteFailure(row, error, feature === "messages" ? holdMessages : null);
+      throw error;
+    }
+  }
+
+  /**
+   * 换掉账号的目录和凭证：先关掉正在用旧目录的会话，换好之前要用这个账号的都等着，
+   * 否则会用旧凭证在新目录里启动工具。
+   */
+  async replacing<T>(accountId: string, replace: () => Promise<T>): Promise<T> {
+    const replaced = Promise.withResolvers<void>();
+    this.replacements.set(accountId, replaced.promise);
+    try {
+      await this.close(accountId);
+      return await replace();
+    } finally {
+      this.replacements.delete(accountId);
+      replaced.resolve();
     }
   }
 
@@ -108,11 +153,8 @@ export class AccountSessions {
     const controller = new AbortController();
     let current = secrets;
     const session = driver.open({
-      ...this.deps.context,
-      fetch: this.fetchFor(row.id, controller.signal),
+      ...this.contextFor(row.id, controller.signal),
       logger: driverLogger(logger, scope),
-      signal: controller.signal,
-      accountId: row.id,
       secrets: {
         read: async () => current,
         update: async (change) => (current = await change(current)),
@@ -136,26 +178,48 @@ export class AccountSessions {
     }
   }
 
-  private sessionOf(row: AccountRow): OpenSession {
+  private async open(
+    accountId: string,
+  ): Promise<{ row: AccountRow; entry: OpenSession; driver: ConnectorDriver }> {
+    while (true) {
+      await this.replacements.get(accountId);
+      const row = await this.deps.database.read((db) => requireSignedIn(db, accountId), null);
+      if (!row) throw new ConnectorError("not-found");
+      const driver = this.deps.drivers.get(row.connector_id);
+      if (!driver) throw new ConnectorError("not-found");
+      // 读库期间可能刚开始换目录。
+      if (!this.replacements.has(accountId))
+        return { row, driver, entry: this.sessionOf(row, driver) };
+    }
+  }
+
+  private sessionOf(row: AccountRow, driver: ConnectorDriver): OpenSession {
     const existing = this.sessions.get(row.id);
     if (existing?.revision === row.credential_revision) return existing;
     if (existing) void this.close(row.id);
-    const driver = this.deps.drivers.get(row.connector_id);
-    if (!driver) throw new ConnectorError("not-found");
     const controller = new AbortController();
     const updates = new Set<Promise<unknown>>();
     const session = driver.open({
-      ...this.deps.context,
-      fetch: this.fetchFor(row.id, controller.signal),
+      ...this.contextFor(row.id, controller.signal),
       logger: driverLogger(this.deps.logger, { connector: row.connector_id, account: row.id }),
-      signal: controller.signal,
-      accountId: row.id,
       secrets: this.secretsFor(row.id, updates),
       reportGrants: (states) => this.reportGrants(row, driver, states),
     });
     const entry = { revision: row.credential_revision, session, controller, updates };
     this.sessions.set(row.id, entry);
     return entry;
+  }
+
+  private contextFor(accountId: string, signal: AbortSignal) {
+    const { context, directories } = this.deps;
+    return {
+      ...context,
+      fetch: this.fetchFor(accountId, signal),
+      signal,
+      accountId,
+      directory: directories.account(accountId),
+      toolsDirectory: directories.tools,
+    };
   }
 
   private secretsFor(accountId: string, updates: Set<Promise<unknown>>): ConnectorSecretStore {
@@ -193,7 +257,7 @@ export class AccountSessions {
     const offered = new Set(driver.descriptor.grants.map((grant) => grant.id));
     const known = states.filter(({ id, state }) => offered.has(id) && GRANT_STATES.has(state));
     if (known.length === 0) return;
-    this.saveGrants(row, known).catch((error: unknown) =>
+    this.saveGrants(row, driver, known).catch((error: unknown) =>
       this.deps.logger.warn(undefined, "connector grants not saved", {
         account: row.id,
         ...failureFields(error),
@@ -201,37 +265,62 @@ export class AccountSessions {
     );
   }
 
-  private async saveGrants(row: AccountRow, states: readonly ConnectorGrantState[]): Promise<void> {
-    const { changed, restored } = await this.deps.database.write(
-      (db) => recordGrants(db, row.id, row.credential_revision, states, Date.now()),
-      { changed: false, restored: false },
+  private async saveGrants(
+    row: AccountRow,
+    { descriptor }: ConnectorDriver,
+    states: readonly ConnectorGrantState[],
+  ): Promise<void> {
+    const { changed, documents } = await this.deps.database.write(
+      (db) => {
+        const change = recordGrants(db, row.id, row.credential_revision, states, Date.now());
+        const features = new Set(
+          descriptor.grants
+            .filter((grant) => change.restored.includes(grant.id))
+            .map((grant) => grant.feature),
+        );
+        if (features.has("messages")) resumeAuthorizedMessages(db, row.id);
+        return { changed: change.changed, documents: features.has("documents") };
+      },
+      { changed: false, documents: false },
     );
-    if (restored)
-      await this.deps.onGrantRestored({ connector: row.connector_id, accountId: row.id });
+    if (documents)
+      await this.deps.onDocumentsRestored({ connector: row.connector_id, accountId: row.id });
     if (changed) this.deps.onChanged();
   }
 
-  private async recordFailure(row: AccountRow, error: ConnectorError): Promise<void> {
-    const { database } = this.deps;
-    const { id, credential_revision: revision } = row;
-    if (error.code === "signed-out") {
-      const expired = await database.write(
-        (db) => expireAccount(db, id, revision, Date.now()),
-        false,
+  /** 登录失效记到账号上；平台说了要等多久的用 hold 记下。存不下来不影响原来的错误。 */
+  private async noteFailure(
+    row: AccountRow,
+    error: unknown,
+    hold: typeof holdAccount | null,
+  ): Promise<void> {
+    if (!(error instanceof ConnectorError)) return;
+    try {
+      if (error.code === "signed-out") return await this.expire(row);
+      const issue = error.toIssue();
+      if (!hold || !isThrottled(issue) || !issue.retryAt) return;
+      const now = Date.now();
+      const retryAt = trustedRetryAt({ ...issue, retryAt: issue.retryAt }, now);
+      await this.deps.database.write(
+        (db) => hold(db, row.id, row.credential_revision, { ...issue, retryAt }, now),
+        undefined,
       );
-      if (expired) this.deps.onChanged();
-      void this.close(id);
-      return;
+      this.deps.onChanged();
+    } catch (failure) {
+      this.deps.logger.warn(undefined, "connector failure not saved", {
+        account: row.id,
+        ...failureFields(failure),
+      });
     }
-    const issue = error.toIssue();
-    if (!isThrottled(issue) || !issue.retryAt) return;
-    const now = Date.now();
-    const retryAt = trustedRetryAt({ ...issue, retryAt: issue.retryAt }, now);
-    await database.write(
-      (db) => holdAccount(db, id, revision, { ...issue, retryAt }, now),
-      undefined,
+  }
+
+  private async expire({ id, credential_revision: revision }: AccountRow): Promise<void> {
+    const expired = await this.deps.database.write(
+      (db) => expireAccount(db, id, revision, Date.now()),
+      false,
     );
-    this.deps.onChanged();
+    if (expired) this.deps.onChanged();
+    void this.close(id);
   }
 }
 

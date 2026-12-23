@@ -4,10 +4,11 @@ import type { RequestPriority } from "#src/connectors/driverKit.js";
 import { FeishuApiError, isTransient } from "./apiErrors.js";
 import { requestData, requestFile, type ApiRequest, type ApiTarget } from "./apiRequest.js";
 import type { FeishuDriverOptions } from "./contract.js";
+import { deliver } from "./delivery.js";
 import { originsOf, type FeishuBrand } from "./endpoints.js";
 import type { Fields } from "./payload.js";
-import { createRoutePacers, type FeishuRoute } from "./routes.js";
-import { documentsGrant } from "./scopes.js";
+import { createRoutePacers, grantOfRoute, type FeishuRoute } from "./routes.js";
+import { grantState } from "./scopes.js";
 import type { UserTokenSource } from "./userTokens.js";
 
 /** 一次操作里的所有请求共用：用户在等的优先，取消时一起停。 */
@@ -19,6 +20,8 @@ export interface CallScope {
 export interface FeishuApi {
   data(request: ApiRequest, scope: CallScope): Promise<Fields>;
   file(request: ApiRequest, scope: CallScope, maxBytes: number): Promise<Uint8Array>;
+  /** 发出去就收不回来的请求。确定没有发出时抛错，不知道有没有发出时返回 null。 */
+  deliver(request: ApiRequest, scope: CallScope): Promise<Fields | null>;
   /** 账号属于哪一套服务、本人同意了哪些权限。 */
   account(scope: CallScope): Promise<{ brand: FeishuBrand; scopes: readonly string[] }>;
 }
@@ -32,15 +35,8 @@ const PATIENCE = {
 const BACKOFF_MS = 1_000;
 const RATE_LIMIT_RETRY_MS = 60_000;
 
-/** 对应可选权限的接口：用不了只是少一点内容，不算文档授权缺失。 */
-const OPTIONAL_ROUTES: ReadonlySet<FeishuRoute> = new Set([
-  "document-search",
-  "permission-check",
-  "user-names",
-]);
-
-/** 本人没有同意这项权限。 */
-const USER_REFUSED: ReadonlySet<number> = new Set([99991676, 99991679]);
+/** 应用还没开通这项权限，可能在等管理员审核；登录时已经记下，不能改成“没有授权”。 */
+const APP_LACKS_SCOPE = 99991672;
 
 export function createFeishuApi(
   context: ConnectorSessionContext,
@@ -49,8 +45,15 @@ export function createFeishuApi(
   wait: (ms: number, signal: AbortSignal) => Promise<void>,
 ): FeishuApi {
   const pacers = createRoutePacers();
-  /** 平台说没有权限的接口；全部恢复之后才报告授权正常。 */
+  /** 平台说没有权限的接口；同一项授权的全部恢复之后，才报告它正常。 */
   const refused = new Set<FeishuRoute>();
+
+  const noteRecovered = (route: FeishuRoute) => {
+    if (!refused.delete(route)) return;
+    const grant = grantOfRoute(route);
+    const recovered = ![...refused].some((other) => grantOfRoute(other) === grant);
+    if (grant && recovered) context.reportGrants([grantState(grant, "granted")]);
+  };
 
   const call = async <T>(
     request: ApiRequest,
@@ -70,9 +73,7 @@ export function createFeishuApi(
       };
       try {
         const result = await pacers.run(route, priority, signal, () => send(target));
-        if (refused.delete(route) && refused.size === 0) {
-          context.reportGrants([documentsGrant("granted")]);
-        }
+        noteRecovered(route);
         return result;
       } catch (error) {
         if (signal.aborted || !(error instanceof ConnectorError)) throw error;
@@ -95,11 +96,13 @@ export function createFeishuApi(
       ...(error instanceof FeishuApiError ? { platformCode: error.platformCode } : {}),
       ...(error.traceId ? { traceId: error.traceId } : {}),
     });
-    // 应用还没开通的权限可能在等管理员审核，登录时已经记下，不能改成“没有授权”。
-    const userRefused = error instanceof FeishuApiError && USER_REFUSED.has(error.platformCode);
-    if (userRefused && !OPTIONAL_ROUTES.has(route)) {
+    const grant = grantOfRoute(route);
+    const userRefused =
+      error.code === "permission-missing" &&
+      !(error instanceof FeishuApiError && error.platformCode === APP_LACKS_SCOPE);
+    if (grant && userRefused) {
       refused.add(route);
-      context.reportGrants([documentsGrant("missing")]);
+      context.reportGrants([grantState(grant, "missing")]);
     }
     if (error.code === "rate-limited" && error.retryAt === undefined) {
       const retryAt = context.now() + RATE_LIMIT_RETRY_MS;
@@ -115,6 +118,8 @@ export function createFeishuApi(
       call(request, scope, (target) =>
         requestFile(target, request, scope.signal, { timeoutMs: DOWNLOAD_TIMEOUT_MS, maxBytes }),
       ),
+    deliver: (request, scope) =>
+      call(request, scope, (target) => deliver(target, request, scope.signal, wait)),
     async account({ signal }) {
       const { app, tokens: user } = await tokens.current(signal);
       return { brand: app.brand, scopes: user.scopes };

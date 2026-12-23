@@ -16,7 +16,7 @@ import { useConnectorServices } from "./useConnectorServices.js";
 import { WaitingText } from "./WaitingText.js";
 
 /** 设置 › 连接。 */
-export function ConnectionsSettings({ onOpenLibrary }: ConnectionsSettingsProps) {
+export function ConnectionsSettings({ onOpenLibrary, onOpenInbox }: ConnectionsSettingsProps) {
   const { intl } = useMcodeIntl();
   const { connectors } = useConnectorServices();
   const { state, refresh } = useConnectorsOverview();
@@ -35,6 +35,7 @@ export function ConnectionsSettings({ onOpenLibrary }: ConnectionsSettingsProps)
           overview={state.overview}
           refresh={refresh}
           onOpenLibrary={onOpenLibrary ?? null}
+          onOpenInbox={onOpenInbox ?? null}
         />
       ) : state.status === "failed" ? (
         <PanelNotice
@@ -69,14 +70,22 @@ function ConnectionsContent({
   overview,
   refresh,
   onOpenLibrary,
+  onOpenInbox,
 }: {
   service: IConnectorsService;
   overview: ConnectorsOverview;
   refresh(): Promise<void>;
   onOpenLibrary: NonNullable<ConnectionsSettingsProps["onOpenLibrary"]> | null;
+  onOpenInbox: (() => void) | null;
 }) {
   const { intl } = useMcodeIntl();
-  const controller = useConnectionsController({ service, overview, refresh, onOpenLibrary });
+  const controller = useConnectionsController({
+    service,
+    overview,
+    refresh,
+    onOpenLibrary,
+    onOpenInbox,
+  });
   const groups = groupByConnector(overview);
 
   return (

@@ -21,8 +21,8 @@ import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PanelIconButton } from "@/panel-kit/index.js";
 import { useConnections } from "./connectionsController.js";
+import { requestableGrants, usesDocuments } from "./connectorGrants.js";
 import { useAccountName } from "./connectorText.js";
-import { requestableGrants } from "./connectorView.js";
 
 export function AccountMenu({
   connector,
@@ -77,19 +77,15 @@ export function AccountMenu({
               {account.paused ? <PlayIcon /> : <PauseIcon />}
               {text(account.paused ? "account.resume" : "account.pause")}
             </DropdownMenuItem>
-            {connector.capabilities.documents ? (
-              <>
-                <DropdownMenuItem onSelect={() => show({ kind: "sync-settings", account })}>
-                  <SlidersHorizontalIcon />
-                  {text("settings.open")}
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onSelect={() => show({ kind: "excluded", accountId: account.id })}
-                >
-                  <Undo2Icon />
-                  {text("excluded.open")}
-                </DropdownMenuItem>
-              </>
+            <DropdownMenuItem onSelect={() => show({ kind: "sync-settings", account })}>
+              <SlidersHorizontalIcon />
+              {text("settings.open")}
+            </DropdownMenuItem>
+            {usesDocuments(connector, account) ? (
+              <DropdownMenuItem onSelect={() => show({ kind: "excluded", accountId: account.id })}>
+                <Undo2Icon />
+                {text("excluded.open")}
+              </DropdownMenuItem>
             ) : null}
             {requestableGrants(connector, account).length > 0 ? (
               <DropdownMenuItem onSelect={() => show({ kind: "connect", connector, account })}>

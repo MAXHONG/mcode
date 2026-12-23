@@ -1,6 +1,9 @@
+import { ConnectorError } from "@mcode/shared";
 import type { ServiceLogger } from "#src/logger/serviceLogger.js";
+import { getAccount } from "./accountStore.js";
 import type { ConnectorsDatabase } from "./database.js";
 import { failureFields } from "./failure.js";
+import { budgetIssue } from "./schedule.js";
 
 const FLUSH_DELAY_MS = 2_000;
 
@@ -34,6 +37,16 @@ export class UsageMeter {
       undefined,
     );
     return (stored?.calls ?? 0) + (this.pending.get(`${accountId} ${month}`)?.calls ?? 0);
+  }
+
+  /**
+   * 用户给后台设的上限用完时抛 quota-exceeded，到下个月恢复。每次都重新读上限：一次同步要
+   * 好几分钟，用户可能就是看到快到上限才去调的。
+   */
+  async assertWithinBudget(accountId: string): Promise<void> {
+    const row = await this.database.read((db) => getAccount(db, accountId), null);
+    const issue = row && budgetIssue(row, await this.usedThisMonth(accountId), Date.now());
+    if (issue) throw new ConnectorError(issue.code, issue);
   }
 
   /** 不抛错：少记几次不影响同步。写不进去的留着下次再写。 */

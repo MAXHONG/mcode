@@ -54,9 +54,9 @@ export type FailureKind = ConnectorIssueCode | "token-invalid" | "transient";
 
 const KINDS: ReadonlyArray<readonly [FailureKind, readonly number[]]> = [
   ["token-invalid", [99991661, 99991663, 99991664, 99991668, 99991671, 99991677, 1274011]],
-  ["app-unavailable", [99991662, 99991673, 99991543]],
+  ["app-unavailable", [99991662, 99991673, 99991543, 230006, 231204, 232004, 232025, 232034]],
   ["permission-missing", [99991672, 99991676, 99991679]],
-  ["rate-limited", [99991400, 1061045, 1254290, 90217, 1277001, 1063006]],
+  ["rate-limited", [99991400, 1061045, 1254290, 90217, 1277001, 1063006, 230020]],
   ["quota-exceeded", [99991403]],
   ["blocked-by-admin", [99991401, 21000, 21001, 90003087, 90003088]],
   [
@@ -68,8 +68,13 @@ const KINDS: ReadonlyArray<readonly [FailureKind, readonly number[]]> = [
   ],
   [
     "document-forbidden",
-    [1061004, 1063002, 1770032, 2889902, 1310213, 90213, 90303, 1254302, 91403, 131006, 970003],
+    [
+      1061004, 1063002, 1770032, 2889902, 1310213, 90213, 90303, 1254302, 91403, 131006, 970003,
+      230002, 230013, 230027, 230050, 230073, 232011,
+    ],
   ],
+  ["document-restricted", [231203]],
+  ["not-found", [230011, 230034, 230110, 232006, 232009]],
   ["document-unsupported", [970002]],
   ["document-too-large", [1254030, 90221, 2889925, 1770033]],
   [
@@ -83,7 +88,10 @@ const KINDS: ReadonlyArray<readonly [FailureKind, readonly number[]]> = [
   /** 参数被拒绝：请求是程序拼的，说明接口的要求变了。 */
   [
     "platform-changed",
-    [99992402, 1061002, 1064001, 1770001, 131002, 90202, 1310251, 1274001, 1274002, 1254003],
+    [
+      99992402, 1061002, 1064001, 1770001, 131002, 90202, 1310251, 1274001, 1274002, 1254003,
+      230001, 232001,
+    ],
   ],
 ];
 
@@ -97,6 +105,23 @@ export function failureKind(code: number, status: number): FailureKind {
   if (status === 429) return "rate-limited";
   return status >= 500 ? "transient" : "platform-failed";
 }
+
+/** 只影响这一次的内容，不是账号、网络或授权的问题：少一点内容，其余照常。 */
+export function isLocalFailure(error: unknown): error is ConnectorError {
+  return error instanceof ConnectorError && !ACCOUNT_ISSUES.has(error.code);
+}
+
+/** 与具体哪篇文档、哪个会话无关的失败。 */
+const ACCOUNT_ISSUES: ReadonlySet<ConnectorIssueCode> = new Set([
+  "signed-out",
+  "offline",
+  "rate-limited",
+  "quota-exceeded",
+  "blocked-by-admin",
+  "app-unavailable",
+  "credential-unavailable",
+  "interrupted",
+]);
 
 /** 下个月 1 日零点（北京时间）：平台在这时清零本月次数。 */
 export function nextQuotaReset(now: number): number {

@@ -1,4 +1,5 @@
 import type { ConnectorDescriptor, ConnectorText } from "@mcode/shared";
+import { MESSAGES_GRANT, SEND_GRANT } from "./credentials.js";
 import { GRANT_SERVICES, type GrantService } from "./tools.js";
 
 /** 每项授权对应钉钉的一个服务。说明写给用户看，不写接口名。 */
@@ -48,18 +49,30 @@ export const dingtalkDescriptor: ConnectorDescriptor = {
   icon: "dingtalk",
   capabilities: {
     documents: { listing: "complete", changes: "poll", search: true },
-    messages: null,
+    messages: {
+      receive: "push",
+      pollSeconds: { active: 60, idle: 300 },
+      send: {
+        notice: {
+          "zh-CN": "发出后不能从 Mcode 撤回；会带有 AI 发送标记。",
+          "en-US": "Once sent, it cannot be recalled from Mcode, and it carries an AI-sent label.",
+        },
+      },
+      agents: true,
+    },
   },
   identity: "user",
   approval: {
-    "zh-CN": "你在钉钉官方页面登录后自己同意；企业管理员可以关闭这种连接方式。",
+    "zh-CN":
+      "你在钉钉官方页面登录后自己同意。文档：企业管理员可以关闭这种连接方式。消息：钉钉默认不允许，要公司管理员先打开“其他渠道”。",
     "en-US":
-      "You sign in on DingTalk's official page and approve it yourself. Your organization's administrator can turn this kind of connection off.",
+      "You sign in on DingTalk's official page and approve it yourself. Documents: your organization's administrator can turn this kind of connection off. Messages: DingTalk does not allow them by default, so your administrator has to turn on “Other channels” first.",
   },
   limits: {
-    "zh-CN": "钉钉没有公布次数上限；文档多时第一次同步会慢一些。",
+    "zh-CN":
+      "钉钉没有公布次数上限；文档多时第一次同步会慢一些。新消息实时提醒，连不上时改为每 1 到 5 分钟收一次。",
     "en-US":
-      "DingTalk has not published a request limit. The first sync takes longer when there are many documents.",
+      "DingTalk has not published a request limit. The first sync takes longer when there are many documents. New messages arrive in real time, or every 1 to 5 minutes when that is unavailable.",
   },
   notices: [
     {
@@ -84,6 +97,18 @@ export const dingtalkDescriptor: ConnectorDescriptor = {
         "DingTalk may ask you to approve each item separately. If so, the approval page opens several times in a row.",
     },
     {
+      "zh-CN":
+        "收发消息用的是钉钉官方的命令行工具，第一次连接时下载（约 20 MB，来自 npm 官方源）。它的权限和你本人一样，还能改文档、管理群；Mcode 只用它收消息、读历史，以及发送你同意发送的内容。",
+      "en-US":
+        "Messages go through DingTalk's official command-line tool, which is downloaded the first time you connect (about 20 MB, from the official npm registry). It can do everything you can, including editing documents and managing groups. Mcode only uses it to receive messages, read history, and send what you agreed to send.",
+    },
+    {
+      "zh-CN":
+        "加密消息读不到内容，只显示有这么一条。对方撤回的消息，钉钉不会告诉 Mcode。你公司的管理员可以看到这个工具的调用记录。",
+      "en-US":
+        "Encrypted messages cannot be read; Mcode only shows that there is one. DingTalk does not tell Mcode when someone recalls a message. Your organization's administrator can see a log of what this tool does.",
+    },
+    {
       "zh-CN": "一次连接只对应登录时选的那个组织。",
       "en-US": "Each connection covers only the organization you choose when signing in.",
     },
@@ -94,18 +119,45 @@ export const dingtalkDescriptor: ConnectorDescriptor = {
         "The contents of images, audio, video, attachments, mind maps, whiteboards and presentations cannot be read yet. When advanced permissions are on for an AI table, only its owner and managers can be sure that it was read in full.",
     },
     {
-      "zh-CN": "退出登录会删除这台电脑上的登录信息，但不能替你在钉钉撤销授权。",
+      "zh-CN":
+        "退出登录会删除这台电脑上的登录信息，并撤销收发消息的登录，但不能替你在钉钉撤销读文档的授权。",
       "en-US":
-        "Signing out deletes the sign-in information on this computer, but cannot revoke your approval in DingTalk.",
+        "Signing out deletes the sign-in information on this computer and revokes the sign-in for messages, but cannot revoke your approval for documents in DingTalk.",
     },
   ],
   verified: false,
-  grants: GRANT_SERVICES.map((id) => ({
-    id,
-    ...GRANTS[id],
-    feature: "documents",
-    required: id === "doc",
-  })),
+  grants: [
+    ...GRANT_SERVICES.map((id) => ({
+      id,
+      ...GRANTS[id],
+      feature: "documents" as const,
+      required: id === "doc",
+    })),
+    {
+      id: MESSAGES_GRANT,
+      title: { "zh-CN": "消息", "en-US": "Messages" },
+      description: {
+        "zh-CN":
+          "收你在钉钉里的单聊和群消息，放进收件箱。要单独扫码，还要公司管理员在“AI安全 - DWS CLI管理”里打开“其他渠道”；没打开时会登录失败，文档不受影响。",
+        "en-US":
+          "Receive your DingTalk direct and group messages and put them in the inbox. It needs a separate sign-in, and your organization's administrator has to turn on “Other channels” under “AI Security - DWS CLI Management”. Until then this sign-in fails; documents are not affected.",
+      },
+      feature: "messages",
+      required: true,
+    },
+    {
+      id: SEND_GRANT,
+      title: { "zh-CN": "发送消息", "en-US": "Send messages" },
+      description: {
+        "zh-CN":
+          "以你的名义回复消息、向机器人和数字员工提问。和收消息用同一次扫码；每次发送前都要你确认，除非你为某个会话设置了自动回复。",
+        "en-US":
+          "Reply to messages and ask bots and digital employees as you. It uses the same sign-in as receiving messages. You confirm every message before it is sent, unless you turn on automatic replies for a conversation.",
+      },
+      feature: "send",
+      required: true,
+    },
+  ],
   loginHosts: ["mcp-gw2.dingtalk.com", "login.dingtalk.com"],
   syncIntervalMinutes: 30,
 };

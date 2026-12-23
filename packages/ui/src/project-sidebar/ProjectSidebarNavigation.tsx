@@ -1,6 +1,6 @@
-import { Blocks, Bookmark, CalendarClock, Library } from "lucide-react";
+import { Blocks, Bookmark, CalendarClock, Inbox, Library } from "lucide-react";
 import { memo } from "react";
-import { TID_AUTOMATIONS_OPEN, TID_LIBRARY_OPEN } from "@mcode/shared/test-ids";
+import { TID_AUTOMATIONS_OPEN, TID_INBOX_OPEN, TID_LIBRARY_OPEN } from "@mcode/shared/test-ids";
 import type { ProjectSidebarProps } from "@/project-sidebar/contract.js";
 import { Button } from "@/components/ui/button.js";
 import { NewTaskButtonGroup } from "@/NewTaskButtonGroup.js";
@@ -25,6 +25,9 @@ export const ProjectSidebarNavigation = memo(function ProjectSidebarNavigation({
     | "favoritesActive"
     | "onOpenLibrary"
     | "libraryActive"
+    | "onOpenInbox"
+    | "inboxActive"
+    | "inboxUnreadCount"
     | "webRemoteControlWorkspaceSwitcher"
     | "navPrimarySlot"
     | "workspacePath"
@@ -35,6 +38,7 @@ export const ProjectSidebarNavigation = memo(function ProjectSidebarNavigation({
 }) {
   const { intl } = useMcodeIntl();
   const deviceNavigation = props.webRemoteControlWorkspaceSwitcher?.deviceNavigation;
+  const inboxUnread = props.inboxUnreadCount ?? 0;
   return (
     <div
       data-testid="sidebar-primary-navigation"
@@ -95,6 +99,35 @@ export const ProjectSidebarNavigation = memo(function ProjectSidebarNavigation({
         >
           <Library className="size-4" />
           {intl.formatMessage({ id: "library.nav.title" })}
+        </Button>
+      ) : null}
+      {/* 手机远控唯一保留的主视图入口：能不能用由 Shell 判断，不能用时不传 onOpenInbox。 */}
+      {props.onOpenInbox ? (
+        <Button
+          variant="ghost"
+          size="lg"
+          className={`w-full justify-start gap-2 ${props.inboxActive ? "bg-selected text-foreground" : ""}`}
+          aria-pressed={props.inboxActive ?? false}
+          aria-label={
+            inboxUnread > 0
+              ? intl.formatMessage({ id: "inbox.nav.unread" }, { count: inboxUnread })
+              : undefined
+          }
+          data-testid={TID_INBOX_OPEN}
+          onClick={() => props.onOpenInbox?.()}
+        >
+          <Inbox className="size-4" />
+          <span className="min-w-0 flex-1 truncate text-left">
+            {intl.formatMessage({ id: "inbox.nav.title" })}
+          </span>
+          {inboxUnread > 0 ? (
+            <span
+              aria-hidden="true"
+              className="inline-flex h-4 shrink-0 items-center rounded-sm bg-tag px-1 text-ui-xs font-medium tabular-nums"
+            >
+              {inboxUnread > 99 ? "99+" : inboxUnread}
+            </span>
+          ) : null}
         </Button>
       ) : null}
       {/* 扩展导航条目（nav.primary）：手机远控与「插件市场」一同隐藏；逻辑都在 extension-slots。 */}

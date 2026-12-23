@@ -59,6 +59,9 @@ import type { IMemoryService } from "./memory/memory.js";
 import type { IFavoritesService } from "./favorites/contract.js";
 import type { ILibraryService } from "./library/contract.js";
 import type { IConnectorsService } from "./connectors/contract.js";
+import type { IInboxAgentsService } from "./inbox/agentsContract.js";
+import type { IInboxService } from "./inbox/contract.js";
+import type { IInboxSettingsService } from "./inbox/settingsContract.js";
 import type { ILibraryAnswerService } from "./library-answers/contract.js";
 import type { IOutputStyleService } from "./output-style/outputStyle.js";
 import type { ISettingsSyncService } from "./settings-sync/settingsSync.js";
@@ -157,6 +160,10 @@ export interface IServiceAccessor {
   readonly libraryAnswerService?: ILibraryAnswerService;
   /** 连接管理与资料库在同一处；手机远控没有。 */
   readonly connectorsService?: IConnectorsService;
+  /** 收件箱；手机远控只开放其中一部分方法。 */
+  readonly inboxService?: IInboxService;
+  readonly inboxSettingsService?: IInboxSettingsService;
+  readonly inboxAgentsService?: IInboxAgentsService;
   readonly outputStyleService: IOutputStyleService;
   readonly settingsSyncService: ISettingsSyncService;
   readonly feedbackService: IFeedbackService;

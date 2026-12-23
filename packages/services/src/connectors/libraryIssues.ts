@@ -45,6 +45,9 @@ const LIBRARY_CODE: Record<ConnectorIssueCode, LibraryIssueCode> = {
   "login-address-mismatch": "internal",
   "account-mismatch": "internal",
   "app-unavailable": "internal",
+  "tool-unavailable": "internal",
+  // 只有发消息才会遇到。
+  "message-refused": "internal",
   internal: "internal",
 };
 

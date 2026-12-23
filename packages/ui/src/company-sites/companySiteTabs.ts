@@ -62,8 +62,8 @@ export function getShownCompanySiteTabId(
   );
 }
 
-/** 资料库里的右侧面板只显示公司网址：当前正好是就用它，否则用标签栏里最靠后的一个。 */
-export function resolveLibraryCompanySiteTabId(state: SidePaneTabs | null): string | null {
+/** 右侧面板只显示公司网址时显示哪一个：当前正好是就用它，否则用标签栏里最靠后的一个。 */
+export function pickCompanySiteTabId(state: SidePaneTabs | null): string | null {
   const tabs = state?.tabs.filter(isCompanySiteTab) ?? [];
   return (tabs.find((tab) => tab.id === state?.activeTabId) ?? tabs.at(-1))?.id ?? null;
 }

@@ -6,7 +6,7 @@ import type { FeishuDriverOptions } from "./contract.js";
 import { readSecrets, type AppCredentials, type UserTokens } from "./credentials.js";
 import { originsOf } from "./endpoints.js";
 import { refreshTokens } from "./oauthClient.js";
-import { documentsGrant, missingRequiredScopes } from "./scopes.js";
+import { grantsIn, grantState, missingScopes } from "./scopes.js";
 
 /** 提前这么久换新，避免请求发到一半令牌到期。 */
 const REFRESH_AHEAD_MS = 5 * 60_000;
@@ -76,11 +76,14 @@ export function createUserTokens(
     return signedIn(readSecrets(saved));
   };
 
+  /** 管理员审核通过后，换来的新令牌才带上那几项权限；被收回时也是这时才知道。 */
   const reportScopes = (before: readonly string[], after: readonly string[]) => {
-    const complete = missingRequiredScopes(after).length === 0;
-    if (complete !== (missingRequiredScopes(before).length === 0)) {
-      context.reportGrants([documentsGrant(complete ? "granted" : "missing")]);
-    }
+    const changed = grantsIn([...before, ...after]).flatMap((id) => {
+      const complete = missingScopes(id, after).length === 0;
+      if (complete === (missingScopes(id, before).length === 0)) return [];
+      return [grantState(id, complete ? "granted" : "missing")];
+    });
+    if (changed.length > 0) context.reportGrants(changed);
   };
 
   return {

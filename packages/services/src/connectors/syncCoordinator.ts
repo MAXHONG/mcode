@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { ServiceLogger } from "#src/logger/serviceLogger.js";
 import type { LibraryRemote } from "#src/library/remote.js";
+import type { AccountDirectories } from "./accountDirectories.js";
 import type { AccountSessions } from "./accountSessions.js";
 import {
   type AccountRow,
   getAccount,
+  hasEnded,
   hasLeftoverCredential,
   listAccounts,
   markCredentialDeleted,
@@ -14,8 +16,11 @@ import type { CredentialVault } from "./credentialVault.js";
 import type { ConnectorsDatabase } from "./database.js";
 import type { ConnectorDriver } from "./driver.js";
 import { failureFields } from "./failure.js";
-import { type LeaseRow, listLeases, liveHolder } from "./leaseStore.js";
+import { canReceive, isChosen } from "./grants.js";
+import { type LeaseRow, listLeases, liveAccounts, liveHolder } from "./leaseStore.js";
 import { libraryAccountState } from "./libraryIssues.js";
+import type { InboxLink } from "./inboxLink.js";
+import type { MessageSink } from "./messages.js";
 import { isSyncDue, syncIntervalMinutes } from "./schedule.js";
 import { takeOverAccount } from "./syncStore.js";
 import type { ConnectorsTimings } from "./timings.js";
@@ -28,12 +33,14 @@ interface SyncCoordinatorDependencies {
   sessions: AccountSessions;
   usage: UsageMeter;
   vault: CredentialVault;
+  directories: AccountDirectories;
+  inbox: InboxLink;
   timings: ConnectorsTimings;
   logger: ServiceLogger;
   onChanged(): void;
 }
 
-/** 没删干净的凭证隔几分钟再试；登录中的账号几分钟内不算没人用。 */
+/** 没删干净的凭证和目录隔几分钟再试；登录中的账号几分钟内不算没人用。 */
 const LEFTOVER_MINUTES = 5;
 
 /**
@@ -57,11 +64,17 @@ export class SyncCoordinator {
 
   constructor(private readonly deps: SyncCoordinatorDependencies) {}
 
+  private get leftoverMs(): number {
+    return LEFTOVER_MINUTES * this.deps.timings.minuteMs;
+  }
+
   start(): void {
     this.started = true;
     this.deps.database.exists().then(
       (exists) => {
         if (exists) this.begin();
+        // 第一次登录做到一半程序就退出了：还没有库，临时目录却可能留着。
+        else return this.deps.directories.cleanUp(this.leftoverMs, async () => true);
       },
       (error: unknown) =>
         this.deps.logger.warn(undefined, "connectors not started", failureFields(error)),
@@ -138,7 +151,7 @@ export class SyncCoordinator {
   }
 
   private async tick(): Promise<void> {
-    const { database, sessions } = this.deps;
+    const { database, inbox, sessions, timings } = this.deps;
     const state = await database.read(
       (db) => ({ rows: listAccounts(db), leases: listLeases(db) }),
       null,
@@ -151,6 +164,8 @@ export class SyncCoordinator {
     for (const row of rows) await this.tend(row, leases.get(row.id));
     const known = new Set(rows.map((row) => row.id));
     for (const id of this.workers.keys()) if (!known.has(id)) await this.stopAccount(id);
+    // 排在停下之后：收件箱删除一个账号的内容时，本进程已经不再往里写。
+    await inbox.tell(rows, liveAccounts(state.leases, timings.leaseStaleMs));
     await this.deleteLeftovers(rows);
     // 放在最后：资料库暂时写不进去时，不影响上面的停下和交还租约。
     await this.tellLibrary(rows);
@@ -164,15 +179,15 @@ export class SyncCoordinator {
     for (const worker of this.workers.values()) worker.lose();
     this.workers.clear();
     await this.deps.sessions.closeAll();
+    await this.deps.inbox.tell([], new Set());
     this.deps.onChanged();
   }
 
   private async tend(row: AccountRow, lease: LeaseRow | undefined): Promise<void> {
     const { database, drivers, logger, timings } = this.deps;
     const descriptor = drivers.get(row.connector_id)?.descriptor;
-    const wanted =
-      row.state === "signed-in" && row.paused === 0 && descriptor?.capabilities.documents != null;
-    if (!wanted) return this.stopAccount(row.id);
+    const wanted = this.wantedFor(row);
+    if (!descriptor || (!wanted.documents && !wanted.sink)) return this.stopAccount(row.id);
     const intervalMs = syncIntervalMinutes(descriptor) * timings.minuteMs;
     let worker = this.workers.get(row.id);
     if (worker?.lost) {
@@ -196,13 +211,29 @@ export class SyncCoordinator {
         minuteMs: timings.minuteMs,
         intervalMs,
         leaseStaleMs: timings.leaseStaleMs,
-        onIdle: () => this.wake(),
+        wake: () => this.wake(),
       });
       this.workers.set(row.id, worker);
     }
     // 接手会改动进度，等锁期间用户也可能停用了它，因此重新读一次再决定。
     const latest = await database.read((db) => getAccount(db, row.id), null);
-    if (latest && isSyncDue(latest, Date.now(), intervalMs)) worker.start(latest);
+    if (!latest) return;
+    const { documents, sink } = this.wantedFor(latest);
+    if (documents && isSyncDue(latest, Date.now(), intervalMs)) worker.beginSync(latest);
+    if (sink) await worker.receive(latest, sink);
+    else await worker.stopReceiving();
+  }
+
+  /** 这个账号现在有哪些后台的事要做。文档和消息分开授权，互不牵连。 */
+  private wantedFor(row: AccountRow): { documents: boolean; sink: MessageSink | null } {
+    const descriptor = this.deps.drivers.get(row.connector_id)?.descriptor;
+    if (!descriptor || row.state !== "signed-in" || row.paused === 1)
+      return { documents: false, sink: null };
+    const { documents, messages } = descriptor.capabilities;
+    return {
+      documents: documents !== null && isChosen(descriptor, row, "documents"),
+      sink: messages !== null && canReceive(descriptor, row) ? this.deps.inbox.sink : null,
+    };
   }
 
   /** 每个进程都要告诉自己的资料库；没告诉成功的下次再说一遍。 */
@@ -227,24 +258,23 @@ export class SyncCoordinator {
     const now = Date.now();
     const { leaseStaleMs } = this.deps.timings;
     const seen = JSON.stringify(
-      rows.map((row) => [row, liveHolder(leases.get(row.id), now, leaseStaleMs)]),
+      rows.map((row) => [visiblePart(row), liveHolder(leases.get(row.id), now, leaseStaleMs)]),
     );
     if (this.seen !== null && this.seen !== seen) this.deps.onChanged();
     this.seen = seen;
   }
 
-  /** 退出登录时凭证没删成（凭据文件当时坏了，或程序正好退出）的，之后补上。 */
+  /** 退出登录时凭证或目录没删成（文件当时被占用，或程序正好退出）的，之后补上。 */
   private async deleteLeftovers(rows: readonly AccountRow[]): Promise<void> {
-    const { database, logger, timings, vault } = this.deps;
+    const { database, directories, logger, vault } = this.deps;
     const now = Date.now();
     if (now < this.leftoverAt) return;
-    const before = now - LEFTOVER_MINUTES * timings.minuteMs;
-    const leftovers = rows.filter((row) => hasLeftoverCredential(row, before));
-    if (leftovers.length === 0) return;
-    this.leftoverAt = now + LEFTOVER_MINUTES * timings.minuteMs;
-    for (const { id } of leftovers) {
-      const latest = await database.read((db) => getAccount(db, id), null);
-      if (!latest || !hasLeftoverCredential(latest, before)) continue;
+    this.leftoverAt = now + this.leftoverMs;
+    const before = now - this.leftoverMs;
+    const latest = (id: string) => database.read((db) => getAccount(db, id), null);
+    for (const { id } of rows.filter((row) => hasLeftoverCredential(row, before))) {
+      const row = await latest(id);
+      if (!row || !hasLeftoverCredential(row, before)) continue;
       try {
         await vault.take(id);
         await database.write((db) => markCredentialDeleted(db, id), undefined);
@@ -255,5 +285,20 @@ export class SyncCoordinator {
         });
       }
     }
+    await directories.cleanUp(this.leftoverMs, async (accountId) => {
+      const row = await latest(accountId);
+      return !row || (hasEnded(row) && row.updated_at <= before);
+    });
   }
+}
+
+/** 有人在看收件箱、收了一次又没有别的变化，不用让界面重新读取；收取时间精确到分钟就够。 */
+function visiblePart(row: AccountRow): Partial<AccountRow> {
+  const checkedAt = row.messages_checked_at;
+  return {
+    ...row,
+    watched_at: null,
+    next_messages_at: null,
+    messages_checked_at: checkedAt && Math.floor(checkedAt / 60_000),
+  };
 }

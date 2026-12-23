@@ -126,6 +126,8 @@ export function createDesktopPlatform(options: {
     // 扩展的系统通知（§18.1 H8）：只有桌面实现；Web 与手机远控没有这两个方法，Renderer 按 unsupported 处理。
     showExtensionNotification: (payload) => window.zcode.showExtensionNotification(payload),
     onExtensionNotificationClick: (handler) => window.zcode.onExtensionNotificationClick(handler),
+    showInboxNotification: (payload) => window.zcode.showInboxNotification(payload),
+    onInboxNotificationClick: (handler) => window.zcode.onInboxNotificationClick(handler),
     syncWindowTabs: (paths) => window.zcode.syncWindowTabs(paths),
     syncWebRemoteControlWorkspaces: (workspaces) =>
       window.zcode.syncWebRemoteControlWorkspaces?.(workspaces),

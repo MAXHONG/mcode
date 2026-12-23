@@ -3,6 +3,7 @@ import {
   ConnectorError,
   type ConnectorGrantState,
   type ConnectorIssue,
+  type ConnectorMessagesState,
   plainLabel,
 } from "@mcode/shared";
 import type { ConnectorsDb } from "./database.js";
@@ -39,6 +40,14 @@ export interface AccountRow {
   sync_calls: number;
   synced_at: number | null;
   next_sync_at: number | null;
+  /** 负责的进程写的；它退出后不再更新，要和租约一起看。 */
+  messages_state: ConnectorMessagesState["receiving"];
+  messages_issue: string | null;
+  messages_checked_at: number | null;
+  messages_failures: number;
+  next_messages_at: number | null;
+  /** 最近一次有人在看收件箱，任何进程都会写。 */
+  watched_at: number | null;
   created_at: number;
   updated_at: number;
 }
@@ -114,11 +123,15 @@ export function markCredentialStored(db: ConnectorsDb, id: string, now: number):
   db.prepare("UPDATE accounts SET credential_stored = 1, updated_at = ? WHERE id = ?").run(now, id);
 }
 
+/** 用户退出或移除了；登录还没有完成的也是这样。 */
+export function hasEnded(row: AccountRow): boolean {
+  return row.state === "signed-out" || row.state === "removed";
+}
+
 /** 已经退出、却还留着凭证的账号：删除时出过错，或删到一半程序退出了。 */
 export function hasLeftoverCredential(row: AccountRow, before: number): boolean {
-  const ended = row.state === "signed-out" || row.state === "removed";
   // 正在登录的账号在凭证落盘之后才改状态，刚动过的先不碰。
-  return ended && row.credential_stored === 1 && row.updated_at <= before;
+  return hasEnded(row) && row.credential_stored === 1 && row.updated_at <= before;
 }
 
 export function markCredentialDeleted(db: ConnectorsDb, id: string): void {
@@ -134,15 +147,19 @@ export function completeSignIn(
   login: {
     digest: string | null;
     identity: ConnectorIdentity;
+    /** 用户这次勾选的。 */
+    requested: readonly string[];
     grants: readonly ConnectorGrantState[];
   },
   now: number,
 ): void {
   const row = getAccount(db, id);
   if (!row) throw new ConnectorError("not-found");
-  const grants = row.state === "signed-in" ? mergeGrants(row, login.grants) : login.grants;
+  const held = row.state === "signed-in" ? readGrants(row) : [];
+  const grants = mergeGrants(held, login.grants, login.requested);
   db.prepare(
     `UPDATE accounts SET state = 'signed-in', issue = NULL, sync_failures = 0,
+      messages_issue = NULL, messages_failures = 0, next_messages_at = NULL,
       identity_digest = COALESCE(identity_digest, :digest),
       name = COALESCE(:name, name), organization = COALESCE(:organization, organization),
       created_at = CASE state WHEN 'removed' THEN :now ELSE created_at END,
@@ -175,24 +192,23 @@ export function endAccount(
   const reset =
     state === "removed"
       ? `, paused = 0, platform_search = 1, monthly_budget = NULL, name = NULL,
-        organization = NULL`
+        organization = NULL, messages_checked_at = NULL`
       : "";
-  // 退出后记住原来有哪些授权，重新登录时照样申请；否则可选的那几项会悄悄少掉。
+  // 退出后记住原来勾选了哪些授权，没拿到的也算，重新登录时照样申请；否则会悄悄少掉几项。
   const row = getAccount(db, id);
-  const grants = state === "removed" || !row ? [] : endedGrants(row);
+  const grants: ConnectorGrantState[] =
+    state === "removed" || !row
+      ? []
+      : readGrants(row).map((grant) => ({ id: grant.id, state: "expired" }));
   db.prepare(
     `UPDATE accounts SET state = :state, issue = NULL, grants = :grants,
       credential_revision = credential_revision + 1,
       sync_requested_at = NULL, sync_request = NULL, next_sync_at = NULL, synced_at = NULL,
+      messages_state = 'stopped', messages_issue = NULL, messages_failures = 0,
+      next_messages_at = NULL,
       updated_at = :now${reset}
     WHERE id = :id`,
   ).run({ id, state, grants: JSON.stringify(grants), now });
-}
-
-function endedGrants(row: Pick<AccountRow, "grants">): ConnectorGrantState[] {
-  return readGrants(row)
-    .filter(({ state }) => state !== "missing")
-    .map(({ id }) => ({ id, state: "expired" }));
 }
 
 /** 平台明确说登录失效。期间已经重新登录的不受影响。 */
@@ -205,7 +221,8 @@ export function expireAccount(
   const updated = db
     .prepare(
       `UPDATE accounts SET state = 'expired', issue = :issue, next_sync_at = NULL,
-        sync_requested_at = NULL, sync_request = NULL, updated_at = :now
+        sync_requested_at = NULL, sync_request = NULL,
+        messages_state = 'stopped', messages_issue = NULL, updated_at = :now
       WHERE id = :id AND state = 'signed-in' AND credential_revision = :revision`,
     )
     .run({ id, revision, now, issue: JSON.stringify({ code: "signed-out" }) });
@@ -227,18 +244,18 @@ export function holdAccount(
   ).run({ id, revision, now, issue: JSON.stringify(issue), retryAt: issue.retryAt });
 }
 
-/** 返回有没有变化；restored 表示有一项恢复了，以前因为它读不到的文档可以再试。 */
+/** restored 是恢复了的几项：以前因为它们读不到的，可以马上再试。 */
 export function recordGrants(
   db: ConnectorsDb,
   id: string,
   revision: number,
   states: readonly ConnectorGrantState[],
   now: number,
-): { changed: boolean; restored: boolean } {
+): { changed: boolean; restored: string[] } {
+  const unchanged = { changed: false, restored: [] };
   const row = getAccount(db, id);
-  const unchanged = { changed: false, restored: false };
   if (!row || row.state !== "signed-in" || row.credential_revision !== revision) return unchanged;
-  const grants = JSON.stringify(mergeGrants(row, states));
+  const grants = JSON.stringify(mergeGrants(readGrants(row), states));
   if (grants === row.grants) return unchanged;
   const before = new Map(readGrants(row).map((grant) => [grant.id, grant.state]));
   db.prepare("UPDATE accounts SET grants = :grants, updated_at = :now WHERE id = :id").run({
@@ -246,17 +263,18 @@ export function recordGrants(
     grants,
     now,
   });
-  const restored = states.some(
+  const restored = states.filter(
     ({ id: grant, state }) => state === "granted" && before.get(grant) !== "granted",
   );
-  return { changed: true, restored };
+  return { changed: true, restored: restored.map((grant) => grant.id) };
 }
 
 export function pauseAccount(db: ConnectorsDb, id: string, paused: boolean, now: number): void {
   // 停用后没有人再去试，断网之类的提示会一直留着，因此清掉。
   db.prepare(
     `UPDATE accounts SET paused = :paused, issue = CASE :paused WHEN 1 THEN NULL ELSE issue END,
-      sync_failures = 0, updated_at = :now
+      messages_issue = CASE :paused WHEN 1 THEN NULL ELSE messages_issue END,
+      sync_failures = 0, messages_failures = 0, updated_at = :now
     WHERE id = :id`,
   ).run({ id, paused: Number(paused), now });
 }
@@ -279,6 +297,15 @@ export function setMonthlyBudget(
       next_sync_at = MIN(next_sync_at, :latestSyncAt)
     WHERE id = :id`,
   ).run({ id, calls, latestSyncAt, issue: overBudget ? null : row.issue });
+  if (readMessagesIssue(row)?.detail === BUDGET_DETAIL) resumeMessages(db, id);
+}
+
+/** 停下来的原因没有了，马上再收，不等原来安排的时间。 */
+export function resumeMessages(db: ConnectorsDb, id: string): void {
+  db.prepare(
+    `UPDATE accounts SET messages_issue = NULL, messages_failures = 0, next_messages_at = NULL
+    WHERE id = ?`,
+  ).run(id);
 }
 
 export function requestSync(db: ConnectorsDb, id: string, request: SyncRequest, now: number): void {
@@ -293,12 +320,30 @@ export function requestSync(db: ConnectorsDb, id: string, request: SyncRequest, 
 export const BUDGET_DETAIL = "budget";
 
 export function readIssue(row: Pick<AccountRow, "issue">): ConnectorIssue | null {
-  return row.issue ? (JSON.parse(row.issue) as ConnectorIssue) : null;
+  return parseIssue(row.issue);
+}
+
+export function readMessagesIssue(row: Pick<AccountRow, "messages_issue">): ConnectorIssue | null {
+  return parseIssue(row.messages_issue);
+}
+
+function parseIssue(value: string | null): ConnectorIssue | null {
+  return value ? (JSON.parse(value) as ConnectorIssue) : null;
 }
 
 /** 限流和额度到期就算过去了，不用等下一次同步来清除。 */
 export function currentIssue(row: Pick<AccountRow, "issue">, now: number): ConnectorIssue | null {
-  const issue = readIssue(row);
+  return unlessOver(readIssue(row), now);
+}
+
+export function currentMessagesIssue(
+  row: Pick<AccountRow, "messages_issue">,
+  now: number,
+): ConnectorIssue | null {
+  return unlessOver(readMessagesIssue(row), now);
+}
+
+function unlessOver(issue: ConnectorIssue | null, now: number): ConnectorIssue | null {
   const over = issue?.retryAt !== undefined && issue.retryAt <= now;
   return issue && over && isThrottled(issue) ? null : issue;
 }
@@ -311,11 +356,18 @@ export function readGrants(row: Pick<AccountRow, "grants">): ConnectorGrantState
   return JSON.parse(row.grants) as ConnectorGrantState[];
 }
 
+/**
+ * 只记用户勾选过、或平台确实给了的项。没有勾选的不记成 missing：grants.ts 靠它区分“没有选文档”
+ * 和“选了文档但授权被收回”，前者一次文档接口都不能调用。
+ */
 function mergeGrants(
-  row: Pick<AccountRow, "grants">,
+  held: readonly ConnectorGrantState[],
   states: readonly ConnectorGrantState[],
+  requested: readonly string[] = [],
 ): ConnectorGrantState[] {
-  const merged = new Map(readGrants(row).map((grant) => [grant.id, grant]));
-  for (const { id, state } of states) merged.set(id, { id, state });
-  return [...merged.values()];
+  const merged = new Map(held.map(({ id, state }) => [id, state]));
+  for (const id of requested) if (!merged.has(id)) merged.set(id, "missing");
+  for (const { id, state } of states)
+    if (state !== "missing" || merged.has(id)) merged.set(id, state);
+  return [...merged].map(([id, state]) => ({ id, state }));
 }

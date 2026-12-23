@@ -11,13 +11,15 @@ import { cn } from "@/components/lib/utils.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PanelChip, type PanelTone } from "@/panel-kit/index.js";
 import { AccountMenu } from "./AccountMenu.js";
+import { AccountMessages } from "./AccountMessages.js";
 import { AccountNotices } from "./AccountNotices.js";
 import { useConnections, usePending } from "./connectionsController.js";
+import { usesDocuments } from "./connectorGrants.js";
 import { useAccountName, useConnectorFormats, type ConnectorFormats } from "./connectorText.js";
 import { isHeldByPlatform, isSignedOutByUser } from "./connectorView.js";
 import { SourceRow } from "./SourceRow.js";
 
-/** 一个已连接的账号：状态、需要处理的事、正在同步的来源。 */
+/** 一个已连接的账号：状态、需要处理的事、正在同步的来源、收消息的情况。 */
 export function AccountPanel({
   connector,
   account,
@@ -34,7 +36,7 @@ export function AccountPanel({
   const status = accountStatus(account);
   const name = useAccountName()(account);
   const usable = connector !== null && account.signedIn;
-  const documents = connector === null || connector.capabilities.documents !== null;
+  const documents = usesDocuments(connector, account);
   const syncBlocked =
     !usable || account.paused || account.syncing || pending || isHeldByPlatform(account);
   const chooseSources = () => {
@@ -117,6 +119,10 @@ export function AccountPanel({
             {text("source.add")}
           </Button>
         </div>
+      ) : null}
+
+      {connector?.capabilities.messages ? (
+        <AccountMessages connector={connector} account={account} />
       ) : null}
     </section>
   );

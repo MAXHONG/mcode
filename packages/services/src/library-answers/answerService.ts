@@ -17,12 +17,18 @@ import { createServiceLogger, type ServiceLogger } from "#src/logger/serviceLogg
 import { runAnswerLoop } from "./answerLoop.js";
 import { AnswersDatabase } from "./answersDatabase.js";
 import { AnswerStore } from "./answerStore.js";
-import { LIBRARY_ANSWERS_BROADCAST_CHANNEL, type ILibraryAnswerService } from "./contract.js";
+import {
+  LIBRARY_ANSWERS_BROADCAST_CHANNEL,
+  type ILibraryAnswerService,
+  type LibraryLookup,
+} from "./contract.js";
+import { createLibraryLookup } from "./lookup.js";
 
 const HEARTBEAT_MS = 20_000;
 /** 超过这么久没有心跳，说明回答它的进程已经退出。 */
 const STALE_AFTER_MS = 2 * 60_000;
 const TURN_TIMEOUT_MS = 12 * 60_000;
+const ANSWER_AFTER_MS = 8 * 60_000;
 
 const idSchema = z.string().min(1).max(100);
 const askSchema = z.strictObject({
@@ -42,7 +48,9 @@ export interface LibraryAnswersDeps {
 
 export interface LibraryAnswers {
   service: ILibraryAnswerService;
-  /** 停止全部回答并关闭数据库；未完成的轮次标为 interrupted。 */
+  /** 供收件箱起草回复时查资料；只在进程内使用。 */
+  lookup: LibraryLookup;
+  /** 停止全部回答和查询并关闭数据库；未完成的轮次标为 interrupted。 */
   disposeAllAndWait(): Promise<void>;
 }
 
@@ -58,6 +66,7 @@ export function createLibraryAnswers(deps: LibraryAnswersDeps): LibraryAnswers {
   const now = deps.now ?? Date.now;
   const owner = randomUUID();
   const active = new Map<string, ActiveTurn>();
+  const lookup = createLibraryLookup({ catalog, gateway, now, logger });
   const database = new AnswersDatabase(deps.dataDir, {
     opened: (db) => interruptStale(new AnswerStore(db, owner, now)),
     idle: () => Promise.all([...active.values()].map((turn) => turn.done)),
@@ -141,6 +150,7 @@ export function createLibraryAnswers(deps: LibraryAnswersDeps): LibraryAnswers {
           question: turn.question,
           earlier: earlier.filter((item) => item.id !== turnId),
           model: turn.model,
+          answerAfterMs: ANSWER_AFTER_MS,
           signal,
           onStage: (stage: LibraryTurnStage) => {
             if (store.setStage(turnId, stage)) notify(conversationId);
@@ -258,10 +268,11 @@ export function createLibraryAnswers(deps: LibraryAnswersDeps): LibraryAnswers {
 
   return {
     service,
+    lookup,
     async disposeAllAndWait() {
       disposed = true;
       for (const turn of active.values()) turn.controller.abort(new LibraryError("interrupted"));
-      await Promise.all([...active.values()].map((turn) => turn.done));
+      await Promise.all([lookup.close(), ...[...active.values()].map((turn) => turn.done)]);
       if (staleTimer) clearTimeout(staleTimer);
       await database.close();
     },

@@ -23,7 +23,11 @@ import {
   type BindRemoteWorkspaceSessionContextResult,
   type TelemetryEventPayload,
 } from "@mcode/shared";
-import { dispatchExtensionNotification, dispatchTaskNotification } from "./desktopNotifications.js";
+import {
+  dispatchExtensionNotification,
+  dispatchInboxNotification,
+  dispatchTaskNotification,
+} from "./desktopNotifications.js";
 import {
   clearOAuthRoutesForWindow,
   deliverPendingDeepLink,
@@ -483,6 +487,9 @@ export function registerRemoteIpcHandlers(options: {
   );
   ipcMain.handle(PlatformChannels.ShowExtensionNotification, (event, payload: unknown) =>
     dispatchExtensionNotification({ event, payload, logger: options.logger }),
+  );
+  ipcMain.handle(PlatformChannels.ShowInboxNotification, (event, payload: unknown) =>
+    dispatchInboxNotification({ event, payload, logger: options.logger }),
   );
 
   app.on("browser-window-created", (_, win) => {

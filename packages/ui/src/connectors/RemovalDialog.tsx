@@ -36,7 +36,8 @@ export function RemovalDialog({
   source: ConnectorSource | null;
 }) {
   const { intl } = useMcodeIntl();
-  const { close, run } = useConnections();
+  const { overview, close, run } = useConnections();
+  const connector = overview.connectors.find((item) => item.id === account.connectorId);
   const [pending, track] = usePending();
   const { preview, issue, reload } = useRemovalPreview(source?.id ?? null, account.id);
   const [documents, setDocuments] = useState<ConnectorDocumentDisposal>("remove");
@@ -88,6 +89,9 @@ export function RemovalDialog({
         ) : (
           <WaitingText className="py-4">{text("counting")}</WaitingText>
         )}
+        {source === null && connector?.capabilities.messages ? (
+          <p className="text-ui-sm text-foreground-subtle">{text("messages")}</p>
+        ) : null}
       </DialogScroll>
       <DialogFooter>
         <Button type="button" variant="outline" size="lg" disabled={pending} onClick={close}>

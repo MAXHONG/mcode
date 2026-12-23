@@ -10,6 +10,17 @@ const CODE_BY_LIBRARY_ISSUE: Partial<Record<LibraryIssueCode, ConnectorError["co
   interrupted: "interrupted",
 };
 
+/** 换一个来源、换一个接口也一样的问题，整个账号的这一轮停下来等。 */
+export const ACCOUNT_ISSUES: ReadonlySet<ConnectorError["code"]> = new Set([
+  "signed-out",
+  "offline",
+  "rate-limited",
+  "quota-exceeded",
+  "credential-unavailable",
+  "interrupted",
+  "internal",
+]);
+
 /** 对外只有 ConnectorError；内部异常只记名称和错误码，message 里可能有路径或平台返回的内容。 */
 export function toConnectorError(
   error: unknown,

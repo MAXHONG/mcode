@@ -1,6 +1,6 @@
-import { randomUUID } from "node:crypto";
 import type { McodeWorkspaceModelMessage } from "@mcode/shared";
 import { z } from "zod";
+import { outputRule, quoteData } from "#src/private-model/index.js";
 
 /**
  * 整理文档用的提示词和对应的输出格式。文档内容、文件名和已有部门名都来自不可信的资料，
@@ -190,21 +190,6 @@ export function tableMessages(
   );
 }
 
-/** 输出不能用时重试一次，说明问题但不带回上次的输出。 */
-export function withRetryNote(
-  original: readonly McodeWorkspaceModelMessage[],
-  reason: string,
-): McodeWorkspaceModelMessage[] {
-  return original.map((message, index) =>
-    index === original.length - 1
-      ? {
-          role: "user",
-          content: `${message.content}\n\n你上一次的输出无法使用：${reason}。请重新输出，只写一个符合格式的 JSON 对象，不要有其他文字。`,
-        }
-      : message,
-  );
-}
-
 function messages(
   system: ReadonlyArray<string | null>,
   user: ReadonlyArray<string | null>,
@@ -213,10 +198,6 @@ function messages(
     { role: "system", content: system.filter(Boolean).join("\n\n") },
     { role: "user", content: user.filter(Boolean).join("\n\n") },
   ];
-}
-
-function outputRule(example: string): string {
-  return `只输出一个 JSON 对象，不要解释，不要代码围栏；文字里有英文双引号时写成 \\"。格式：\n${example}`;
 }
 
 function rulesSection(rules: readonly string[]): string | null {
@@ -241,12 +222,6 @@ function documentFacts(document: PromptDocument): string {
 function departmentsLine(context: PromptContext): string | null {
   const names = context.knownDepartments.slice(0, MAX_KNOWN_DEPARTMENTS).map(singleLine);
   return names.length > 0 ? `已有部门：${names.join("、")}` : null;
-}
-
-/** 标记带随机编号，资料里写的假结尾不能提前结束资料。 */
-function quoteData(text: string): string {
-  const id = randomUUID().slice(0, 8);
-  return `<资料 ${id}>\n${text}\n</资料 ${id}>`;
 }
 
 function singleLine(text: string): string {

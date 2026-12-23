@@ -24,12 +24,13 @@ export function createRequestPacer(options: {
 }): RequestPacer {
   const waiting: Waiting[] = [];
   let running = 0;
+  // 用单调时钟：系统时间往回调几小时，不能让下一个请求也等几小时。
   let nextStartAt = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
 
   const pump = () => {
     if (timer || running >= options.concurrency || waiting.length === 0) return;
-    const delay = nextStartAt - Date.now();
+    const delay = nextStartAt - performance.now();
     if (delay > 0) {
       timer = setTimeout(() => {
         timer = null;
@@ -40,7 +41,7 @@ export function createRequestPacer(options: {
     const interactive = waiting.findIndex((item) => item.priority === "interactive");
     const [next] = waiting.splice(Math.max(interactive, 0), 1);
     running++;
-    nextStartAt = Date.now() + options.intervalMs;
+    nextStartAt = performance.now() + options.intervalMs;
     next?.start();
     pump();
   };

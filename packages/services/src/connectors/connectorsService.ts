@@ -9,13 +9,17 @@ import {
 } from "@mcode/shared";
 import type { ServiceLogger } from "#src/logger/serviceLogger.js";
 import type { LibraryRemote } from "#src/library/remote.js";
+import type { AccountDirectories } from "./accountDirectories.js";
 import type { AccountLogins } from "./accountLogins.js";
 import type { AccountSessions } from "./accountSessions.js";
 import {
   type AccountRow,
   endAccount,
+  getAccount,
+  hasEnded,
   markCredentialDeleted,
   pauseAccount,
+  readIssue,
   requestSync,
   requireAccount,
   requireSignedIn,
@@ -27,6 +31,7 @@ import type { CredentialVault } from "./credentialVault.js";
 import type { ConnectorsDatabase, ConnectorsDb } from "./database.js";
 import type { ConnectorDriver } from "./driver.js";
 import { failureFields, toConnectorError } from "./failure.js";
+import { isChosen } from "./grants.js";
 import {
   accountEditSchema,
   accountSchema,
@@ -55,6 +60,7 @@ interface ConnectorsServiceDependencies {
   database: ConnectorsDatabase;
   library: LibraryRemote;
   vault: CredentialVault;
+  directories: AccountDirectories;
   sessions: AccountSessions;
   logins: AccountLogins;
   coordinator: SyncCoordinator;
@@ -131,19 +137,26 @@ export function createConnectorsService(deps: ConnectorsServiceDependencies): IC
   }
 
   /**
-   * 先改状态，所有进程都会停下；再删本机凭证；最后才去平台撤销。
-   * 凭据文件坏了时账号照样退出，凭证之后由 SyncCoordinator 补删，这里如实报错。
+   * 先改状态，所有进程都会停下；再删本机凭证；然后去平台撤销，最后删官方工具的目录。
+   * 凭据文件坏了时账号照样退出，没删成的之后由 SyncCoordinator 补删，这里如实报错。
    */
   async function signOut(row: AccountRow): Promise<void> {
     await database.write((db) => endAccount(db, row.id, "signed-out", Date.now()), undefined);
     deps.onChanged();
     await coordinator.stopAccount(row.id);
     await sessions.close(row.id);
-    if (row.credential_stored === 1) {
-      const secrets = await deps.vault.take(row.id);
-      await database.write((db) => markCredentialDeleted(db, row.id), undefined);
-      if (secrets && row.state === "signed-in")
-        await sessions.revoke(row, secrets, deps.timings.revokeMs);
+    try {
+      if (row.credential_stored === 1) {
+        const secrets = await deps.vault.take(row.id);
+        await database.write((db) => markCredentialDeleted(db, row.id), undefined);
+        if (secrets && row.state === "signed-in")
+          await sessions.revoke(row, secrets, deps.timings.revokeMs);
+      }
+    } finally {
+      const latest = await database.read((db) => getAccount(db, row.id), null);
+      // 等平台撤销的这几秒里，用户可能又登录了同一个账号。
+      if (!latest || hasEnded(latest))
+        await deps.directories.discard(deps.directories.account(row.id));
     }
     coordinator.wake();
     logger.info(undefined, "connector signed out", {
@@ -282,8 +295,11 @@ export function createConnectorsService(deps: ConnectorsServiceDependencies): IC
         const { accountId } = parseInput(accountSchema, input);
         const row = await account(accountId, requireSignedIn);
         if (row.paused === 1) throw new ConnectorError("conflict");
+        const descriptor = drivers.get(row.connector_id)?.descriptor;
+        if (!descriptor || !isChosen(descriptor, row, "documents"))
+          throw new ConnectorError("permission-missing");
         // 到时间会自己同步；不说原因的话，点了就像没反应。
-        const waitUntil = rateLimitedUntil(row, Date.now());
+        const waitUntil = rateLimitedUntil(readIssue(row), Date.now());
         if (waitUntil !== null) throw new ConnectorError("rate-limited", { retryAt: waitUntil });
         await change((db) => requestSync(db, row.id, "all", Date.now()));
       }),

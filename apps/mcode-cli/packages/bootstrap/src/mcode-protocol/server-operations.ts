@@ -94,7 +94,7 @@ import {
   mcodeUsageStatsParamsSchema,
   mcodeWorkspaceGenerateTextParamsSchema,
   getConversationMessageProjectionPolicy,
-  isLibraryQuerySource,
+  isPrivateQuerySource,
   isRemoteWorkspaceIdentity,
   parseRemoteWorkspaceIdentity,
   type AppToolSearchMode,
@@ -3257,8 +3257,8 @@ export async function generateWorkspaceText(
       eventStore: context.deps.createSessionEventStore("workspace-generate-text"),
       runtimeConfig: {
         workingDirectory: params.workspace.workspacePath,
-        // 整理一份长文档会连续调用几十次；不关闭会每次都启动用户配置的 MCP 进程。
-        ...(isLibraryQuerySource(params.querySource)
+        // 整理文档和消息会连续调用几十次；不关闭会每次都启动用户配置的 MCP 进程。
+        ...(isPrivateQuerySource(params.querySource)
           ? { mcp: { enabled: false, servers: {} } }
           : {}),
       },

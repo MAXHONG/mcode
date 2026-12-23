@@ -64,6 +64,7 @@ export function WebRemoteControlMobileShell({
   activeWorkspacePath,
   taskViewEnabled = true,
   chatContent,
+  pageTitle,
   chatOverlay,
   initialNavigationIntent,
   isSidePaneOpen = false,
@@ -90,6 +91,8 @@ export function WebRemoteControlMobileShell({
   }) => ReactNode;
   renderChatHeader: (options: { onBackHome: () => void }) => ReactNode;
   chatContent: ReactNode;
+  /** 内容页的标题；不传时是任务会话。 */
+  pageTitle?: string;
   chatOverlay?: ReactNode;
   sidePaneContent?: ReactNode;
   webRemoteControlTerminalTransportState?: WebRemoteControlTerminalTransportState;
@@ -182,7 +185,8 @@ export function WebRemoteControlMobileShell({
                   <ArrowLeft className="size-4" />
                 </Button>
                 <span className="min-w-0 flex-1 truncate text-ui-base font-medium">
-                  {intl.formatMessage({ id: "webRemoteControl.mobileShell.chatTitle" })}
+                  {pageTitle ??
+                    intl.formatMessage({ id: "webRemoteControl.mobileShell.chatTitle" })}
                 </span>
                 <WebRemoteControlThemeMenu />
               </div>

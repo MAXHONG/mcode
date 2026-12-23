@@ -23,6 +23,10 @@ export type DingtalkTool<S extends DingtalkService> = (typeof READ_ONLY_TOOLS)[S
 export const GRANT_SERVICES = ["doc", "wiki", "sheet", "aitable"] as const;
 export type GrantService = (typeof GRANT_SERVICES)[number];
 
+export function isGrantService(value: string): value is GrantService {
+  return (GRANT_SERVICES as readonly string[]).includes(value);
+}
+
 /** 类型已经限制了名字；这里再查一次，动态拼出来的名字也发不出去。 */
 export function isReadOnlyTool(service: DingtalkService, tool: string): boolean {
   return (READ_ONLY_TOOLS[service] as readonly string[]).includes(tool);

@@ -95,6 +95,14 @@ export function restoreCitations(turn: LibraryTurn, registry: SourceRegistry): s
   });
 }
 
+/** 不在问答界面里显示时，出处链接只留 [1] 这样的编号，和 citations 的 index 对应。 */
+export function numberCitations(answer: string): string {
+  return answer.replace(ANCHOR_LINK, (whole: string, _name: string, href: string) => {
+    const target = parseLibraryCitationHref(href);
+    return target ? `[${target.index}]` : whole;
+  });
+}
+
 function labelsIn(marks: string): string[] {
   const labels: string[] = [];
   const text = marks.replace(new RegExp(URL_PART, "gu"), "");

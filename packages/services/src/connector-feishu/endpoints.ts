@@ -29,6 +29,16 @@ export function loginHostsOf(options: FeishuDriverOptions): string[] {
   return [...new Set(origins.map((origin: string) => new URL(origin).hostname))];
 }
 
+const APP_LINKS: Record<FeishuBrand, string> = {
+  feishu: "https://applink.feishu.cn",
+  lark: "https://applink.larksuite.com",
+};
+
+/** 在客户端里打开这个会话；电脑上会先经过网页。 */
+export function chatLink(brand: FeishuBrand, chatId: string): string {
+  return `${APP_LINKS[brand]}/client/chat/open?openChatId=${encodeURIComponent(chatId)}`;
+}
+
 /** 文档链接所在的域名；企业有自己的子域名。 */
 const DOCUMENT_HOST = /(?:^|\.)(?:feishu\.cn|larksuite\.com|larkoffice\.com)$/u;
 

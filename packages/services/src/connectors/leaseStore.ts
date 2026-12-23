@@ -33,6 +33,14 @@ export function liveHolder(
   return lease?.holder && Math.abs(now - lease.renewed_at) < staleMs ? lease.holder : null;
 }
 
+/** 现在有进程负责的账号。 */
+export function liveAccounts(leases: readonly LeaseRow[], staleMs: number): ReadonlySet<string> {
+  const now = Date.now();
+  return new Set(
+    leases.filter((lease) => liveHolder(lease, now, staleMs)).map((lease) => lease.account_id),
+  );
+}
+
 /** 在写事务里调用。返回 null 表示别的进程正在负责。 */
 export function acquireLease(
   db: ConnectorsDb,

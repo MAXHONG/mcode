@@ -1,4 +1,4 @@
-import { isLibraryQuerySource } from "@mcode/shared";
+import { isPrivateQuerySource } from "@mcode/shared";
 import {
   SessionEventType,
   createChildTraceContext,
@@ -196,7 +196,7 @@ async function generateWorkspaceTextImpl(
   const requestMaxOutputTokens =
     querySource === GIT_COMMIT_MESSAGE_QUERY_SOURCE ? undefined : input.maxOutputTokens;
 
-  const isLibraryQuery = isLibraryQuerySource(querySource);
+  const isPrivateQuery = isPrivateQuerySource(querySource);
   const modelRequest: ModelRequest = {
     abortSignal,
     messages,
@@ -211,8 +211,8 @@ async function generateWorkspaceTextImpl(
     {
       metadata: {
         ...traceContextToLogContext(modelTraceContext),
-        // 资料库的请求带有公司文档全文，不能写进本机的请求诊断记录。
-        ...(isLibraryQuery ? { skipTranscript: true, withholdErrorText: true } : {}),
+        // 资料库和收件箱的请求带有公司文档、同事消息的全文，不能写进本机的请求诊断记录。
+        ...(isPrivateQuery ? { skipTranscript: true, withholdErrorText: true } : {}),
       },
       modelCall: {
         operation:
@@ -231,15 +231,15 @@ async function generateWorkspaceTextImpl(
         traceContext: modelTraceContext,
       }),
     },
-    // 资料库的长回答可能要几分钟，非流式请求期间连接没有数据，容易被网关断开。
+    // 长回答可能要几分钟，非流式请求期间连接没有数据，容易被网关断开。
     () =>
-      isLibraryQuery
+      isPrivateQuery
         ? collectStreamedResult(model, modelRequest)
         : model.generateText(modelRequest),
   ).catch(async (error: unknown) => {
     await recordModelUsageFact(this, {
-      // 报错原文可能带回公司文档的内容；用量记录改用状态事件里的失败原因。
-      error: isLibraryQuery ? undefined : error,
+      // 报错原文可能带回请求里的内容；用量记录改用状态事件里的失败原因。
+      error: isPrivateQuery ? undefined : error,
       events,
       model,
       networkEventStartIndex,

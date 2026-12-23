@@ -14,6 +14,32 @@ const credentialSchema = z.object({
   expiresAt: z.number().nullable(),
 }) satisfies z.ZodType<ServiceCredential>;
 
+/** 收消息的授权。令牌由官方命令行工具存在账号自己的目录里，这里只记登录的是谁。 */
+export const MESSAGES_GRANT = "messages";
+/** 以本人名义发送。钉钉不单独授权，和收消息是同一次登录；这里记的是用户在 Mcode 里同意过。 */
+export const SEND_GRANT = "send";
+
+const messagesSchema = z.object({
+  /** dws 用它选择身份：corpId:userId。 */
+  profile: z.string().min(1),
+  userId: z.string().min(1),
+  /** 本人在消息里的编号；登录时没查到就是 null，用到时再查。 */
+  openId: z.string().nullable(),
+  signedInAt: z.number(),
+});
+export type MessagesEntry = z.infer<typeof messagesSchema>;
+
+const sendSchema = z.object({ agreedAt: z.number() });
+export type SendEntry = z.infer<typeof sendSchema>;
+
+export function agreedToSend(secrets: ConnectorSecrets): boolean {
+  return sendSchema.safeParse(secrets[SEND_GRANT]).success;
+}
+
+export function readMessagesEntry(secrets: ConnectorSecrets): MessagesEntry | null {
+  return messagesSchema.safeParse(secrets[MESSAGES_GRANT]).data ?? null;
+}
+
 /**
  * 每个服务一个顶层键：
  * - own：单独授权过，应用信息和令牌整组保存；
@@ -47,8 +73,10 @@ export function readCredential(
 }
 
 export function grantStates(secrets: ConnectorSecrets): ConnectorGrantState[] {
-  return GRANT_SERVICES.map((id) => ({
-    id,
-    state: readCredential(secrets, id) ? "granted" : "missing",
-  }));
+  const messages = readMessagesEntry(secrets) !== null;
+  return [
+    ...GRANT_SERVICES.map((id) => ({ id, held: readCredential(secrets, id) !== null })),
+    { id: MESSAGES_GRANT, held: messages },
+    { id: SEND_GRANT, held: messages && agreedToSend(secrets) },
+  ].map(({ id, held }) => ({ id, state: held ? "granted" : "missing" }));
 }

@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { connectorErrorCode, type ConnectorIssueCode } from "@mcode/shared";
+import { connectorErrorCode, type ConnectorIssue, type ConnectorIssueCode } from "@mcode/shared";
 import { toast } from "@/components/ui/toast.js";
 import { useMcodeIntl, type IntlInstance } from "@/i18n/IntlProvider.js";
 import { logger } from "@/logger.js";
@@ -21,10 +21,27 @@ export function reportConnectorFailure(action: string, error: unknown): Connecto
   return code;
 }
 
-/** 错误码换成“原因 + 下一步”。服务比界面新时可能出现没见过的错误码，按通用错误显示。 */
-export function connectorIssueText(intl: IntlInstance, code: ConnectorIssueCode): string {
-  const id = `connections.issue.${code}`;
+type KnownIssue = Pick<ConnectorIssue, "code" | "detail">;
+
+/** detail 有专门的说法时返回它。其他的 detail（例如权限名）没有，由 IssueText 原样列出。 */
+export function connectorDetailText(intl: IntlInstance, issue: KnownIssue): string | null {
+  if (!issue.detail) return null;
+  const id = `connections.issue.${issue.code}.${issue.detail}`;
   const text = intl.formatMessage({ id });
+  return text === id ? null : text;
+}
+
+/**
+ * 错误换成“原因 + 下一步”。能给出整个 issue 时不要只给错误码，有的原因写在 detail 里。
+ * 服务比界面新时可能出现没见过的错误码，按通用错误显示。
+ */
+export function connectorIssueText(
+  intl: IntlInstance,
+  issue: ConnectorIssueCode | KnownIssue,
+): string {
+  const known = typeof issue === "string" ? { code: issue } : issue;
+  const id = `connections.issue.${known.code}`;
+  const text = connectorDetailText(intl, known) ?? intl.formatMessage({ id });
   return text === id ? intl.formatMessage({ id: "connections.issue.internal" }) : text;
 }
 

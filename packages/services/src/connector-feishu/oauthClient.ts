@@ -39,7 +39,7 @@ export type DeviceAnswer<T> =
   | { state: "pending" | "slow-down" | "denied" | "expired" }
   | { state: "done"; value: T };
 
-export type RegistrationAnswer = DeviceAnswer<Omit<AppCredentials, "brand">> & {
+export type RegistrationAnswer = DeviceAnswer<Pick<AppCredentials, "id" | "secret">> & {
   /** 平台认出扫码的人属于哪一套服务；可能和“还在等待”一起返回。 */
   brand: FeishuBrand | null;
 };
@@ -82,8 +82,15 @@ export async function pollRegistration(
   return { state: "done", value: { id, secret }, brand };
 }
 
-/** 在确认页链接上预填应用名和权限。形状多一个键，确认页就会不作声地丢掉整组权限。 */
-export function registrationUrl(url: string, scopes: readonly string[]): string {
+/**
+ * 在确认页链接上预填权限；给出 existing 时是给那个应用增加权限，否则新建一个。
+ * addons 的形状多一个键，确认页就会不作声地丢掉整组权限。
+ */
+export function registrationUrl(
+  url: string,
+  scopes: readonly string[],
+  existing: Pick<AppCredentials, "id"> | null,
+): string {
   const addons = {
     preset: false,
     scopes: { tenant: [], user: scopes },
@@ -96,10 +103,9 @@ export function registrationUrl(url: string, scopes: readonly string[]): string 
     from: "sdk",
     source: "node-sdk/mcode",
     tp: "sdk",
-    name: "{user} 的 Mcode 资料库",
     addons: gzipSync(JSON.stringify(addons)).toString("base64url"),
-    // 只许新建：选了已有应用会改动别人正在用的那个。
-    createOnly: "true",
+    // 新建时不许选已有的应用，免得改动别人正在用的那个；带上 createOnly 时平台会忽略 clientID。
+    ...(existing ? { clientID: existing.id } : { name: "{user} 的 Mcode", createOnly: "true" }),
   };
   for (const [key, value] of Object.entries(parameters)) target.searchParams.set(key, value);
   return target.href;

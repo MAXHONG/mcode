@@ -89,6 +89,14 @@ export interface TaskNotificationPayload {
   body: string;
 }
 
+/** 收件箱的系统通知。文字由界面按语言生成，只写数量，不放人名、会话名和消息内容。 */
+export interface InboxNotificationPayload {
+  /** 需要本人处理的数量；Main 据此合并几个窗口发来的同一件事。 */
+  count: number;
+  title: string;
+  body: string;
+}
+
 /** Main 将一次能够定位真实 tab 的 browser-use 操作投递给其 origin renderer。 */
 export interface BrowserViewOperationPayload {
   workspaceKey: string;
@@ -1124,6 +1132,15 @@ export interface IPlatformService {
 
   /** 用户点了扩展通知：Main 恢复并聚焦窗口后回调，带要打开的视图。返回 disposer。 */
   onExtensionNotificationClick?(handler: (click: ExtensionNotificationClick) => void): () => void;
+
+  /**
+   * 收件箱的系统通知（docs/inbox/2026-12-23-inbox-spec.md §7）：任一窗口有焦点时不弹，短时间内的
+   * 几次请求由 Main 合并。返回这次有没有弹出和原因。Web 与手机远控不实现。
+   */
+  showInboxNotification?(payload: InboxNotificationPayload): Promise<NotificationsShowResult>;
+
+  /** 用户点了收件箱通知：Main 恢复并聚焦窗口后回调。返回 disposer。 */
+  onInboxNotificationClick?(handler: () => void): () => void;
 
   /** 同步当前 UI 上下文，供宿主启动/日活事件使用；Web 可不实现。 */
   syncTelemetryContext?(context: TelemetryRendererContext): void;

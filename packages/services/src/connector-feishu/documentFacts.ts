@@ -1,7 +1,7 @@
 import { ConnectorError, type ConnectorIssueCode } from "@mcode/shared";
 import type { ConnectorDocumentCheck, ConnectorDocumentRef } from "#src/connectors/driver.js";
 import type { CallScope, FeishuApi } from "./apiClient.js";
-import { failureKind } from "./apiErrors.js";
+import { failureKind, isLocalFailure } from "./apiErrors.js";
 import {
   countOf,
   fieldsOf,
@@ -165,24 +165,11 @@ export async function isAllowed(
     );
     return flagOf(data.auth_result);
   } catch (error) {
-    if (scope.signal.aborted || !(error instanceof ConnectorError)) throw error;
     // 账号级的问题马上也会挡住正文请求，不必再试。
-    if (ACCOUNT_ISSUES.has(error.code)) throw error;
+    if (scope.signal.aborted || !isLocalFailure(error)) throw error;
     return null;
   }
 }
-
-/** 与具体哪篇文档无关的失败。 */
-export const ACCOUNT_ISSUES: ReadonlySet<ConnectorIssueCode> = new Set([
-  "signed-out",
-  "offline",
-  "rate-limited",
-  "quota-exceeded",
-  "blocked-by-admin",
-  "app-unavailable",
-  "credential-unavailable",
-  "interrupted",
-]);
 
 /** 出处链接只接受 https。 */
 export function webUrl(value: unknown): string | null {
