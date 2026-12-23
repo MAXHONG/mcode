@@ -41,11 +41,20 @@ export interface DocxParagraph {
 export interface DocxTable {
   cells: string[][];
   merges: CellMerge[];
+  /** 单元格引用的脚注、尾注，含“[注1]”标记；单元格文字里也有同样的标记。 */
+  notes: Array<{ row: number; column: number; text: string }>;
 }
 
 /** 比这更小的多半是徽标、图标或签名，不提示有内容没读到。单位 EMU，约 8 × 5 厘米。 */
 const MIN_IMAGE_WIDTH = 2_880_000;
 const MIN_IMAGE_HEIGHT = 1_800_000;
+const EMU_PER_UNIT: Record<string, number> = {
+  pt: 12_700,
+  in: 914_400,
+  cm: 360_000,
+  mm: 36_000,
+  px: 9_525,
+};
 
 function findLocal(node: XmlNode, name: string): XmlNode | undefined {
   for (const item of node.children) {
@@ -54,6 +63,16 @@ function findLocal(node: XmlNode, name: string): XmlNode | undefined {
     if (found) return found;
   }
   return undefined;
+}
+
+/** 由 .doc 转来的图片没有 extent，尺寸写在 v:shape 的 style 里。取不到时返回 null。 */
+function shapeSize(node: XmlNode): { width: number; height: number } | null {
+  const style = findLocal(node, "shape")?.attributes.style ?? "";
+  const [width, height] = ["width", "height"].map((name) => {
+    const match = new RegExp(`(?:^|;)\\s*${name}:\\s*([\\d.]+)(pt|in|cm|mm|px)`, "iu").exec(style);
+    return match && Number(match[1]) * EMU_PER_UNIT[match[2]!.toLowerCase()]!;
+  });
+  return width && height ? { width, height } : null;
 }
 
 /** 段落标记被修订删除或移走，且没有剩下文字时，整段在接受修订后不存在。 */
@@ -104,6 +123,7 @@ export class DocxTextReader {
   table(node: XmlNode): DocxTable {
     const cells: string[][] = [];
     const merges: CellMerge[] = [];
+    const notes: DocxTable["notes"] = [];
     /** 每一列当前向下延伸的合并区域。 */
     const open = new Map<number, CellMerge>();
     for (const row of contentOf(node)) {
@@ -118,10 +138,11 @@ export class DocxTextReader {
         const vertical = child(properties, "w:vMerge");
         const right = left + span - 1;
         const above = open.get(left);
-        const text = this.#cell(cell);
+        const content = this.#cell(cell);
         if (vertical && vertical.attributes["w:val"] !== "restart" && above) above.bottom = top;
         else {
-          values[left] = text;
+          values[left] = content.text;
+          for (const text of content.notes) notes.push({ row: top, column: left, text });
           const merge = { top, bottom: top, left, right };
           if (span > 1 || vertical) merges.push(merge);
           if (vertical) open.set(left, merge);
@@ -133,21 +154,28 @@ export class DocxTextReader {
     }
     const width = Math.max(0, ...merges.map((merge) => merge.right + 1));
     for (const row of cells) while (row.length < width) row.push("");
-    return { cells, merges };
+    return { cells, merges, notes };
   }
 
-  #cell(cell: XmlNode): string {
+  #cell(cell: XmlNode): { text: string; notes: string[] } {
     const lines: string[] = [];
+    const notes: string[] = [];
     for (const item of contentOf(cell)) {
       if (item.name === "w:p") {
-        const { text, label, notes } = this.paragraph(item);
+        const paragraph = this.paragraph(item);
         // “序号”列常常只有自动编号，没有文字。
-        lines.push(text || (label?.prefix.trim() ?? ""), ...notes);
-      } else if (item.name === "w:tbl") {
-        for (const row of this.table(item).cells) lines.push(row.filter(Boolean).join(" "));
-      }
+        lines.push(paragraph.text || (paragraph.label?.prefix.trim() ?? ""));
+        notes.push(...paragraph.notes);
+      } else if (item.name === "w:tbl") lines.push(...this.#nestedTable(item, notes));
     }
-    return lines.filter(Boolean).join("\n");
+    return { text: lines.filter(Boolean).join("\n"), notes };
+  }
+
+  /** 单元格或文本框里的表格，一行写成一行文字；脚注交给外层。 */
+  #nestedTable(node: XmlNode, notes: string[]): string[] {
+    const table = this.table(node);
+    notes.push(...table.notes.map((note) => note.text));
+    return table.cells.map((row) => row.filter(Boolean).join(" "));
   }
 
   /** 修订后还有没有内容；只用来判断整段是否已删除。 */
@@ -179,9 +207,9 @@ export class DocxTextReader {
       return;
     }
     if (!findLocal(node, "blip") && !findLocal(node, "imagedata")) return;
-    const size = findLocal(node, "extent")?.attributes;
-    const isSmall =
-      size && (Number(size.cx) < MIN_IMAGE_WIDTH || Number(size.cy) < MIN_IMAGE_HEIGHT);
+    const extent = findLocal(node, "extent")?.attributes;
+    const size = extent ? { width: Number(extent.cx), height: Number(extent.cy) } : shapeSize(node);
+    const isSmall = size && (size.width < MIN_IMAGE_WIDTH || size.height < MIN_IMAGE_HEIGHT);
     if (!isSmall) this.images += 1;
   }
 
@@ -225,6 +253,10 @@ export class DocxTextReader {
         case "w:endnoteReference":
           text += this.#note(item, "endnote");
           break;
+        case "w:object":
+          if (findLocal(item, "OLEObject")) this.unread += 1;
+          text += this.#runs(item);
+          break;
         case "w:drawing":
         case "w:pict":
           this.#countDrawing(item);
@@ -232,11 +264,12 @@ export class DocxTextReader {
           break;
         case "w:p": {
           const nested = this.paragraph(item);
-          text += `\n${[nested.text, ...nested.notes].join("\n")}\n`;
+          text += `\n${nested.text}\n`;
+          this.#notes.push(...nested.notes);
           break;
         }
         case "w:tbl":
-          for (const row of this.table(item).cells) text += `\n${row.filter(Boolean).join(" ")}\n`;
+          for (const row of this.#nestedTable(item, this.#notes)) text += `\n${row}\n`;
           break;
         default:
           if (!REMOVED_TAGS.has(item.name)) text += this.#runs(item);

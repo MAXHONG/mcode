@@ -11,9 +11,12 @@ import { Button } from "@/components/ui/button.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { LibraryIconButton } from "./LibraryParts.js";
-import { LibraryPointEditor, type LibraryPointDraft } from "./LibraryPointEditor.js";
-
-const NEW_POINT = "new";
+import {
+  LibraryPointEditor,
+  pointForm,
+  type LibraryPointDraft,
+  type LibraryPointForm,
+} from "./LibraryPointEditor.js";
 
 /** 按章节归在一起，保持服务返回的顺序（原文顺序）；手写的要点没有章节，放在最后。 */
 function groupBySection(points: readonly LibraryPoint[]) {
@@ -44,13 +47,27 @@ export function LibraryPointList({
 }) {
   const { intl } = useMcodeIntl();
   const requestConfirmation = useConfirmDialog();
-  const [editingId, setEditingId] = useState<string | null>(null);
+  /** pointId 为 null 表示新增。 */
+  const [editing, setEditing] = useState<{
+    pointId: string | null;
+    form: LibraryPointForm;
+  } | null>(null);
   const groups = useMemo(() => groupBySection(points), [points]);
   const text = (id: string) => intl.formatMessage({ id: `library.point.${id}` });
 
+  // 重新整理后原来那条可能没了：正在改的文字搬到最上面，保存时算新增。
+  const replaced =
+    editing !== null &&
+    editing.pointId !== null &&
+    !points.some((point) => point.id === editing.pointId);
+  const edit = (point: LibraryPoint | null) =>
+    setEditing({ pointId: point?.id ?? null, form: pointForm(point) });
+  const change = (form: LibraryPointForm) =>
+    setEditing((previous) => previous && { ...previous, form });
+
   const save = async (pointId: string | null, draft: LibraryPointDraft) => {
     const saved = await onEdit({ kind: "save", documentId, pointId, ...draft });
-    if (saved) setEditingId(null);
+    if (saved) setEditing(null);
     return saved;
   };
   const remove = async (point: LibraryPoint) => {
@@ -74,20 +91,22 @@ export function LibraryPointList({
           variant="outline"
           className="ml-auto"
           data-testid={TID_LIBRARY_POINT_ADD}
-          onClick={() => setEditingId(NEW_POINT)}
+          onClick={() => edit(null)}
         >
           <PlusIcon data-icon="inline-start" aria-hidden="true" />
           {text("add")}
         </Button>
       </div>
-      {editingId === NEW_POINT ? (
+      {editing && (editing.pointId === null || replaced) ? (
         <LibraryPointEditor
-          point={null}
-          onCancel={() => setEditingId(null)}
+          form={editing.form}
+          notice={replaced ? text("replaced") : null}
+          onChange={change}
+          onCancel={() => setEditing(null)}
           onSave={(draft) => save(null, draft)}
         />
       ) : null}
-      {points.length === 0 && editingId !== NEW_POINT ? (
+      {points.length === 0 && editing === null ? (
         <p className="text-ui-sm text-foreground-subtle">{text("empty")}</p>
       ) : null}
       {groups.map(([section, items]) => (
@@ -102,16 +121,17 @@ export function LibraryPointList({
                 className="border-b border-border py-2 last:border-b-0"
                 data-testid={TID_LIBRARY_POINT}
               >
-                {editingId === point.id ? (
+                {editing?.pointId === point.id ? (
                   <LibraryPointEditor
-                    point={point}
-                    onCancel={() => setEditingId(null)}
+                    form={editing.form}
+                    onChange={change}
+                    onCancel={() => setEditing(null)}
                     onSave={(draft) => save(point.id, draft)}
                   />
                 ) : (
                   <PointRow
                     point={point}
-                    onEdit={() => setEditingId(point.id)}
+                    onEdit={() => edit(point)}
                     onRemove={() => void remove(point)}
                     onOpenOriginal={
                       point.anchor === null ? null : () => onOpenOriginal(point.anchor!)

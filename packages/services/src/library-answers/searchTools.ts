@@ -76,7 +76,11 @@ export async function findPoints(
       ? [
           `部门是按文字包含匹配的，结果里有：${result.departments
             .map(({ value, count }) => `${oneLine(value)} ${count} 条`)
-            .join("、")}。不是同一个部门的不要算。`,
+            .join("、")}${
+            result.departmentCount > result.departments.length
+              ? `，等 ${result.departmentCount} 种写法，其余没有列出`
+              : ""
+          }。不是同一个部门的不要算。`,
         ]
       : []),
     ...(start === 0 && result.spreadsheets.total > 0
@@ -158,19 +162,25 @@ export async function searchOriginals(
   );
   const entries = new EntryList(entryRoom(maxChars));
   const listed = new Map<string, number>();
-  for (const hit of result.hits) {
-    const document = await loadDocument(hit.documentId, context);
+  let isFull = false;
+  for (const { documentId, passages, ...place } of result.hits) {
+    if (isFull) break;
+    const document = await loadDocument(documentId, context);
     if (!document) continue;
     const head = [
       titleOf(document, registry),
-      ...(hit.section ? [oneLine(hit.section)] : []),
-      `定位 ${hit.anchor}`,
+      ...(place.section ? [oneLine(place.section)] : []),
+      `定位 ${place.anchor}`,
     ].join("｜");
-    if (
-      !entries.add(`${head}\n${hit.text.trim()}`, () => `[${registry.addOriginal(document, hit)}]`)
-    )
-      break;
-    listed.set(hit.documentId, (listed.get(hit.documentId) ?? 0) + hit.matches);
+    for (const [index, { text, quote, matches }] of passages.entries()) {
+      const body = index === 0 ? `${head}\n${text}` : `同一位置｜${text}`;
+      isFull = !entries.add(
+        body,
+        () => `[${registry.addOriginal(document, { ...place, text: quote })}]`,
+      );
+      if (isFull) break;
+      listed.set(documentId, (listed.get(documentId) ?? 0) + matches);
+    }
   }
   const listedIn = (documentId: string) => listed.get(documentId) ?? 0;
   const sum = (values: Iterable<number>) => [...values].reduce((total, value) => total + value, 0);
@@ -181,6 +191,9 @@ export async function searchOriginals(
     if (document)
       partly.push(`${titleOf(document, registry)}共 ${total} 处、列出 ${listedIn(documentId)} 处`);
   }
+  const incompleteIds = result.scanned
+    .filter(({ incomplete }) => incomplete)
+    .map(({ documentId }) => documentId);
   const notes = [
     `查了 ${result.scanned.length} 份文档的原文，共命中 ${sum(
       result.scanned.map(({ total }) => total),
@@ -190,6 +203,11 @@ export async function searchOriginals(
           `没有列全：${partly.slice(0, MAX_PARTLY_LISTED).join("；")}${
             partly.length > MAX_PARTLY_LISTED ? `；等 ${partly.length} 份` : ""
           }。要数数量时用 document_ids 逐份查，或用 read_section 读完相关章节，不要把列出的处数当成总数。`,
+        ]
+      : []),
+    ...(incompleteIds.length > 0
+      ? [
+          `有 ${incompleteIds.length} 份的原文里有读不出的部分（图片、扫描页、批注或超出上限的内容），可能漏掉命中，回答数量时要说明：${await titlesOf(incompleteIds, context)}。`,
         ]
       : []),
     ...(result.unreadableIds.length > 0

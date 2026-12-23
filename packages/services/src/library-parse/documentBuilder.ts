@@ -7,8 +7,10 @@ const ROWS_PER_BLOCK = 40;
 /** 几百 KB 的压缩文件可以展开成上百万个段落，结果传回 Host 时会占满它的内存。 */
 const MAX_BLOCKS = 200_000;
 const MAX_TOTAL_CHARS = 20_000_000;
-/** 平均每张图片不到这么多字时，正文多半都在图片里。 */
+/** 平均每张图片不到这么多字、总共也不到 MIN_CHARS 时，正文多半都在图片里。 */
 const MIN_CHARS_PER_IMAGE = 20;
+/** 操作手册常是一步一句话配一张截图，字数超过这里就照常导入。 */
+const MIN_CHARS = 30;
 /** 更长的“标题”是误用了标题样式的正文，放进章节路径会淹没真正的章节名。 */
 const MAX_HEADING_CHARS = 120;
 
@@ -48,6 +50,7 @@ export class DocumentBuilder {
   readonly #tableChunks: { anchor: string; rows: ParsedTableRow[] }[] = [];
   readonly #numberFirst: boolean;
   #charCount = 0;
+  #unread = 0;
   #headings: Heading[] = [];
   #article: Article | null = null;
 
@@ -141,16 +144,23 @@ export class DocumentBuilder {
     this.#warnings.push(issue);
   }
 
-  /** 图片里的文字读不出来：几乎全是图片时按扫描件处理，其余的提示有内容没读到。 */
+  /** 图片、批注、图表、嵌入对象里的文字没有读到；结束时合成一条提示。 */
+  addUnread(count: number): void {
+    this.#unread += count;
+  }
+
+  /** 图片里的文字读不出来：几乎没有文字时按扫描件处理。每行带一张照片的表格不是扫描件。 */
   checkImages(images: number): void {
-    if (images === 0) return;
-    if (this.#charCount < images * MIN_CHARS_PER_IMAGE) throw new LibraryError("needs-ocr");
-    this.warn({ code: "parts-unread", detail: String(images) });
+    const enough = Math.min(images * MIN_CHARS_PER_IMAGE, MIN_CHARS);
+    const hasRows = this.#tables.some((table) => table.rows.length > 0);
+    if (!hasRows && this.#charCount < enough) throw new LibraryError("needs-ocr");
+    this.addUnread(images);
   }
 
   finish(format: LibraryFileFormat, title: string | null): ParsedDocument {
     if (this.isEmpty) throw new LibraryError("file-empty");
     this.#pinSharedRows();
+    if (this.#unread > 0) this.warn({ code: "parts-unread", detail: String(this.#unread) });
     return {
       format,
       title: title ? singleLine(title) || null : null,

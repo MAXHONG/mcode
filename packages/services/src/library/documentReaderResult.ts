@@ -9,7 +9,7 @@ import type { ParsedDocument } from "#src/library-parse/contract.js";
 import type { DocumentChunk } from "./documentChunks.js";
 import { normalizeQuote } from "./originalText.js";
 import { pointSchema, type CardDraft } from "./readerPrompts.js";
-import { charPairs, normalizeForSearch, pairShare } from "./searchText.js";
+import { charPairs, normalizeForSearch, pairShare, singleLine } from "./searchText.js";
 
 export interface ReadDocumentInput {
   documentId: string;
@@ -141,10 +141,6 @@ export function clip(text: string, maxChars: number): string {
     .trimEnd();
 }
 
-export function singleLine(text: string | null | undefined): string {
-  return text?.replace(/\s+/gu, " ").trim() ?? "";
-}
-
 /** 同一个部门沿用资料库里已有的写法，否则按部门筛选会分成两份。 */
 function departmentName(name: string | null, known: readonly string[]): string | null {
   const text = clip(singleLine(name), MAX_NAME_CHARS);
@@ -195,6 +191,11 @@ function quoteLocator(
   };
 }
 
+/** 日期、数量、编号里的数字。两句相似但这些不同，说的就是另一件事。 */
+function numbersIn(normalized: string): string[] {
+  return normalized.match(/\d+/gu) ?? [];
+}
+
 function findSimilar(
   chunk: DocumentChunk,
   wanted: string,
@@ -202,11 +203,15 @@ function findSimilar(
 ): { line: ChunkLine; quote: string } | null {
   const pairs = charPairs(wanted);
   if (pairs.size < MIN_QUOTE_CHARS) return null;
+  const numbers = numbersIn(wanted);
   let best: { line: ChunkLine; quote: string } | null = null;
   let bestShare = MIN_SIMILARITY;
   for (const line of chunk.lines) {
     for (const sentence of line.text.split(/\n|(?<=[。；！？])/u)) {
-      const share = pairShare(pairs, charPairs(normalizeQuote(sentence)));
+      const candidate = normalizeQuote(sentence);
+      const present = new Set(numbersIn(candidate));
+      if (!numbers.every((number) => present.has(number))) continue;
+      const share = pairShare(pairs, charPairs(candidate));
       // 一样接近时用模型给的位置。
       if (share < bestShare || (share === bestShare && best && line.anchor !== anchor)) continue;
       best = { line, quote: sentence.trim() };

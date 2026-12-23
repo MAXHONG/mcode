@@ -262,11 +262,12 @@ export function searchPoints(db: LibraryDb, query: PointQuery): LibraryPointResu
   const departments = department
     ? (db
         .prepare(
-          `${candidates} SELECT MIN(department) AS value, COUNT(*) AS count FROM candidates
+          `${candidates} SELECT MIN(department) AS value, COUNT(*) AS count,
+            COUNT(*) OVER () AS names FROM candidates
           WHERE ${inDepartment} AND ${inRange}
           GROUP BY department_key ORDER BY count DESC, value LIMIT ${MAX_DEPARTMENT_NAMES}`,
         )
-        .all(params) as unknown as LibraryFacet[])
+        .all(params) as unknown as Array<LibraryFacet & { names: number }>)
     : [];
   const documents = getRows(db, [...new Set(page.map((row) => row.document_id))]);
   return {
@@ -278,7 +279,8 @@ export function searchPoints(db: LibraryDb, query: PointQuery): LibraryPointResu
     direct: counts.direct,
     undated: dated ? counts.undated : 0,
     noDepartment: department ? counts.no_department : 0,
-    departments,
+    departments: departments.map(({ value, count }) => ({ value, count })),
+    departmentCount: departments[0]?.names ?? 0,
     spreadsheets: spreadsheetsIn(db, query),
   };
 }

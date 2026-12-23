@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input.js";
 import { Textarea } from "@/components/ui/textarea.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { isComposingKey, LIBRARY_TEXTAREA_CLASS } from "./LibraryEditableField.js";
+import { LibraryNotice } from "./LibraryParts.js";
 
 export interface LibraryPointDraft {
   text: string;
@@ -12,19 +13,37 @@ export interface LibraryPointDraft {
   department: string | null;
 }
 
+/** 正在填的内容，还没有校验。 */
+export interface LibraryPointForm {
+  text: string;
+  date: string;
+  department: string;
+}
+
+export function pointForm(point: LibraryPoint | null): LibraryPointForm {
+  return {
+    text: point?.text ?? "",
+    date: point?.date?.text ?? "",
+    department: point?.department ?? "",
+  };
+}
+
+/** 填的内容由列表保管：重新整理会让要点换位置、换编号，编辑器跟着重建时不能丢字。 */
 export function LibraryPointEditor({
-  point,
+  form,
+  notice = null,
+  onChange,
   onSave,
   onCancel,
 }: {
-  point: LibraryPoint | null;
+  form: LibraryPointForm;
+  notice?: string | null;
+  onChange: (form: LibraryPointForm) => void;
   onSave: (draft: LibraryPointDraft) => Promise<boolean>;
   onCancel: () => void;
 }) {
   const { intl } = useMcodeIntl();
-  const [text, setText] = useState(point?.text ?? "");
-  const [date, setDate] = useState(point?.date?.text ?? "");
-  const [department, setDepartment] = useState(point?.department ?? "");
+  const { text, date, department } = form;
   const [saving, setSaving] = useState(false);
   const message = (id: string) => intl.formatMessage({ id: `library.${id}` });
   const invalidDate = date.trim() !== "" && !parseLibraryDate(date);
@@ -53,6 +72,11 @@ export function LibraryPointEditor({
         onCancel();
       }}
     >
+      {notice ? (
+        <LibraryNotice tone="warning" role="status">
+          {notice}
+        </LibraryNotice>
+      ) : null}
       <Textarea
         autoFocus
         rows={3}
@@ -62,7 +86,7 @@ export function LibraryPointEditor({
         placeholder={message("point.placeholder")}
         aria-label={message("point.text")}
         className={LIBRARY_TEXTAREA_CLASS}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => onChange({ ...form, text: event.target.value })}
       />
       <div className="flex flex-wrap gap-2">
         <Input
@@ -73,7 +97,7 @@ export function LibraryPointEditor({
           placeholder={message("point.datePlaceholder")}
           aria-label={message("field.date")}
           aria-invalid={invalidDate}
-          onChange={(event) => setDate(event.target.value)}
+          onChange={(event) => onChange({ ...form, date: event.target.value })}
         />
         <Input
           size="lg"
@@ -83,7 +107,7 @@ export function LibraryPointEditor({
           maxLength={LIBRARY_LIMITS.maxTitleChars}
           placeholder={message("point.departmentPlaceholder")}
           aria-label={message("field.department")}
-          onChange={(event) => setDepartment(event.target.value)}
+          onChange={(event) => onChange({ ...form, department: event.target.value })}
         />
       </div>
       {invalidDate ? (

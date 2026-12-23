@@ -50,9 +50,13 @@ function inlineText(tokens: readonly Token[] | undefined): string {
         case "image":
           return decodeEntities((token as Tokens.Image).text);
         case "html":
+          if (/^<\/?(?:del|s|strike)>$/iu.test(token.raw)) return "~~";
           return /^<br\b/iu.test(token.raw) ? "\n" : "";
-        case "del":
-          return `~~${inlineText((token as Tokens.Del).tokens)}~~`;
+        case "del": {
+          // “300~500 元，旺季 600~900 元”里的单个波浪号是范围，只有两个才是删除线。
+          const mark = token.raw.startsWith("~~") ? "~~" : "~";
+          return mark + inlineText((token as Tokens.Del).tokens) + mark;
+        }
         default: {
           const { tokens: children, text = "" } = token as Tokens.Text;
           return children ? inlineText(children) : decodeEntities(text);
@@ -68,7 +72,8 @@ function excessCells(rawRow: string, columns: number): string {
     .trim()
     .replace(/^\||(?<!\\)\|$/gu, "")
     .split(/(?<!\\)\|/u);
-  return cells.length > columns ? `|${cells.slice(columns).join("|")}`.trimEnd() : "";
+  const extra = cells.slice(columns);
+  return extra.some((cell) => cell.trim()) ? `|${extra.join("|")}`.trimEnd() : "";
 }
 
 function tableCells(table: Tokens.Table): { columns: string[]; rows: string[][] } {
@@ -87,11 +92,10 @@ function tableCells(table: Tokens.Table): { columns: string[]; rows: string[][] 
  * `[^1]: 内容` 和 `[注]: 内容` 会被当成链接定义而不显示。
  * 真正的链接定义不是正文；其余的写出来，脚注里常有例外情况。
  */
-function definitionText(token: Tokens.Def): string {
-  const isLink = /^(?:[a-z][a-z\d+.-]*:|[/#.<]|www\.|[\w-]+\.[a-z]{2,}(?:[/?#]|$))/iu.test(
-    token.href,
-  );
-  return isLink && !token.raw.trimStart().startsWith("[^") ? "" : token.raw.trim();
+function definitionText(raw: string): string {
+  const isLink =
+    /^\s*\[(?!\^)[^\]]*\]:\s*(?:[a-z][a-z\d+.-]*:|[/#.<]|www\.|[\w-]+\.[a-z]{2,}(?:[/?#\s]|$))/iu;
+  return isLink.test(raw) ? "" : raw.trim();
 }
 
 /** 列表项、引用里的块级内容，写成可读文字。 */
@@ -102,7 +106,7 @@ function nestedText(tokens: readonly Token[], indent = ""): string {
       case "hr":
         return "";
       case "def":
-        return definitionText(token as Tokens.Def);
+        return definitionText(token.raw);
       case "html":
         return (token as Tokens.HTML).block ? htmlFragmentText(token.raw) : inlineText([token]);
       case "list":
@@ -203,9 +207,24 @@ export function parseMarkdownDocument(rawText: string): ParsedDocument {
     builder.text(lineAnchor(1, frontMatter.lines), frontMatter.body);
     line += frontMatter.lines;
   }
-  for (const token of lexer(text.slice(frontMatter?.length ?? 0))) {
+  const body = text.slice(frontMatter?.length ?? 0);
+  let position = 0;
+  /** 重复的“[注]: …”不会出现在结果里，只能按位置找回来。 */
+  const appendSkipped = (end: number) => {
+    for (const raw of body.slice(position, end).split("\n")) {
+      builder.text(lineAnchor(line), definitionText(raw));
+      line += 1;
+    }
+    line -= 1;
+    position = end;
+  };
+  for (const token of lexer(body)) {
+    const start = body.indexOf(token.raw, position);
+    if (start > position) appendSkipped(start);
     appendToken(builder, token, line);
     line += token.raw.split("\n").length - 1;
+    position += token.raw.length;
   }
+  appendSkipped(body.length);
   return builder.finish("markdown", frontMatter?.title ?? null);
 }

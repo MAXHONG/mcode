@@ -250,6 +250,7 @@ import type { ComposerSubmissionConfig } from "@/v4/composer/composerSubmissionC
 import { buildV4ConversationPromptTelemetryExtraDetail } from "@/v4/telemetry/conversationPromptTelemetry.js";
 import { pendingCommandRegistry } from "@/v4/pendingCommandRegistry.js";
 import {
+  notifyComposerSubmissionSettled,
   subscribeComposerSubmissionSettled,
   trackUnsettledComposerSubmission,
 } from "@/v4/composer/composerSubmissionSettlement.js";
@@ -422,7 +423,7 @@ export interface ConversationComposerProps {
   captureComposerContentLifecycleCommit: () => (
     content: ComposerDraftContent,
     expectedText?: string,
-  ) => void;
+  ) => boolean;
   captureComposerSubmissionDraftTransaction: (
     content: ComposerDraftContent,
   ) => ComposerSubmissionDraftTransaction;
@@ -1327,16 +1328,17 @@ function ConversationComposerImpl({
         (submission) => {
           // 只清"确实是那次提交、且用户还没在其上继续编辑"的正文；编辑器把回填正文
           // 重新序列化后若与提交原文一致，也视为未编辑。
-          if (submission.text !== restoredText) return;
+          if (submission.text !== restoredText) return false;
           if (
             contentRevisionRef.current !== restoredRevision &&
             textRef.current !== submission.text
           ) {
-            return;
+            return false;
           }
           inputApiRef.current?.clear();
           updateText("");
           updateComposerContent({ text: "" });
+          return true;
         },
       );
       // 草稿恢复后把光标交还输入框（切会话/切草稿/挂载）；连接中会话待可编辑后兑现。
@@ -1627,6 +1629,7 @@ function ConversationComposerImpl({
         if (!trimmed) return;
         const revision = contentRevisionRef.current;
         const scope = draftScopeRef.current;
+        const scopeToken = composerDraftScopeToken;
         const commitDraft = captureComposerContentLifecycleCommit();
         pendingRef.current = true;
         setPending(true);
@@ -1639,9 +1642,17 @@ function ConversationComposerImpl({
           );
           persistPromptHistoryEntries(workspacePath, history);
           setPromptHistory(history);
-          const sameDraft = composerMountedRef.current && scope === draftScopeRef.current;
+          // 离开再回来时 scope 名字相同，但已经是另一次编辑，要按 token 区分。
+          const sameDraft =
+            composerMountedRef.current && scopeToken === draftTargetRef.current.scopeToken;
+          let cleared = false;
           // 等待期间离开时，原文已存回原来的草稿；问题已经交给资料库，不能留着等下次发给编程 Agent。
-          if (!sameDraft) commitDraft({ text: "" }, submittedDraft.text);
+          if (!sameDraft) {
+            const scopeKey = `${workspaceKey}\0${scope}`;
+            cleared =
+              commitDraft({ text: "" }, submittedDraft.text) &&
+              notifyComposerSubmissionSettled(scopeKey, submittedDraft.text);
+          }
           if (sameDraft && revision === contentRevisionRef.current) {
             inputApiRef.current?.clear();
             updateText("");
@@ -1650,10 +1661,12 @@ function ConversationComposerImpl({
             // 否则输入框卸载时会把已经问过的原文存回草稿。
             await Promise.resolve();
             persistDraftNow(scope);
+            cleared = true;
           }
           // 等待期间已经切去别处时不抢界面，答案留在资料库里。
           if (sameDraft) library.openAnswer(conversationId);
-          library.setActive(false);
+          // 输入框里还有没问的内容时开关不动，否则下次按 Enter 就发给编程 Agent 了。
+          if (cleared) library.setActive(false);
         } finally {
           pendingRef.current = false;
           setPending(false);
@@ -2066,6 +2079,7 @@ function ConversationComposerImpl({
       attachmentsApi,
       captureComposerContentLifecycleCommit,
       captureComposerSubmissionDraftTransaction,
+      composerDraftScopeToken,
       conversationSelectionReferences,
       conversationTelemetry,
       draftConfig,

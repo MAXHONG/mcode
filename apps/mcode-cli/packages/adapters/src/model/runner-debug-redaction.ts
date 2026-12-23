@@ -78,9 +78,12 @@ function isImageOrVideoMimeType(mimeType: string | undefined): boolean {
   return normalized?.startsWith("image/") === true || normalized?.startsWith("video/") === true;
 }
 
-/** 请求带有不能留在本机记录里的内容，例如资料库里的公司文档。 */
+/**
+ * 请求带有不能留在本机日志和遥测里的内容，例如资料库里的公司文档。
+ * 与 `skipTranscript` 分开：项目记忆的请求只是不留请求记录，报错原文仍要保留以便排查。
+ */
 export function isPrivateRequest(request: { metadata?: Record<string, unknown> }): boolean {
-  return request.metadata?.skipTranscript === true;
+  return request.metadata?.withholdErrorText === true;
 }
 
 const ERROR_TEXT_FIELDS: ReadonlySet<string> = new Set([

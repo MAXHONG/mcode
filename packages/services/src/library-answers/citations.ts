@@ -18,8 +18,9 @@ const marksOf = (mark: string) =>
     String.raw`([ \t]{0,4})((?:${mark})(?:[ \t]{0,2}[,，、]?[ \t]{0,2}(?:${mark}))*|(?<=(?:来源|出处)\s{0,2}[:：]\s{0,2})${LIST}(?![\w级]))`,
     "giu",
   );
-/** 事故级别常写成“（S2）”：答案里已经用方括号写出处时，单独的圆括号不当作出处。 */
-const STRICT_MARKS = marksOf(`${SQUARE_MARK}|${roundMark(PREFIX)}`);
+/** 事故级别常写成“（S2）”：答案里已经用方括号写出处时，圆括号里只有 S0 到 S5 的不当作出处。 */
+const BEYOND_LEVELS = String.raw`(?=[^（）()\n]{0,200}?(?:(?<!\d)[6-9]|\d{2}))`;
+const STRICT_MARKS = marksOf(`${SQUARE_MARK}|${roundMark(PREFIX)}|${roundMark(BEYOND_LEVELS)}`);
 const LOOSE_MARKS = marksOf(`${SQUARE_MARK}|${roundMark(`(?:${PREFIX})?`)}`);
 const HAS_SQUARE_MARK = new RegExp(SQUARE_MARK, "iu");
 const DOCUMENT_MARK = /(《[^《》\n]*》)?[ \t]{0,2}[[【]\s{0,2}(D\d{1,4})\s{0,2}[\]】]/giu;

@@ -249,8 +249,8 @@ export class ReaderQueue {
       parsed,
       rules,
       knownDepartments,
-      // 从没有整理成功过、又试完了最后一次，才接受不完整的结果；否则保留已有的要点，稍后再试。
-      acceptPartial: row.read_hash === null && row.attempts >= MAX_READ_RETRIES,
+      // 这一版还没有整理成功过、又试完了最后一次，才接受不完整的结果；否则保留已有的要点，稍后再试。
+      acceptPartial: row.read_hash !== row.content_hash && row.attempts >= MAX_READ_RETRIES,
       signal,
       onProgress: (done, total) => keep({ done, total }),
     });

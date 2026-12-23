@@ -44,11 +44,11 @@ export function duplicatesOf(db: LibraryDb, documentId: string): DuplicateRow[] 
     .all(documentId) as unknown as DuplicateRow[];
 }
 
-/** 本机文件里需要重新登记的可能对象；所指文档的内容已经不同时 replaced 为 1。 */
+/** 本机文件里需要重新登记的可能对象；所指文档换了内容，或者原文件已经不在时，replaced 为 1。 */
 export function localDuplicates(db: LibraryDb): Array<DuplicateRow & { replaced: number }> {
   return db
     .prepare(
-      `SELECT p.*, p.content_hash <> d.content_hash AS replaced
+      `SELECT p.*, (p.content_hash <> d.content_hash OR d.source_state = 'missing') AS replaced
       FROM duplicates p JOIN documents d ON d.id = p.document_id
       WHERE p.source_kind = 'local-file' AND p.source_path IS NOT NULL ORDER BY p.rowid`,
     )

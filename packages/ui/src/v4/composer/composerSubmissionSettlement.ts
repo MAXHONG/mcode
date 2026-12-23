@@ -20,7 +20,8 @@ export interface UnsettledComposerSubmission {
   text: string;
 }
 
-type SettledListener = (submission: UnsettledComposerSubmission) => void;
+/** 返回 false：输入框里已经是别的内容，没有清。 */
+type SettledListener = (submission: UnsettledComposerSubmission) => boolean;
 
 interface TrackedSubmission extends UnsettledComposerSubmission {
   settled: boolean;
@@ -71,6 +72,15 @@ export function trackUnsettledComposerSubmission(
       deliver(scopeKey, tracked);
     },
   );
+}
+
+/**
+ * 资料库提问不进命令账本：离开过的草稿由提交方收口后，让正在显示它的输入框也清掉原文。
+ * 有输入框留着用户的新内容时返回 false。
+ */
+export function notifyComposerSubmissionSettled(scopeKey: string, text: string): boolean {
+  const listeners = [...(listenersByScope.get(scopeKey) ?? [])];
+  return listeners.map((listener) => listener({ commandId: "", text })).every(Boolean);
 }
 
 /**

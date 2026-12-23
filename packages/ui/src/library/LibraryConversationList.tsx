@@ -9,7 +9,9 @@ import { Button } from "@/components/ui/button.js";
 import { Spinner } from "@/components/ui/spinner.js";
 import { cn } from "@/components/lib/utils.js";
 import { useMcodeIntl, useRelativeTime } from "@/i18n/IntlProvider.js";
-import { LibraryIconButton } from "./LibraryParts.js";
+import { libraryIssueText } from "./libraryErrors.js";
+import { LibraryIconButton, LibraryNotice } from "./LibraryParts.js";
+import type { LibraryQuery } from "./useLibraryQuery.js";
 
 export function LibraryConversationList({
   className,
@@ -20,7 +22,7 @@ export function LibraryConversationList({
   onRemove,
 }: {
   className?: string;
-  conversations: readonly LibraryConversationSummary[];
+  conversations: LibraryQuery<LibraryConversationSummary[]>;
   selectedId: string | null;
   onSelect: (id: string) => void;
   onCreate: () => void;
@@ -49,13 +51,37 @@ export function LibraryConversationList({
           {intl.formatMessage({ id: "library.conversation.new" })}
         </Button>
       </div>
-      {conversations.length === 0 ? (
+      {conversations.data === null ? (
+        conversations.issue ? (
+          <div className="px-3">
+            <LibraryNotice
+              tone="danger"
+              role="alert"
+              action={
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void conversations.refresh()}
+                >
+                  {intl.formatMessage({ id: "common.retry" })}
+                </Button>
+              }
+            >
+              {libraryIssueText(intl, conversations.issue)}
+            </LibraryNotice>
+          </div>
+        ) : (
+          <p className="px-4 py-2 text-ui-sm text-foreground-subtle" role="status">
+            {intl.formatMessage({ id: "common.loading" })}
+          </p>
+        )
+      ) : conversations.data.length === 0 ? (
         <p className="px-4 py-2 text-ui-sm text-foreground-subtle">
           {intl.formatMessage({ id: "library.conversation.empty" })}
         </p>
       ) : (
         <ul className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2 pb-2">
-          {conversations.map((conversation) => (
+          {conversations.data.map((conversation) => (
             <li
               key={conversation.id}
               className={cn(

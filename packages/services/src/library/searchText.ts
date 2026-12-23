@@ -6,6 +6,10 @@ export function normalizeForSearch(text: string): string {
   return text.normalize("NFKC").toLowerCase().replace(/\s+/gu, "");
 }
 
+export function singleLine(text: string | null | undefined): string {
+  return text?.replace(/\s+/gu, " ").trim() ?? "";
+}
+
 /** 去掉空词和重复词，保持原顺序。 */
 export function normalizeTerms(terms: readonly string[]): string[] {
   return [...new Set(terms.map(normalizeForSearch).filter((term) => term.length > 0))];

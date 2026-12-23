@@ -7,10 +7,10 @@ import {
   cardFrom,
   clip,
   MAX_QUOTE_CHARS,
-  singleLine,
   type ReadDocumentPoint,
   type ReadDocumentResult,
 } from "./documentReaderResult.js";
+import { singleLine } from "./searchText.js";
 import { renderRow } from "./originalTextTable.js";
 import { tableMessages, tableReplySchema, type TableReply } from "./readerPrompts.js";
 import { parseCellDate } from "./tableQuery.js";

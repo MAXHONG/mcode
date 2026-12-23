@@ -46,6 +46,8 @@ export interface LibraryPointResult {
   noDepartment: number;
   /** 按部门筛选时，total 里各种部门写法的数量；没有按部门筛选时为空。 */
   departments: LibraryFacet[];
+  /** 部门写法一共有几种，departments 不一定列全。 */
+  departmentCount: number;
   /** 范围内的表格文件。它们的要点只说明表头和行数，每一行的内容不在要点里。 */
   spreadsheets: { total: number; documents: LibraryDocument[] };
 }
@@ -59,15 +61,22 @@ export interface LibraryOriginalHit {
   documentId: string;
   anchor: string;
   section: string | null;
+  /** 同一位置的长文字里有几处命中时逐处列出，各有自己的摘录；第一处带表头和同一行的其他单元格。 */
+  passages: LibraryOriginalPassage[];
+}
+
+export interface LibraryOriginalPassage {
   text: string;
+  /** 给用户看的摘录；每一行都在原文里连续出现，之后还能核对到。 */
+  quote: string;
   /** text 里包含几处命中；一处是一行、一句或表格的一行。 */
   matches: number;
 }
 
 export interface LibraryOriginalSearchResult {
   hits: LibraryOriginalHit[];
-  /** 已在原文里查过的文档和其中命中的总处数，hits 不一定列全。 */
-  scanned: Array<{ documentId: string; total: number }>;
+  /** 已在原文里查过的文档和其中命中的总处数，hits 不一定列全；incomplete 表示原文有读不出的部分。 */
+  scanned: Array<{ documentId: string; total: number; incomplete: boolean }>;
   /** 打不开原文的文档。 */
   unreadableIds: string[];
   /** 因数量或时间上限没有查的文档数。 */
@@ -88,6 +97,8 @@ export interface LibrarySectionText {
   blocks: Array<{ anchor: string; section: string | null; text: string }>;
   /** 后面还有内容时，下一段的定位符。 */
   nextAnchor: string | null;
+  /** 原文里有读不出的部分，例如图片、扫描页。 */
+  incomplete: boolean;
 }
 
 export interface LibraryTableFilter {

@@ -294,6 +294,7 @@ function LibraryWorkspace({
                   setOriginal(null);
                   setConversationId(id);
                 }}
+                onAsked={(from, to) => setConversationId((id) => (id === from ? to : id))}
                 onOpenOriginal={setOriginal}
                 onShowDocuments={showDocuments}
                 onOpenModels={openModels}

@@ -1,7 +1,7 @@
 import type { LibraryCitation, LibraryDocument, LibraryPoint } from "@mcode/shared";
 import { clipText } from "./resultText.js";
 
-const MAX_QUOTE_CHARS = 300;
+export const MAX_QUOTE_CHARS = 300;
 
 /** 出处要显示的文档信息。 */
 export type SourceDocument = Pick<
@@ -13,18 +13,20 @@ export interface AnswerSource {
   documentId: string;
   anchor: string | null;
   section: string | null;
-  /** 给用户看的摘录，每行一条，合计不超过 300 字；核对时逐条核对。 */
+  /** 给用户看的摘录，每行一条，合计不超过 300 字；核对时逐条核对。登记后不再改变。 */
   quotes: string[];
+  /** 来源是整张表时，查到的第一行的定位符，读原文时从这里开始。 */
+  firstRow: string | null;
   /** 内容是本轮刚从原文读出来的，不需要再核对。 */
   readFromOriginal: boolean;
   /** 之前轮次的出处，本轮还没有重新读到。 */
   earlier: LibraryCitation | null;
 }
 
-const compact = (text: string) => text.normalize("NFKC").replace(/\s+/gu, "");
+const compact = (text: string) => text.normalize("NFKC").replace(/[\s|]+/gu, "");
 
 /**
- * 本轮给模型看过的全部来源。同一位置的同一条摘录始终是同一个编号；一个列表常归纳出几十条要点，
+ * 本轮给模型看过的全部来源。同一位置的同一条摘录始终是同一个编号；一个列表常有几十件事，
  * 它们位置相同、摘录不同，各有编号，用户才能逐条对照，核对时也不会漏掉哪一条。
  */
 export class SourceRegistry {
@@ -46,19 +48,17 @@ export class SourceRegistry {
     document: SourceDocument,
     place: { anchor: string; section: string | null; text: string },
   ): string {
-    const label = this.place(document, place, []);
-    const source = this.sources.get(label)!;
-    const current = compact(place.text);
-    if (!source.quotes.length || !source.quotes.every((quote) => current.includes(compact(quote))))
-      source.quotes = quoteLines(place.text);
-    source.readFromOriginal = true;
+    const label = this.place(document, place, quoteLines(place.text));
+    this.sources.get(label)!.readFromOriginal = true;
     return label;
   }
 
   /** 整张表：按条件统计出来的数量没有对应的某一行，只能引用表本身。 */
-  addTable(document: SourceDocument, table: string): string {
+  addTable(document: SourceDocument, table: string, firstRow: string | null): string {
     const label = this.place(document, { anchor: null, section: table }, []);
-    this.sources.get(label)!.readFromOriginal = true;
+    const source = this.sources.get(label)!;
+    source.readFromOriginal = true;
+    source.firstRow ??= firstRow;
     return label;
   }
 
@@ -129,6 +129,7 @@ export class SourceRegistry {
       anchor,
       section,
       quotes,
+      firstRow: null,
       readFromOriginal: false,
       earlier: null,
     });
@@ -136,14 +137,13 @@ export class SourceRegistry {
   }
 }
 
-/** 节选两头的省略号不是原文，留着会让以后核对失败；放不下的整行不要，第一行太长时截断。 */
+/** 节选两头的省略号不是原文，留着会让以后核对失败；放不下的一行截断，后面的不要。 */
 function quoteLines(text: string): string[] {
   const lines: string[] = [];
   let room = MAX_QUOTE_CHARS;
   for (const line of text.split("\n")) {
     const quote = line.replace(/^[\s…]+|[\s…]+$/gu, "");
     if (!quote) continue;
-    if (lines.length > 0 && quote.length > room) break;
     lines.push(clipText(quote, room));
     room -= quote.length + 1;
     if (room <= 0) break;

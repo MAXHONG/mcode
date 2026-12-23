@@ -9097,6 +9097,7 @@ const zhCN: Record<string, string> = {
   "library.point.departmentPlaceholder": "部门（可不填）",
   "library.point.original": "查看原文",
   "library.point.edit": "修改要点",
+  "library.point.replaced": "重新整理后，原来的要点已经没有了。保存会新增一条要点。",
   "library.point.remove": "删除要点",
   "library.point.removeTitle": "删除这条要点？",
   "library.point.removeDescription": "之后的回答不再用到它。原文件不受影响。",

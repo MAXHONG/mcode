@@ -46,15 +46,40 @@ function isHeaderCell(cell: string): boolean {
 /**
  * “编制单位：星河科技 | | 2026年11月30日 | 单位：元”：报表表头上面的说明行。
  * 不是每格都带冒号，所以还要看下面是不是一行更完整的表头。
+ * “单位：万元 | 2025年 | 2026年”是表头：左上角写单位，其余各格是列名或一串日期。
  */
-function isAboveHeader(cells: readonly string[], below: readonly string[] | undefined): boolean {
+function isAboveHeader(
+  cells: readonly string[],
+  below: readonly string[] | undefined,
+  isGrouped: boolean,
+): boolean {
   if (!below || below.length < cells.length || !below.every(isHeaderCell)) return false;
-  if (cells.some((cell) => UNIT.test(cell))) return true;
+  if (cells.slice(1).some((cell) => UNIT.test(cell))) return true;
   if (!cells.some((cell) => LABELLED.test(cell))) return false;
-  return below.length > cells.length || cells.some((cell) => DATE.test(cell));
+  const dates = cells.filter((cell) => DATE.test(cell)).length;
+  return dates === 1 || (below.length > cells.length && dates === 0 && !isGrouped);
 }
 
-function findHeader(rows: readonly string[][], filled: readonly number[][]): number {
+/** 多级表头的第一行：左上角向下合并，或者除左上角外至少有两个分组名称。说明行也会横向合并。 */
+function isGroupRow(
+  rows: readonly string[][],
+  filled: readonly number[][],
+  merges: readonly CellMerge[],
+  index: number,
+): boolean {
+  if (findHeaderEnd(rows, filled, merges, index) === index) return false;
+  const names = filled[index]!.slice(1).filter((column) => {
+    const cell = rows[index]![column]!.trim();
+    return !LABELLED.test(cell) && !DATE.test(cell);
+  });
+  return names.length > 1 || merges.some((merge) => merge.top === index && merge.bottom > index);
+}
+
+function findHeader(
+  rows: readonly string[][],
+  filled: readonly number[][],
+  merges: readonly CellMerge[],
+): number {
   const present = filled.flatMap((columns, index) => (columns.length > 0 ? [index] : []));
   const last = present.at(-1);
   const candidates = present.slice(0, MAX_HEADER_SEARCH).filter((index) => {
@@ -64,7 +89,12 @@ function findHeader(rows: readonly string[][], filled: readonly number[][]): num
   const cellsOf = (index: number | undefined) =>
     index === undefined ? undefined : filled[index]!.map((column) => rows[index]![column]!.trim());
   const header = candidates.find(
-    (index, position) => !isAboveHeader(cellsOf(index)!, cellsOf(candidates[position + 1])),
+    (index, position) =>
+      !isAboveHeader(
+        cellsOf(index)!,
+        cellsOf(candidates[position + 1]),
+        isGroupRow(rows, filled, merges, index),
+      ),
   );
   if (header !== undefined) return header;
   return present.find((index) => filled[index]!.length > 1) ?? present[0] ?? -1;
@@ -85,8 +115,11 @@ function findHeaderEnd(
     const next = end + 1;
     const groups = merges.filter((merge) => merge.top === end && merge.right > merge.left);
     const columns = filled[next]!;
-    const covered = columns.every((column) =>
-      groups.some((group) => column >= group.left && column <= group.right),
+    // 左上角写着单位、没有和下面的“部门”合并时，那一列也算。
+    const covered = columns.every(
+      (column) =>
+        UNIT.test(rows[end]![column]?.trim() ?? "") ||
+        groups.some((group) => column >= group.left && column <= group.right),
     );
     // 数据行也按同样方式合并时，它不是下一级表头。
     const sameLayout = groups.some((group) =>
@@ -142,7 +175,7 @@ export function shapeTable(
   merges: readonly CellMerge[] = [],
 ): TableShape | null {
   const filled = rows.map(filledColumns);
-  const header = findHeader(rows, filled);
+  const header = findHeader(rows, filled, merges);
   if (header < 0) return null;
   if (filled[header]!.length === 1 && filled.filter((columns) => columns.length > 0).length === 1) {
     return { leading: [header], header, columns: [], rows: [], firstColumn: 0, lastColumn: 0 };

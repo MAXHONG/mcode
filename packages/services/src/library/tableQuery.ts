@@ -29,10 +29,10 @@ export function runTableQuery(
   ];
   const table = pickTable(document.tables, query.table, wantedColumns);
   const { records, summaries } = tableRows(table);
-  const tests = query.filters.map((filter) => ({
-    column: requireColumn(table, filter.column),
-    matches: cellTest(filter),
-  }));
+  const tests = query.filters.map((filter) => {
+    const column = requireColumn(table, filter.column);
+    return { column, matches: cellTest(filter, columnCells(records, column)) };
+  });
   const groupColumn = query.groupBy ? requireColumn(table, query.groupBy) : null;
 
   const matched: ParsedTableRow[] = [];
@@ -139,13 +139,17 @@ function containsName(name: string, wanted: string): boolean {
   return false;
 }
 
-function cellTest(filter: LibraryTableFilter): CellTest {
+function columnCells(rows: readonly ParsedTableRow[], column: number): string[] {
+  return rows.map((row) => normalizeForSearch(row.cells[column] ?? ""));
+}
+
+function cellTest(filter: LibraryTableFilter, column: readonly string[]): CellTest {
   const value = normalizeForSearch(filter.value ?? "");
   switch (filter.op) {
     case "equals":
-      return equalTo(filter.value ?? "");
+      return equalTo(filter.value ?? "", column);
     case "not-equals": {
-      const equals = equalTo(filter.value ?? "");
+      const equals = equalTo(filter.value ?? "", column);
       return (cell) => !equals(cell);
     }
     case "contains":
@@ -184,10 +188,11 @@ function cellTest(filter: LibraryTableFilter): CellTest {
 }
 
 /** 同一天、同一个数有不同写法（“2026/11/5”“1,000.00”），文字不同时再按数值和日期比较。 */
-function equalTo(value: string): (cell: string) => boolean {
+function equalTo(value: string, column: readonly string[]): (cell: string) => boolean {
   const wanted = normalizeForSearch(value);
-  const amount = isCode(wanted) ? null : parseAmount(wanted);
-  const date = parseCellDate(value);
+  const amount = isCode(wanted) || isNumbered(column) ? null : parseAmount(wanted);
+  // 写了几点几分就是要那一个时刻，不能换成一整天。
+  const date = /\d[:：]\d{2}/u.test(value) ? null : parseCellDate(value);
   return (cell) => {
     const text = normalizeForSearch(cell);
     if (text === wanted) return true;
@@ -198,9 +203,21 @@ function equalTo(value: string): (cell: string) => boolean {
   };
 }
 
-/** “007”是编号，不等于 7。 */
+/** “007”是编号，不等于 7；超过 15 位的是单号、卡号，换成数值会丢掉末几位。 */
 function isCode(normalized: string): boolean {
-  return /^0\d/u.test(normalized);
+  return /^0\d/u.test(normalized) || /^[-+]?\d{16,}$/u.test(normalized);
+}
+
+/**
+ * 条款“1.1”和“1.10”、月份“2026.1”和“2026.10”是两个编号，不是同一个数。
+ * 小数位数有长有短、又留着末尾的零，才是编号：金额要么位数统一，要么不写末尾的零。
+ */
+function isNumbered(column: readonly string[]): boolean {
+  const decimals = column.flatMap((cell) => /^\d+\.(\d+)$/u.exec(cell)?.[1] ?? []);
+  return (
+    new Set(decimals.map((digits) => digits.length)).size > 1 &&
+    decimals.some((digits) => /[1-9]0+$/u.test(digits))
+  );
 }
 
 function parseBound(value: string | undefined): LibraryDate | null {

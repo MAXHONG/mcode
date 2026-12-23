@@ -167,17 +167,34 @@ function readGrid(rows: readonly Tree.Element[]) {
 const NESTED_TABLE = new Set(["table"]);
 const HEADINGS = new Set(["h1", "h2", "h3", "h4", "h5", "h6"]);
 
-/** 邮件和旧网页用表格排版：只有一列、里面还有表格，或者一半以上的单元格带标题。 */
+const PROSE = new Set(["p", "ul", "ol", "div"]);
+
+/** 标题下面还有正文的单元格，是一篇文章而不是一个值。 */
+function isArticle(cell: Tree.Element): boolean {
+  const hasProse = (element: Tree.Element): boolean =>
+    childrenOf(element).some((child) =>
+      hasDescendant(child, HEADINGS) ? hasProse(child) : PROSE.has(child.tagName),
+    );
+  return hasDescendant(cell, HEADINGS) && hasProse(cell);
+}
+
+/** 邮件和旧网页用表格排版：只有一列、里面还有表格、大半文字在一篇文章里，或者一半以上的单元格带标题。 */
 function isLayoutTable(rows: readonly Tree.Element[]): boolean {
   const cells = rows.flatMap(childrenOf);
   if (Math.max(0, ...rows.slice(0, 200).map((row) => childrenOf(row).length)) < 2) return true;
   if (cells.some((cell) => hasDescendant(cell, NESTED_TABLE))) return true;
+  const sizeOf = (items: readonly Tree.Element[]) =>
+    items.reduce((sum, cell) => sum + visibleText(cell).trim().length, 0);
+  const articles = cells.filter(isArticle);
+  if (articles.length > 0 && sizeOf(articles) * 2 >= sizeOf(cells)) return true;
   const withHeading = cells.filter((cell) => hasDescendant(cell, HEADINGS)).length;
   return withHeading > 0 && withHeading * 2 >= cells.length;
 }
 
 class HtmlReader {
   #inline = "";
+  /** 当前在几层 <del> 里面；包着整段内容的删除线要逐行标出来。 */
+  #struck = 0;
   #from = 0;
   #to = 0;
 
@@ -203,12 +220,17 @@ class HtmlReader {
       return;
     }
     if (!BLOCK.has(name)) {
+      const isStruck = STRUCK.has(name);
+      if (isStruck) this.#flush();
+      if (isStruck) this.#struck += 1;
       for (const child of node.childNodes) this.#visit(child);
+      if (isStruck) this.#flush();
+      if (isStruck) this.#struck -= 1;
       return;
     }
     this.#flush();
     if (/^h[1-6]$/u.test(name)) {
-      this.builder.heading(this.#anchor(node), Number(name[1]), visibleText(node));
+      this.builder.heading(this.#anchor(node), Number(name[1]), this.#mark(visibleText(node)));
     } else if (isList(node)) this.#list(node);
     else if (name === "table") this.#table(node);
     else if (name === "pre") this.builder.text(this.#anchor(node), visibleText(node, true));
@@ -231,7 +253,16 @@ class HtmlReader {
       .filter(Boolean)
       .join("\n");
     this.#inline = "";
-    if (text) this.builder.text(this.#lines(this.#from, this.#to), text);
+    if (text) this.builder.text(this.#lines(this.#from, this.#to), this.#mark(text));
+  }
+
+  #mark(text: string): string {
+    if (this.#struck === 0) return text;
+    return text
+      .replaceAll("~~", "")
+      .split("\n")
+      .map((line) => (line.trim() ? `~~${line.trim()}~~` : line))
+      .join("\n");
   }
 
   #lines(from: number, to: number): string {
@@ -255,7 +286,8 @@ class HtmlReader {
       }
       const group = entries.slice(first, next);
       const anchor = this.#anchor(group[0]!.item, group.at(-1)!.item);
-      this.builder.text(anchor, group.map((entry) => entry.text).join("\n"), "list");
+      const text = this.#mark(group.map((entry) => entry.text).join("\n"));
+      this.builder.text(anchor, text, "list");
       first = next;
     }
   }

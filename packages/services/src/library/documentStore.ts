@@ -76,7 +76,7 @@ export function registerSource(
   if (existing) {
     if (existing.content_hash !== source.hash) {
       replaceContent(db, existing.id, source, now);
-      return { documentId: existing.id, outcome: "updated" };
+      return { documentId: foldTwin(db, existing.id), outcome: "updated" };
     }
     refreshSource(db, existing.id, source, now);
     return { documentId: existing.id, outcome: "unchanged" };
@@ -106,6 +106,50 @@ export function registerSource(
   }
   insertDocument(db, context.newId, source, now);
   return { documentId: context.newId, outcome: "added" };
+}
+
+/**
+ * 换了内容后和另一份完全相同时只留一份，另一份改记为重复文件，避免计数重复。返回留下的那份的 id。
+ * 优先去掉刚换内容的这份；它有用户的修改时去掉另一份，两份都有修改时都留下。
+ * 另一份是上传的文件时也留下：它的副本由上传服务保管，这里删不掉。
+ */
+export function foldTwin(db: LibraryDb, id: string): string {
+  const row = getRow(db, id)!;
+  const twin = rowsByHash(db, row.content_hash).find(
+    (other) => other.id !== id && other.source_state !== "missing",
+  );
+  if (!twin) return id;
+  if (isUntouched(db, row)) {
+    replaceByDuplicate(db, row, twin.id);
+    return twin.id;
+  }
+  if (twin.source_kind === "local-file" && isUntouched(db, twin)) replaceByDuplicate(db, twin, id);
+  return id;
+}
+
+function replaceByDuplicate(db: LibraryDb, row: DocumentRow, keptId: string): void {
+  db.prepare("UPDATE duplicates SET document_id = ? WHERE document_id = ?").run(keptId, row.id);
+  noteDuplicate(db, keptId, {
+    kind: row.source_kind,
+    key: row.source_key,
+    path: row.source_kind === "local-file" ? row.source_path : null,
+    fileName: row.file_name,
+    sizeBytes: row.size_bytes,
+    modifiedAt: row.source_modified_at,
+    hash: row.content_hash,
+  });
+  deleteDocuments(db, [row.id]);
+}
+
+function isUntouched(db: LibraryDb, row: DocumentRow): boolean {
+  if (row.starred === 1 || editedFieldsOf(row).length > 0) return false;
+  const change = db
+    .prepare(
+      `SELECT 1 FROM points WHERE document_id = :id AND edited = 1
+      UNION ALL SELECT 1 FROM removed_points WHERE document_id = :id LIMIT 1`,
+    )
+    .get({ id: row.id });
+  return change === undefined;
 }
 
 function insertDocument(db: LibraryDb, id: string, source: SourceFile, now: number): void {

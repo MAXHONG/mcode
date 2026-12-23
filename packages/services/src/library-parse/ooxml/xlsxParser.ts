@@ -43,6 +43,20 @@ async function readWorkbook(zip: ZipPackage, mainPart: string) {
   return { sheets, context };
 }
 
+/** 单元格批注常写着口径和例外，没有读取，要计数提示。 */
+async function countComments(zip: ZipPackage, sheetPart: string): Promise<number> {
+  let count = 0;
+  for (const { target, type } of (await readRelationships(zip, sheetPart)).values()) {
+    if (!type.endsWith("/comments")) continue;
+    await visitXml(zip, target, {
+      open(name) {
+        if (name === "comment") count += 1;
+      },
+    });
+  }
+  return count;
+}
+
 /** 写出一个工作表，返回保留的数据行数。 */
 function appendSheet(
   builder: DocumentBuilder,
@@ -97,6 +111,7 @@ export async function parseXlsx(zip: ZipPackage, mainPart: string): Promise<Pars
     budget -= sheet.cellCount;
     truncated ||= sheet.truncated;
     rowCount += appendSheet(builder, reference, sheet);
+    builder.addUnread(await countComments(zip, reference.part));
   }
   if (truncated) builder.warn({ code: "content-truncated", detail: String(rowCount) });
   const images = [...zip.names].filter((name) => name.startsWith("xl/media/")).length;

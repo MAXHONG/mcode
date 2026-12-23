@@ -97,7 +97,7 @@ export async function runGenerateText(input: {
     transport: ModelTransportKindValue.Http,
   });
   const recordModelIO =
-    !isPrivateRequest(input.request) && shouldRecordModelIO(input.env);
+    input.request.metadata?.skipTranscript !== true && shouldRecordModelIO(input.env);
   const isDev = isDevelopmentModelIOEnv(input.env);
   let requestMessages = input.request.messages;
   let signatureRepairAttempted = false;

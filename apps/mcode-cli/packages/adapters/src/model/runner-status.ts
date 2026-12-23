@@ -198,7 +198,7 @@ export function admissionWaitPublishers(
 }
 
 /**
- * 服务商的报错可能原样带回请求正文。不留请求记录的请求（`skipTranscript`）里，
+ * 服务商的报错可能原样带回请求正文。带 `withholdErrorText` 的请求里，
  * 状态事件只带原因、状态码和错误码，报错原文不进日志和 telemetry。
  */
 function withoutProviderText(event: ModelNetworkStatusEvent): ModelNetworkStatusEvent {

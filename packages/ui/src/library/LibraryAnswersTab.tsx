@@ -34,6 +34,7 @@ export function LibraryAnswersTab({
   conversations,
   conversationId,
   onConversationChange,
+  onAsked,
   onOpenOriginal,
   onShowDocuments,
   onOpenModels,
@@ -44,6 +45,8 @@ export function LibraryAnswersTab({
   conversations: LibraryQuery<LibraryConversationSummary[]>;
   conversationId: string | null;
   onConversationChange: (id: string | null) => void;
+  /** 问题已经保存到 to；仍停在 from 时才切过去，离开了资料库页也要记下。 */
+  onAsked: (from: string | null, to: string) => void;
   onOpenOriginal: (target: LibraryOriginalTarget) => void;
   onShowDocuments: (status: LibraryStatusFilter) => void;
   onOpenModels: () => void;
@@ -103,11 +106,8 @@ export function LibraryAnswersTab({
     setSending(true);
     try {
       const result = await answers.ask({ conversationId, question });
-      // 发送期间用户可能已经打开别的对话，不把画面拉回来。
-      if (currentConversation.current === conversationId) {
-        if (result.conversationId === conversationId) void conversation.refresh();
-        else onConversationChange(result.conversationId);
-      }
+      if (result.conversationId === conversationId) void conversation.refresh();
+      else onAsked(conversationId, result.conversationId);
       void conversations.refresh();
       return true;
     } catch (error) {
@@ -120,7 +120,10 @@ export function LibraryAnswersTab({
   };
   const sendDraft = async () => {
     const question = draft.trim();
-    if (question && (await ask(question))) setDraft(draftKey, "");
+    if (question && (await ask(question)))
+      setDrafts((previous) =>
+        previous[draftKey]?.trim() === question ? { ...previous, [draftKey]: "" } : previous,
+      );
   };
 
   const stop = async (turnId: string) => {
@@ -234,7 +237,7 @@ export function LibraryAnswersTab({
     <div className="flex min-h-0 min-w-0 flex-1" data-testid={TID_LIBRARY_ANSWERS}>
       <LibraryConversationList
         className={cn(!historyOpen && "@max-3xl/library:hidden")}
-        conversations={conversations.data ?? []}
+        conversations={conversations}
         selectedId={conversationId}
         onSelect={open}
         onCreate={() => open(null)}

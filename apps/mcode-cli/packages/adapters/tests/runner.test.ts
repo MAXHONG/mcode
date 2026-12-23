@@ -1306,7 +1306,7 @@ describe("AiSdkModelAdapter", () => {
     }
   });
 
-  it("keeps provider error text of skip-transcript requests out of logs and telemetry", async () => {
+  it("keeps withheld provider error text out of logs and telemetry", async () => {
     const logs: CapturedLog[] = [];
     const statusEvents: ModelNetworkStatusEvent[] = [];
     let onError: unknown;
@@ -1337,7 +1337,7 @@ describe("AiSdkModelAdapter", () => {
 
     await expect(async () => {
       for await (const _event of executeAdapterStreamText(adapter, {
-        metadata: { sessionId: "sess_library", skipTranscript: true, traceId: "trace_library" },
+        metadata: { sessionId: "sess_library", withholdErrorText: true, traceId: "trace_library" },
         providerId: "test" as never,
         modelId: "model-a" as never,
         messages: [{ role: "user", content: "company document" }],

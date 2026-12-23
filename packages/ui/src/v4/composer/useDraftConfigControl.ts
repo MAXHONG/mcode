@@ -134,11 +134,14 @@ export interface DraftConfigControl {
   /** 输入热路径只暂存正文，不触发父级 render 或 localStorage。 */
   stageComposerContent: (content: ComposerDraftContent) => void;
   /** 为 effect setup 捕获一次性生命周期收口；切换后仍只写回该 scope incarnation。 */
-  /** 传了 expectedText 时，只有草稿仍是这段原文才写入；用户后来改过的内容不动。 */
+  /**
+   * 传了 expectedText 时，只有存着的草稿仍是这段原文才写入；用户后来改过的内容不动。
+   * 返回是否写入。
+   */
   captureComposerContentLifecycleCommit: () => (
     content: ComposerDraftContent,
     expectedText?: string,
-  ) => void;
+  ) => boolean;
   /** 发送事务绑定提交时的 scope；失败恢复和成功结算都不能写入后来切换的 scope。 */
   captureComposerSubmissionDraftTransaction: (
     content: ComposerDraftContent,
@@ -868,11 +871,16 @@ export function useDraftConfigControl(params: {
     const target = scopePersistenceTarget;
     let active = true;
     return (content: ComposerDraftContent, expectedText?: string) => {
-      if (!active) return;
-      if (expectedText !== undefined && target.baseDraft.text !== expectedText) return;
+      if (!active) return false;
+      // 离开后再回来编辑的是新的 incarnation，这里的 target 看不到，要以存着的草稿为准。
+      const base =
+        expectedText === undefined
+          ? target.baseDraft
+          : readV4ComposerDraft(workspacePath, workspaceIdentity, scopeId, rootScope);
+      if (!base || (expectedText !== undefined && base.text !== expectedText)) return false;
       active = false;
       const draft = {
-        ...target.baseDraft,
+        ...base,
         editorStateJson: undefined,
         mention: undefined,
         ...content,
@@ -882,8 +890,16 @@ export function useDraftConfigControl(params: {
       target.persist(draft);
       const pending = stagedContentRef.current;
       if (pending?.scopeKey === target.scopeKey) stagedContentRef.current = null;
+      return true;
     };
-  }, [bumpScopeContentRevision, scopePersistenceTarget]);
+  }, [
+    bumpScopeContentRevision,
+    rootScope,
+    scopeId,
+    scopePersistenceTarget,
+    workspaceIdentity,
+    workspacePath,
+  ]);
   const captureComposerSubmissionDraftTransaction = useCallback(
     (content: ComposerDraftContent): ComposerSubmissionDraftTransaction => {
       const target = scopePersistenceTarget;

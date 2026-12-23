@@ -1,7 +1,14 @@
 import type { ServiceLogger } from "#src/logger/serviceLogger.js";
 import type { LibraryDatabase } from "./database.js";
 import type { DocumentRow } from "./documentRows.js";
-import { getRow, listRows, markMissing, refreshSource, replaceContent } from "./documentStore.js";
+import {
+  foldTwin,
+  getRow,
+  listRows,
+  markMissing,
+  refreshSource,
+  replaceContent,
+} from "./documentStore.js";
 import { type DuplicateRow, forgetDuplicate, localDuplicates } from "./duplicateStore.js";
 import { importLocalFile } from "./importer.js";
 import { canRead, hashFile, statFile } from "./sourceFiles.js";
@@ -124,7 +131,8 @@ export class SourceMonitor {
       const settle = current.progress_total > 0 ? SETTLE_WHILE_EDITING_MS : SETTLE_MS;
       const settledAt = Math.min(facts.modifiedAt, now) + settle;
       replaceContent(db, row.id, { path, ...facts, hash }, now, settledAt > now ? settledAt : null);
-      return "requeued";
+      // 和另一份变得完全相同时，这一份只记为重复文件，不用再整理。
+      return foldTwin(db, row.id) === row.id ? "requeued" : "updated";
     });
     if (outcome === "stale") return;
     if (outcome === "requeued") this.events.requeued(row.id);

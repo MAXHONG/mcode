@@ -1,7 +1,7 @@
 import type { LibraryTableFilter, LibraryTableResult } from "#src/library/catalog.js";
 import { withAbort } from "./abort.js";
 import { clipText, EntryList, listText, localDate, oneLine } from "./resultText.js";
-import type { SourceRegistry } from "./sourceRegistry.js";
+import { MAX_QUOTE_CHARS, type SourceRegistry } from "./sourceRegistry.js";
 import {
   type AnswerToolContext,
   compose,
@@ -44,9 +44,11 @@ export async function readSection(
   const entries = new EntryList(maxChars);
   let next = section.nextAnchor;
   for (const { anchor, section: place, text } of section.blocks) {
-    if (!text.trim()) continue;
-    const source = { anchor, section: place, text };
-    if (entries.add(text, () => `[${registry.addOriginal(document, source)}]`)) continue;
+    const isAdded = quotableParts(text).every((part) => {
+      const source = { anchor, section: place, text: part };
+      return entries.add(part, () => `[${registry.addOriginal(document, source)}]`);
+    });
+    if (isAdded) continue;
     next = anchor;
     break;
   }
@@ -59,8 +61,28 @@ export async function readSection(
     next
       ? `后面还有内容，继续读：document="${registry.documentLabel(document)}"，at="${next}"。`
       : "已读到末尾。",
+    ...(section.incomplete
+      ? [
+          "这份文档里有读不出的部分（图片、扫描页、批注或超出上限的内容），上面的文字可能不全，回答数量时要说明。",
+        ]
+      : []),
   ];
   return compose(notes, entries);
+}
+
+/** 长列表和大表格是一整段；按行分成摘录放得下的几份，引用后面的内容时才不会显示开头几行。 */
+function quotableParts(text: string): string[] {
+  const parts: string[] = [];
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    const last = parts.at(-1);
+    // 表头不单独成一份，后面跟着的一行再长也放在一起。
+    const isHeader = parts.length === 1 && /^\|.*$/u.test(last!);
+    if (last !== undefined && (isHeader || last.length + line.length < MAX_QUOTE_CHARS))
+      parts[parts.length - 1] = `${last}\n${line}`;
+    else parts.push(line);
+  }
+  return parts;
 }
 
 export async function queryTable(
@@ -104,7 +126,7 @@ export async function queryTable(
   const summaries = result.summaryRows.filter((row) => addRow("合计行：", row)).length;
   for (const row of result.rows) if (!addRow("", row)) break;
   const listed = entries.count - summaries;
-  const table = registry.addTable(document, result.table);
+  const table = registry.addTable(document, result.table, result.rows[0]?.anchor ?? null);
   const others = result.tables.filter((item) => item.name !== result.table);
   const notes = [
     `[${table}] ${titleOf(document, registry)}｜表“${oneLine(result.table)}”：共 ${result.rowCount} 行，符合条件 ${result.matched} 行（程序统计，数量以此为准）。`,
@@ -132,7 +154,9 @@ export async function queryTable(
       ? [`表里有 ${result.summaryCount} 行是合计或小计，不是记录，没有算进上面的行数。`]
       : []),
     ...(clipped > 0
-      ? [`有 ${clipped} 个单元格太长，没有显示完；用 read_section 读那一行的来源编号可以看到全文。`]
+      ? [
+          `有 ${clipped} 个单元格太长，没有显示完；用 read_section 读那一行的来源编号可以看到全文，仍写着“未显示完”时一次只读一行。`,
+        ]
       : []),
     ...(result.truncated ? ["这张表太大，只读到一部分，实际数量可能更多。"] : []),
     `列：${listText(columns.map(oneLine), " | ", noteRoom(maxChars) * 2)}`,
@@ -173,7 +197,15 @@ function sectionOf(
   if (/^S\d+$/u.test(label)) {
     const source = registry.source(label);
     if (!source) throw new ToolInputError("没有这个来源编号。只能用工具结果里出现过的编号。");
-    return { documentId: source.documentId, anchor: source.anchor };
+    const { documentId, section } = source;
+    const anchor = source.anchor ?? source.firstRow;
+    if (anchor === null && section !== null && source.quotes.length === 0) {
+      const table = registry.documentLabel(registry.document(documentId)!);
+      throw new ToolInputError(
+        `${label} 是整张表，不是某一行。请用 query_table 查：document="${table}"，table="${section}"。`,
+      );
+    }
+    return { documentId, anchor };
   }
   if (!document) throw new ToolInputError("请用 document 写明读哪份文档，例如 D1。");
   return { documentId: documentOf(document, registry).id, anchor: at ?? null };

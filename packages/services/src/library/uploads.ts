@@ -229,14 +229,20 @@ export class LibraryUploads {
         if (!target) await this.removeStored(documentId).catch(() => undefined);
         throw error;
       });
-    if (handedOver)
-      await this.database.write((db) =>
+    // 内容与另一份相同时没有单独收录，这里的副本不会再有人用。
+    if (registration.documentId !== documentId)
+      await this.removeStored(documentId).catch(() => undefined);
+    if (handedOver) {
+      const heir = await this.database.write((db) =>
         registerSource(db, handedOver.source, {
           newId: handedOver.documentId,
           missingIds: new Set(),
           now: Date.now(),
         }),
       );
+      if (heir.documentId !== handedOver.documentId)
+        await this.removeStored(handedOver.documentId).catch(() => undefined);
+    }
     const replaced = target?.source_kind === "upload" ? target.source_path : null;
     if (replaced && replaced !== path) await rm(replaced, { force: true }).catch(() => undefined);
     await this.discard(upload);

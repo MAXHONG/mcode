@@ -37,6 +37,8 @@ type PointInput = { text: string; date: LibraryDate | null; department: string |
 const SAME_QUOTE_RATIO = 0.6;
 /** 章节改了名时，只有这么长的摘录才足以单独认出同一条；“无异常”这类短句到处都有。 */
 const DISTINCT_QUOTE_CHARS = 10;
+/** 只摘了同一句的一部分时，要点文字还要有这么多相同：一句话写了几件事时，不能认错成另一件。 */
+const SAME_TEXT_SHARE = 0.5;
 
 export function toPoint(row: PointRow): LibraryPoint {
   return {
@@ -233,7 +235,9 @@ function quoteLevel(point: FreshPoint, mark: Mark): number {
   const sameQuote = point.originKey === mark.origin_key;
   if (point.section === mark.section) {
     if (sameQuote) return 5;
-    return isSameQuote(point.originKey, mark.origin_key) ? 3 : 0;
+    if (isSameQuote(point.originKey, mark.origin_key)) return 3;
+    const share = pairShare(charPairs(mark.origin_text ?? ""), charPairs(point.originText));
+    return share >= SAME_TEXT_SHARE && overlaps(point.originKey, mark.origin_key) ? 1 : 0;
   }
   return sameQuote && mark.origin_key.length >= DISTINCT_QUOTE_CHARS ? 1 : 0;
 }
@@ -241,6 +245,16 @@ function quoteLevel(point: FreshPoint, mark: Mark): number {
 function isSameQuote(a: string, b: string): boolean {
   const [short, long] = a.length < b.length ? [a, b] : [b, a];
   return short.length >= long.length * SAME_QUOTE_RATIO && long.includes(short);
+}
+
+/** 摘的是同一句的不同部分：一段包含另一段，或者首尾有一截重合。 */
+function overlaps(a: string, b: string): boolean {
+  const [short, long] = a.length < b.length ? [a, b] : [b, a];
+  if (short.length < DISTINCT_QUOTE_CHARS) return false;
+  if (long.includes(short)) return true;
+  for (let size = short.length - 1; size >= DISTINCT_QUOTE_CHARS; size -= 1)
+    if (long.endsWith(short.slice(0, size)) || long.startsWith(short.slice(-size))) return true;
+  return false;
 }
 
 function insertPoint(

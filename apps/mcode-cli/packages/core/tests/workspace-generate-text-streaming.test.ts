@@ -342,6 +342,7 @@ describe("workspace generateText streaming aggregation", () => {
       expect(context?.metadata).toMatchObject({
         querySource: "library_answer",
         skipTranscript: true,
+        withholdErrorText: true,
       });
     });
 

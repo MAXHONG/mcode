@@ -102,7 +102,8 @@ export function createLibraryCatalog(deps: {
             const { parsed } = await originals.open(documentId, stop);
             const found = searchParsed(parsed, terms, Math.min(room, perDocument));
             hits.push(...found.hits.map((hit) => ({ documentId, ...hit })));
-            scanned.push({ documentId, total: found.total });
+            const incomplete = parsed.warnings.length > 0;
+            scanned.push({ documentId, total: found.total, incomplete });
           } catch (error) {
             signal?.throwIfAborted();
             // 时间用完时没查完的这一份计入 remaining，不算打不开。
@@ -122,7 +123,11 @@ export function createLibraryCatalog(deps: {
     readSection: (input, signal) =>
       run("read-section", signal, async () => {
         const { document, parsed } = await originals.open(input.documentId, signal);
-        return { document, ...sectionText(parsed, input.anchor ?? null, input.maxChars) };
+        return {
+          document,
+          ...sectionText(parsed, input.anchor ?? null, input.maxChars),
+          incomplete: parsed.warnings.length > 0,
+        };
       }),
 
     queryTable: ({ documentId, ...query }, signal) =>

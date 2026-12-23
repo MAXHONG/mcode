@@ -5,7 +5,25 @@ import type { TextSpan } from "./pdfLines.js";
 
 const MAX_FIELD_SIZE = 12;
 
-interface Widget {
+/** 不属于正文的批注：便笺、高亮说明等。其余带文字的只有“添加文字”（FreeText）写在页面上。 */
+const COMMENTS: ReadonlySet<string> = new Set([
+  "Text",
+  "Highlight",
+  "Underline",
+  "Squiggly",
+  "StrikeOut",
+  "Caret",
+  "Square",
+  "Circle",
+  "Line",
+  "Polygon",
+  "PolyLine",
+  "Ink",
+  "Stamp",
+]);
+const HIDDEN_FLAG = 2;
+
+interface PdfAnnotation {
   subtype?: string;
   fieldType?: string;
   fieldValue?: unknown;
@@ -13,10 +31,13 @@ interface Widget {
   radioButton?: boolean;
   buttonValue?: string;
   exportValue?: string;
+  options?: Array<{ exportValue: string; displayValue: string }>;
+  contentsObj?: { str: string };
+  annotationFlags?: number;
   rect?: number[];
 }
 
-function fieldText(widget: Widget): string {
+function fieldText(widget: PdfAnnotation): string {
   const { fieldType, fieldValue } = widget;
   if (fieldType === "Btn") {
     if (!widget.checkBox && !widget.radioButton) return "";
@@ -25,20 +46,35 @@ function fieldText(widget: Widget): string {
   }
   if (fieldType !== "Tx" && fieldType !== "Ch") return "";
   const values: unknown[] = Array.isArray(fieldValue) ? fieldValue : [fieldValue];
-  return singleLine(values.filter((value) => typeof value === "string").join("、"));
+  // 下拉框存的可能是内部代码，页面上看到的是 displayValue。
+  const shown = values.map(
+    (value) =>
+      widget.options?.find((option) => option.exportValue === value)?.displayValue ?? value,
+  );
+  return singleLine(shown.filter((value) => typeof value === "string").join("、"));
 }
 
-/** 表单里填写的内容不在页面文字里，按输入框的位置放回所在的行。 */
-export async function insertFormFields(
+function writtenText(annotation: PdfAnnotation): string {
+  if (annotation.subtype === "Widget") return fieldText(annotation);
+  if (annotation.subtype !== "FreeText") return "";
+  if ((annotation.annotationFlags ?? 0) & HIDDEN_FLAG) return "";
+  return singleLine(annotation.contentsObj?.str ?? "");
+}
+
+/**
+ * 表单里填写的和用“添加文字”写上去的内容不在页面文字里，按位置放回所在的行。
+ * 返回没有读取的批注数。
+ */
+export async function insertAnnotations(
   pdf: OpenedPdf,
   page: PDFPageProxy,
   viewport: readonly number[],
   spans: TextSpan[],
-): Promise<void> {
-  const annotations = (await page.getAnnotations()) as Widget[];
-  for (const widget of annotations) {
-    const text = widget.subtype === "Widget" ? fieldText(widget) : "";
-    const [left, bottom, right, top] = widget.rect ?? [];
+): Promise<number> {
+  const annotations = (await page.getAnnotations()) as PdfAnnotation[];
+  for (const annotation of annotations) {
+    const text = writtenText(annotation);
+    const [left, bottom, right, top] = annotation.rect ?? [];
     if (!text || left === undefined || bottom === undefined) continue;
     if (right === undefined || top === undefined) continue;
     const size = Math.min(MAX_FIELD_SIZE, Math.abs(top - bottom) * 0.8);
@@ -59,4 +95,7 @@ export async function insertFormFields(
     const next = spans.findIndex((span) => span.y > y);
     spans.splice(next < 0 ? spans.length : next, 0, { ...field, endsLine: true });
   }
+  return annotations.filter(
+    ({ subtype = "", contentsObj }) => COMMENTS.has(subtype) && contentsObj?.str.trim(),
+  ).length;
 }

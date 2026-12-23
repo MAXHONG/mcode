@@ -9659,6 +9659,8 @@ const enUS: Record<string, string> = {
   "library.point.departmentPlaceholder": "Department (optional)",
   "library.point.original": "View original",
   "library.point.edit": "Edit key point",
+  "library.point.replaced":
+    "The original key point is gone after the re-read. Saving adds a new one.",
   "library.point.remove": "Delete key point",
   "library.point.removeTitle": "Delete this key point?",
   "library.point.removeDescription":

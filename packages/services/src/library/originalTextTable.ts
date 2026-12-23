@@ -7,8 +7,6 @@ interface BlockRows {
   rows: ParsedTableRow[];
 }
 
-const MAX_CELL_CHARS = 420;
-
 /**
  * 按段落下标索引表格行；没有结构化行的表格段落不在结果里。传入 only 时只找这一段。
  * 查一次定位符要扫一遍全文，而同一张表的行和段落顺序一致，所以两端落在同一段时中间不必再查。
@@ -54,8 +52,24 @@ export function renderRow(cells: readonly string[]): string {
   return `| ${texts.join(" | ")} |`;
 }
 
-function clipCell(cell: string): string {
-  return cell.length <= MAX_CELL_CHARS ? cell : `${cell.slice(0, MAX_CELL_CHARS)}…`;
+const CELL_CUT_MARK = "…（未显示完）";
+
+/** 一行放不下时，短的单元格原样保留，剩下的地方由长的单元格平分。 */
+function fitCells(cells: readonly string[], maxChars: number): string[] {
+  const fitted = [...cells];
+  let room = maxChars - renderRow(cells.map(() => "")).length;
+  const shortestFirst = cells
+    .map((cell, index) => ({ cell, index }))
+    .sort((left, right) => left.cell.length - right.cell.length);
+  for (const [done, { cell, index }] of shortestFirst.entries()) {
+    const share = Math.max(CELL_CUT_MARK.length, Math.floor(room / (cells.length - done)));
+    if (cell.length > share) {
+      const kept = cell.slice(0, share - CELL_CUT_MARK.length).replace(/[\uD800-\uDBFF]$/u, "");
+      fitted[index] = `${kept}${CELL_CUT_MARK}`;
+    }
+    room -= Math.min(cell.length, share);
+  }
+  return fitted;
 }
 
 /** 去掉 Markdown 表格的分隔行，它不是原文内容。 */
@@ -87,9 +101,12 @@ export function cropTable(
   for (; next < rows.length; next += 1) {
     const forced = required && next === firstRow;
     const cells = rows[next]!.cells;
-    const line = renderRow(forced ? cells.map(clipCell) : cells);
+    let line = renderRow(cells);
+    if (line.length >= remaining) {
+      if (!forced) break;
+      line = renderRow(fitCells(cells, remaining - 1));
+    }
     remaining -= line.length + 1;
-    if (remaining < 0 && !forced) break;
     lines.push(line);
   }
   if (next === firstRow) return null;

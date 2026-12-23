@@ -5,7 +5,7 @@ import { DocumentBuilder } from "../documentBuilder.js";
 import { usefulTitle } from "../documentTitle.js";
 import { visibleLength } from "../textTools.js";
 import { openPdf, type OpenedPdf } from "./pdfDocument.js";
-import { insertFormFields } from "./pdfForm.js";
+import { insertAnnotations } from "./pdfForm.js";
 import { dropPageFurniture } from "./pdfFurniture.js";
 import { type PdfPage, planHeadings } from "./pdfHeadings.js";
 import { buildLines, buildParagraphs, type TextLine, type TextSpan } from "./pdfLines.js";
@@ -24,12 +24,22 @@ interface PageLines {
   number: number;
   /** 没有取出来的字符数。 */
   unmapped: number;
+  /** 没有读取的批注数。 */
+  comments: number;
   height: number;
   width: number;
   lines: TextLine[];
 }
 
-async function readPage(pdf: OpenedPdf, number: number, hasForm: boolean): Promise<PageLines> {
+/** 先画完普通单元格，再画标题和折行的单元格；按位置排好，文字才能回到自己的行。 */
+function inReadingOrder(spans: readonly TextSpan[]): TextSpan[] {
+  return spans
+    .filter((span) => span.text.trim())
+    .map((span) => ({ ...span, endsLine: false }))
+    .sort((a, b) => a.y - b.y);
+}
+
+async function readPage(pdf: OpenedPdf, number: number, isSheet: boolean): Promise<PageLines> {
   const page = await pdf.document.getPage(number);
   const viewport = page.getViewport({ scale: 1 });
   const content = await page.getTextContent();
@@ -52,24 +62,26 @@ async function readPage(pdf: OpenedPdf, number: number, hasForm: boolean): Promi
       endsLine: item.hasEOL,
     });
   }
-  if (hasForm) await insertFormFields(pdf, page, viewport.transform as number[], spans);
+  const comments = await insertAnnotations(pdf, page, viewport.transform as number[], spans);
   page.cleanup();
-  const lines = buildLines(spans);
+  const lines = buildLines(isSheet ? inReadingOrder(spans) : spans);
   const text = lines.map((line) => line.text).join("");
   const unmapped = text.match(UNMAPPED)?.length ?? 0;
   return {
     number,
     unmapped,
+    comments,
     height: viewport.height,
     width: viewport.width,
     lines: unmapped > visibleLength(text) * 0.3 ? [] : lines,
   };
 }
 
-async function readMetadataTitle(document: PDFDocumentProxy): Promise<string | null> {
+async function readInfo(document: PDFDocumentProxy): Promise<{ title: string; creator: string }> {
   const metadata = await document.getMetadata().catch(() => null);
-  const title: unknown = (metadata?.info as { Title?: unknown } | undefined)?.Title;
-  return typeof title === "string" ? usefulTitle(title) : null;
+  const info = metadata?.info as { Title?: unknown; Creator?: unknown } | undefined;
+  const textOf = (value: unknown) => (typeof value === "string" ? value : "");
+  return { title: textOf(info?.Title), creator: textOf(info?.Creator) };
 }
 
 export async function parsePdf(bytes: Uint8Array, cmapUrl: URL): Promise<ParsedDocument> {
@@ -78,9 +90,11 @@ export async function parsePdf(bytes: Uint8Array, cmapUrl: URL): Promise<ParsedD
   try {
     const pageCount = Math.min(document.numPages, MAX_PAGES);
     const rawPages: PageLines[] = [];
-    const hasForm = (await document.getFieldObjects()) !== null;
+    const info = await readInfo(document);
+    // LibreOffice 表格导出的 PDF。其他软件基本按阅读顺序输出，多栏页面更不能按高低重排。
+    const isSheet = info.creator === "Calc";
     for (let number = 1; number <= pageCount; number += 1) {
-      rawPages.push(await readPage(pdf, number, hasForm));
+      rawPages.push(await readPage(pdf, number, isSheet));
     }
     dropPageFurniture(rawPages);
     const charsOf = (page: PageLines) =>
@@ -109,7 +123,7 @@ export async function parsePdf(bytes: Uint8Array, cmapUrl: URL): Promise<ParsedD
     }
 
     const emptyPages = chars.filter((count) => count < MIN_PAGE_CHARS).length;
-    if (emptyPages > 0) builder.warn({ code: "parts-unread", detail: String(emptyPages) });
+    builder.addUnread(rawPages.reduce((sum, page) => sum + page.comments, emptyPages));
     if (document.numPages > MAX_PAGES) {
       builder.warn({ code: "content-truncated", detail: String(document.numPages) });
     }
@@ -117,7 +131,7 @@ export async function parsePdf(bytes: Uint8Array, cmapUrl: URL): Promise<ParsedD
     if (pdf.missingCMaps.size > 0 || unmapped > total * MAX_UNMAPPED_RATIO) {
       builder.warn({ code: "file-corrupt", detail: String(unmapped) });
     }
-    return builder.finish("pdf", await readMetadataTitle(document));
+    return builder.finish("pdf", usefulTitle(info.title));
   } finally {
     await document.destroy();
   }

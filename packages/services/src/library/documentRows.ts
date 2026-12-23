@@ -21,6 +21,7 @@ export interface DateColumns {
 export interface DocumentRow extends DateColumns {
   id: string;
   source_kind: LibrarySourceKind;
+  source_key: string;
   source_path: string | null;
   source_url: string | null;
   source_state: LibrarySourceState;

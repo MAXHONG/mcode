@@ -212,7 +212,7 @@ async function generateWorkspaceTextImpl(
       metadata: {
         ...traceContextToLogContext(modelTraceContext),
         // 资料库的请求带有公司文档全文，不能写进本机的请求诊断记录。
-        ...(isLibraryQuery ? { skipTranscript: true } : {}),
+        ...(isLibraryQuery ? { skipTranscript: true, withholdErrorText: true } : {}),
       },
       modelCall: {
         operation:
