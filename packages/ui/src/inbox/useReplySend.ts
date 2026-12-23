@@ -2,7 +2,7 @@ import { useCallback, useEffect } from "react";
 import type { InboxItem, InboxMessage } from "@mcode/shared";
 import { toast } from "@/components/ui/toast.js";
 import type { StoredDraft } from "./draftSession.js";
-import { useInboxPage } from "./inboxPage.js";
+import { useInboxPage } from "./inboxContext.js";
 import { useConnectorText, useInboxText } from "./inboxText.js";
 import { useConfirmedSend } from "./useConfirmedSend.js";
 import { storedDraft } from "./useInboxDraft.js";

@@ -6,7 +6,7 @@ import {
   SelectValue,
 } from "@/components/ui/select.js";
 import type { InboxAccountState } from "@mcode/shared";
-import { useInboxPage } from "./inboxPage.js";
+import { useInboxPage } from "./inboxContext.js";
 import { useInboxText } from "./inboxText.js";
 
 /** Radix Select 不接受空字符串作为选项值。 */

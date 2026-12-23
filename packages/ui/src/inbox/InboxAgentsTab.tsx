@@ -14,7 +14,7 @@ import { reportInboxFailure, useInboxErrorToast } from "./inboxErrors.js";
 import { useInboxFormats } from "./inboxFormat.js";
 import { InboxIssueText } from "./InboxIssueText.js";
 import { useInboxMemory } from "./inboxMemory.js";
-import { useInboxPage } from "./inboxPage.js";
+import { useInboxPage } from "./inboxContext.js";
 import { useInboxText } from "./inboxText.js";
 import { useInboxServices } from "./useInboxServices.js";
 import { useSelectionFocus } from "./useSelectionFocus.js";

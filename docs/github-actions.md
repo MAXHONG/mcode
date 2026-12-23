@@ -6,15 +6,15 @@
 
 指向 `main` 的 PR 和 `main` 的每次推送都会自动运行，约 5～10 分钟：
 
-| 检查                              | 内容                                        | 拦住过的发版故障        |
-| --------------------------------- | ------------------------------------------- | ----------------------- |
-| Lint / architecture / typecheck   | `pnpm lint`、变更架构检查、`pnpm typecheck` | —                       |
-| Unit tests                        | 工程测试、Gemini 协议请求体测试             | —                       |
-| Windows MCP discovery             | Windows 上的 MCP 启动与连接池测试           | —                       |
-| Remote-dev server bundles         | 四个平台的远程开发组件                      | —                       |
-| CLI / Web bundle smoke test       | `pnpm build:mcode` 并真实启动 TUI / Web     | v3.15.6、v4.0.0、v4.0.1 |
-| Native daemon (linux / win / mac) | 三个系统分别编译 `mcode-cua-daemon`         | v4.0.14                 |
-| **PR checks**                     | 汇总，以上全部成功才通过                    | —                       |
+| 检查                              | 内容                                                              | 拦住过的发版故障        |
+| --------------------------------- | ----------------------------------------------------------------- | ----------------------- |
+| Lint / architecture / typecheck   | `pnpm lint`（含文件名大小写冲突）、变更架构检查、`pnpm typecheck` | v4.6.0                  |
+| Unit tests                        | 工程测试、Gemini 协议请求体测试                                   | —                       |
+| Windows MCP discovery             | Windows 上的 MCP 启动与连接池测试                                 | —                       |
+| Remote-dev server bundles         | 四个平台的远程开发组件                                            | —                       |
+| CLI / Web bundle smoke test       | `pnpm build:mcode` 并真实启动 TUI / Web                           | v3.15.6、v4.0.0、v4.0.1 |
+| Native daemon (linux / win / mac) | 三个系统分别编译 `mcode-cua-daemon`                               | v4.0.14                 |
+| **PR checks**                     | 汇总，以上全部成功才通过                                          | —                       |
 
 最后一列是打完标签才暴露、现在能在合并前发现的问题。
 

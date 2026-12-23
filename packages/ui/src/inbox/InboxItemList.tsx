@@ -7,7 +7,7 @@ import { cn } from "@/components/lib/utils.js";
 import { PanelChip, PanelEmpty, type PanelTone } from "@/panel-kit/index.js";
 import { isFirstReceive, isIncomplete } from "./InboxAccounts.js";
 import { useInboxFormats } from "./inboxFormat.js";
-import { useInboxPage } from "./inboxPage.js";
+import { useInboxPage } from "./inboxContext.js";
 import {
   type InboxText,
   noTextId,

@@ -11,7 +11,7 @@ import { InboxComposer } from "./InboxComposer.js";
 import { InboxIssueText } from "./InboxIssueText.js";
 import { InboxItemHeader } from "./InboxItemHeader.js";
 import { InboxMessages, useSplitMessages } from "./InboxMessages.js";
-import { useInboxPage } from "./inboxPage.js";
+import { useInboxPage } from "./inboxContext.js";
 import { useInboxText } from "./inboxText.js";
 import { useInboxItem } from "./useInboxItem.js";
 

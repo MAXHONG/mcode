@@ -10,7 +10,7 @@ import { InboxIssueText } from "./InboxIssueText.js";
 import { InboxItemDetail } from "./InboxItemDetail.js";
 import { InboxItemList } from "./InboxItemList.js";
 import { useInboxMemory } from "./inboxMemory.js";
-import { useInboxPage } from "./inboxPage.js";
+import { useInboxPage } from "./inboxContext.js";
 import { useInboxText } from "./inboxText.js";
 import { DEFAULT_INBOX_FILTERS, useInboxItems } from "./useInboxItems.js";
 import { useSelectionFocus } from "./useSelectionFocus.js";

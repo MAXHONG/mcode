@@ -21,7 +21,7 @@ import { InboxDialog } from "./InboxDialog.js";
 import { useInboxErrorToast } from "./inboxErrors.js";
 import { useInboxFormats } from "./inboxFormat.js";
 import { InboxIssueText } from "./InboxIssueText.js";
-import { useInboxPage } from "./inboxPage.js";
+import { useInboxPage } from "./inboxContext.js";
 import { InboxPlainText } from "./InboxPlainText.js";
 import { InboxRuleDialog } from "./InboxRuleDialog.js";
 import { InboxSectionPage } from "./InboxSectionPage.js";

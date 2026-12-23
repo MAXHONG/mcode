@@ -16,7 +16,7 @@ import { ModelConfigSelect } from "@/ModelConfigSelect.js";
 import { useOptionalTabStore } from "@/store/TabStoreProvider.js";
 import { InboxDialog } from "./InboxDialog.js";
 import { useInboxErrorToast } from "./inboxErrors.js";
-import { useInboxPage } from "./inboxPage.js";
+import { useInboxPage } from "./inboxContext.js";
 import { useInboxText } from "./inboxText.js";
 
 const NEVER_LOCKED = () => false;

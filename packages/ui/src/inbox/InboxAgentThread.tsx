@@ -22,7 +22,7 @@ import { AgentQuestionCard } from "./InboxAgentQuestion.js";
 import { reportInboxFailure } from "./inboxErrors.js";
 import { InboxIssueText } from "./InboxIssueText.js";
 import { useInboxMemory } from "./inboxMemory.js";
-import { useInboxPage } from "./inboxPage.js";
+import { useInboxPage } from "./inboxContext.js";
 import { InboxSendDialog } from "./InboxSendDialog.js";
 import { useInboxText } from "./inboxText.js";
 import { useConfirmedSend, type SendOutcome } from "./useConfirmedSend.js";

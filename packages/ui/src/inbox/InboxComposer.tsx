@@ -21,7 +21,7 @@ import { InboxDraftEditor } from "./InboxDraftEditor.js";
 import { useInboxErrorToast } from "./inboxErrors.js";
 import { InboxIssueText, InboxSendFailureText } from "./InboxIssueText.js";
 import { MessageBubble } from "./InboxMessages.js";
-import { useInboxPage } from "./inboxPage.js";
+import { useInboxPage } from "./inboxContext.js";
 import { useOpenLink } from "./InboxPlainText.js";
 import { InboxSendDialog } from "./InboxSendDialog.js";
 import { InboxSendStatus } from "./InboxSendStatus.js";

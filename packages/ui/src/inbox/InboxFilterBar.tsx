@@ -13,7 +13,7 @@ import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { SettingsSearchInput } from "@/settings/SettingsSearchInput.js";
 import { InboxAccountSelect } from "./InboxAccountSelect.js";
 import { useInboxFormats } from "./inboxFormat.js";
-import { useInboxPage } from "./inboxPage.js";
+import { useInboxPage } from "./inboxContext.js";
 import { useInboxText } from "./inboxText.js";
 import type { InboxCategoryFilter, InboxFilters } from "./useInboxItems.js";
 

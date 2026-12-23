@@ -19,7 +19,7 @@ import { useInboxMemory, type InboxTab } from "./inboxMemory.js";
 import { InboxMessagesTab } from "./InboxMessagesTab.js";
 import { InboxModelDialog } from "./InboxModelDialog.js";
 import { useInboxOverview } from "./inboxOverviewStore.js";
-import { InboxContext, type InboxPageContext } from "./inboxPage.js";
+import { InboxContext, type InboxPageContext } from "./inboxContext.js";
 import { InboxRulesTab } from "./InboxRulesTab.js";
 import { InboxSettingsTab } from "./InboxSettingsTab.js";
 import { useConnectorText, useInboxText } from "./inboxText.js";

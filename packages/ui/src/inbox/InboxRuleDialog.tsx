@@ -33,7 +33,7 @@ import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { InboxAccountSelect } from "./InboxAccountSelect.js";
 import { InboxConversationPicker } from "./InboxConversationPicker.js";
 import { InboxDialog } from "./InboxDialog.js";
-import { useInboxPage } from "./inboxPage.js";
+import { useInboxPage } from "./inboxContext.js";
 import { useConversationTitle, useInboxText } from "./inboxText.js";
 import { useRuleText, useWeekdayName, WEEK } from "./ruleText.js";
 

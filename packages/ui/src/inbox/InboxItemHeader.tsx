@@ -37,7 +37,7 @@ import { toast } from "@/components/ui/toast.js";
 import { PanelIconButton } from "@/panel-kit/index.js";
 import { useInboxErrorToast } from "./inboxErrors.js";
 import { useInboxFormats } from "./inboxFormat.js";
-import { useInboxPage } from "./inboxPage.js";
+import { useInboxPage } from "./inboxContext.js";
 import { isHttpsUrl } from "./plainText.js";
 import { useOpenLink } from "./InboxPlainText.js";
 import { CATEGORIES, useCategoryName, useConversationTitle, useInboxText } from "./inboxText.js";
