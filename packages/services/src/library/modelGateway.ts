@@ -1,10 +1,8 @@
 import { mkdir } from "node:fs/promises";
 import {
-  isBuiltinModelProviderId,
-  isStartPlanModelProviderId,
+  isSameProviderModel,
   LIBRARY_QUERY_SOURCES,
   LibraryError,
-  resolveModelProviderFamilyIdByProviderId,
   type LibraryIssueCode,
   type LibraryModelRef,
   type LibrarySettings,
@@ -13,6 +11,7 @@ import {
 import type { ServiceLogger } from "#src/logger/serviceLogger.js";
 import type { IMcodeAgentService } from "#src/mcode-agent/mcodeAgent.js";
 import type { IModelSelectionService } from "#src/model-provider/providerFacadeServices.js";
+import { untilAborted } from "./abort.js";
 import type { LibraryModelGateway, LibraryModelInfo, LibraryModelRequest } from "./catalog.js";
 
 interface LibraryModelGatewayDeps {
@@ -25,6 +24,8 @@ interface LibraryModelGatewayDeps {
 }
 
 interface ResolvedModel {
+  /** 用户在设置里选的；实际使用的连接可能因账号不同而换过。 */
+  chosen: LibraryModelRef;
   info: LibraryModelInfo;
   selection: ModelSelection;
 }
@@ -45,11 +46,17 @@ const ISSUE_BY_MODEL_ERROR: ReadonlyMap<unknown, LibraryIssueCode> = new Map([
   ["model_not_found", "model-unavailable"],
 ]);
 
+interface ActiveRequest {
+  purpose: LibraryModelRequest["purpose"];
+  chosen: LibraryModelRef;
+  revoked: AbortController;
+}
+
 export function createLibraryModelGateway(deps: LibraryModelGatewayDeps): LibraryModelGateway {
+  const active = new Set<ActiveRequest>();
+
   async function resolveModel(purpose: LibraryModelRequest["purpose"]): Promise<ResolvedModel> {
-    const settings = await deps.readSettings();
-    const chosen =
-      purpose === "answer" ? (settings.answerModel ?? settings.readerModel) : settings.readerModel;
+    const chosen = chosenModel(await deps.readSettings(), purpose);
     if (!chosen) throw new LibraryError("model-not-selected");
 
     // 一次取视图：候选模型和账号改写来自同一份快照，中途切换账号不会拼出两边都没有的组合。
@@ -57,7 +64,7 @@ export function createLibraryModelGateway(deps: LibraryModelGatewayDeps): Librar
       selection: { providerId: chosen.providerId, modelId: chosen.modelId },
     });
     const effective = view.effectiveSelection;
-    if (!effective || !isAllowedRewrite(chosen, effective)) {
+    if (!effective || !isSameProviderModel(chosen, effective)) {
       throw new LibraryError("model-unavailable");
     }
     const config = view.providers
@@ -70,6 +77,7 @@ export function createLibraryModelGateway(deps: LibraryModelGatewayDeps): Librar
     }
     const ref = { providerId: effective.providerId, modelId: effective.modelId };
     return {
+      chosen,
       info: {
         ref,
         contextWindow: config.properties.contextWindow,
@@ -87,14 +95,16 @@ export function createLibraryModelGateway(deps: LibraryModelGatewayDeps): Librar
 
     async generate(request) {
       request.signal.throwIfAborted();
-      const { info, selection } = await resolveModel(request.purpose);
+      const { chosen, info, selection } = await resolveModel(request.purpose);
       // 授权在每次请求前重读，工具能力可能随模型一起变了。
       if (request.tools?.length && !info.supportsToolCall) throw new LibraryError("model-no-tools");
 
       // 数据目录可能在两次请求之间更换，这里只取一次。
       const { workspaceDir } = deps;
       const deadline = AbortSignal.timeout(request.timeoutMs);
-      const signal = AbortSignal.any([request.signal, deadline]);
+      const entry = { purpose: request.purpose, chosen, revoked: new AbortController() };
+      const signal = AbortSignal.any([request.signal, deadline, entry.revoked.signal]);
+      active.add(entry);
       const startedAt = Date.now();
       try {
         await mkdir(workspaceDir, { recursive: true });
@@ -120,48 +130,43 @@ export function createLibraryModelGateway(deps: LibraryModelGatewayDeps): Librar
         };
       } catch (error) {
         request.signal.throwIfAborted();
-        const code = deadline.aborted ? "model-timeout" : issueOf(error);
+        const code = entry.revoked.signal.aborted
+          ? issueOf(entry.revoked.signal.reason)
+          : deadline.aborted
+            ? "model-timeout"
+            : issueOf(error);
         deps.logger.warn(undefined, "资料库模型请求失败", {
           purpose: request.purpose,
           code,
           durationMs: Date.now() - startedAt,
         });
         throw new LibraryError(code);
+      } finally {
+        active.delete(entry);
+      }
+    },
+
+    revoke(settings) {
+      for (const { purpose, chosen, revoked } of active) {
+        const next = chosenModel(settings, purpose);
+        if (next?.providerId === chosen.providerId && next.modelId === chosen.modelId) continue;
+        revoked.abort(new LibraryError(next ? "model-failed" : "model-not-selected"));
       }
     },
   };
 }
 
-/**
- * 用户选中的模型才允许看公司资料。解析时唯一可以接受的改写，是同一家的付费套餐换成当前账号的
- * 连接（个人版与团队版）；换到另一家或换成另一个模型都不算用户同意过。
- */
-function isAllowedRewrite(chosen: LibraryModelRef, effective: LibraryModelRef): boolean {
-  if (effective.modelId !== chosen.modelId) return false;
-  if (effective.providerId === chosen.providerId) return true;
-  return (
-    isPaidPlan(chosen.providerId) &&
-    isPaidPlan(effective.providerId) &&
-    resolveModelProviderFamilyIdByProviderId(chosen.providerId) ===
-      resolveModelProviderFamilyIdByProviderId(effective.providerId)
-  );
-}
-
-function isPaidPlan(providerId: string): boolean {
-  return isBuiltinModelProviderId(providerId) && !isStartPlanModelProviderId(providerId);
-}
-
-/** 拉起 CLI 进程的阶段不响应 signal；取消和截止时间不能等它。 */
-function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const abort = () => reject(signal.reason);
-    if (signal.aborted) abort();
-    else signal.addEventListener("abort", abort, { once: true });
-    void work.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
-  });
+function chosenModel(
+  settings: LibrarySettings,
+  purpose: LibraryModelRequest["purpose"],
+): LibraryModelRef | null {
+  return purpose === "answer"
+    ? (settings.answerModel ?? settings.readerModel)
+    : settings.readerModel;
 }
 
 function issueOf(error: unknown): LibraryIssueCode {
+  if (error instanceof LibraryError) return error.code;
   const { name, data } = (error ?? {}) as { name?: unknown; data?: { code?: unknown } | null };
   if (name === "McodeProtocolRequestTimeoutError") return "model-timeout";
   return ISSUE_BY_MODEL_ERROR.get(data?.code) ?? "model-failed";

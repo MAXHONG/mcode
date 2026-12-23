@@ -8,12 +8,12 @@ import { DocxNumbering } from "./docxNumbering.js";
 import { DocxStyles } from "./docxStyles.js";
 import {
   contentOf,
+  DOCX_FILTER,
   type DocxParagraph,
   type DocxTable,
   DocxTextReader,
-  SKIPPED_TAGS,
 } from "./docxText.js";
-import { child, readCoreTitle, readRelationships, readXmlTree } from "./xml.js";
+import { child, readCoreTitle, readRelationships, readXmlTree, type XmlNode } from "./xml.js";
 import type { ZipPackage } from "./zipPackage.js";
 
 type DocxItem =
@@ -49,23 +49,36 @@ function appendParagraph(
   const level = item.style.isTitle ? 1 : (item.style.heading ?? inferredLevel);
   if (level) builder.heading(anchor, level, item.text);
   else builder.text(anchor, item.text, item.label || item.style.isList ? "list" : "text");
+  for (const note of item.notes) builder.text(anchor, note);
+}
+
+function hasContent(node: XmlNode): boolean {
+  return node.children.some(
+    (item) => (item.name === "w:t" && item.text.trim()) || hasContent(item),
+  );
 }
 
 export async function parseDocx(zip: ZipPackage, mainPart: string): Promise<ParsedDocument> {
-  const root = await readXmlTree(zip, mainPart, SKIPPED_TAGS);
+  const root = await readXmlTree(zip, mainPart, DOCX_FILTER);
   const body = root && child(root, "w:body");
   if (!body) throw new LibraryError("file-corrupt");
   const relationships = [...(await readRelationships(zip, mainPart)).values()];
   const partOf = (type: string) =>
     relationships.find((relationship) => relationship.type.endsWith(`/${type}`))?.target ?? "";
-  const styles = new DocxStyles(await readXmlTree(zip, partOf("styles"), SKIPPED_TAGS));
+  const styles = new DocxStyles(await readXmlTree(zip, partOf("styles"), DOCX_FILTER));
   const numbering = new DocxNumbering(
-    await readXmlTree(zip, partOf("numbering"), SKIPPED_TAGS),
+    await readXmlTree(zip, partOf("numbering"), DOCX_FILTER),
     styles,
   );
-  const reader = new DocxTextReader(styles, numbering);
+  const notes = new Map<string, XmlNode>();
+  for (const kind of ["footnote", "endnote"]) {
+    const part = await readXmlTree(zip, partOf(`${kind}s`), DOCX_FILTER);
+    for (const note of part?.children ?? []) notes.set(`${kind}:${note.attributes["w:id"]}`, note);
+  }
+  const reader = new DocxTextReader(styles, numbering, notes);
 
   const items: DocxItem[] = [];
+  let unread = 0;
   let paragraphs = 0;
   let tables = 0;
   for (const node of contentOf(body)) {
@@ -75,7 +88,7 @@ export async function parseDocx(zip: ZipPackage, mainPart: string): Promise<Pars
     } else if (node.name === "w:tbl") {
       tables += 1;
       items.push({ kind: "table", index: tables, ...reader.table(node) });
-    }
+    } else if (node.name === "w:altChunk") unread += 1;
   }
 
   const styled = items.some((item) => item.kind === "paragraph" && item.style.heading && item.text);
@@ -95,5 +108,9 @@ export async function parseDocx(zip: ZipPackage, mainPart: string): Promise<Pars
   if (builder.isEmpty && [...zip.names].some((name) => name.startsWith("word/media/"))) {
     throw new LibraryError("needs-ocr");
   }
+  builder.checkImages(reader.images);
+  const comments = await readXmlTree(zip, partOf("comments"), DOCX_FILTER);
+  unread += reader.unread + (comments?.children.filter(hasContent).length ?? 0);
+  if (unread > 0) builder.warn({ code: "parts-unread", detail: String(unread) });
   return builder.finish("docx", title ?? (await readCoreTitle(zip)));
 }

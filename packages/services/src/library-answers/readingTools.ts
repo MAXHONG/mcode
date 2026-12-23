@@ -1,7 +1,7 @@
-import type { LibraryTableFilter } from "#src/library/catalog.js";
+import type { LibraryTableFilter, LibraryTableResult } from "#src/library/catalog.js";
 import { withAbort } from "./abort.js";
-import { clipText, EntryList, localDate, oneLine } from "./resultText.js";
-import type { SourceDocument, SourceRegistry } from "./sourceRegistry.js";
+import { clipText, EntryList, listText, localDate, oneLine } from "./resultText.js";
+import type { SourceRegistry } from "./sourceRegistry.js";
 import {
   type AnswerToolContext,
   compose,
@@ -16,7 +16,12 @@ import {
 import type { AnswerToolInput } from "./toolSchemas.js";
 
 const ROW_LIMIT = 100;
-const CELL_CHARS = 200;
+/** 行数越少，每个单元格能显示的字越多；周报常把几件事写在一个单元格里。 */
+const CELL_CHARS = [
+  { rows: 3, chars: 2_000 },
+  { rows: 15, chars: 600 },
+  { rows: ROW_LIMIT, chars: 200 },
+] as const;
 
 type TableFilterInput = NonNullable<AnswerToolInput<"query_table">["filters"]>[number];
 
@@ -24,12 +29,10 @@ export async function readSection(
   input: AnswerToolInput<"read_section">,
   { catalog, registry, maxChars, signal }: AnswerToolContext,
 ): Promise<string> {
-  const target = documentOf(input.document, registry);
   const section = await withAbort(
     catalog.readSection(
       {
-        documentId: target.id,
-        anchor: input.at ? anchorOf(input.at, target, registry) : null,
+        ...sectionOf(input, registry),
         maxChars: entryRoom(maxChars),
       },
       signal,
@@ -81,66 +84,99 @@ export async function queryTable(
   );
   const { document, columns } = result;
   const entries = new EntryList(entryRoom(maxChars));
-  for (const { anchor, cells } of result.rows) {
-    // 与 Markdown 表格的一行写法一致，以后追问时还能在原文里核对到。
-    const text = cells.map((cell) => clipText(oneLine(cell), CELL_CHARS)).join(" | ");
-    const place = { anchor, section: result.table, text };
-    if (!entries.add(text, () => `[${registry.addOriginal(document, place)}]`)) break;
-  }
+  const cellChars = CELL_CHARS.find(({ rows }) => result.rows.length <= rows)?.chars ?? 200;
+  let clipped = 0;
+  const addRow = (prefix: string, row: { anchor: string; cells: string[] }): boolean => {
+    const cells = row.cells.map(oneLine);
+    const long = cells.filter((cell) => cell.length > cellChars).length;
+    const shown = cells.map((cell) =>
+      cell.length > cellChars ? `${clipText(cell, cellChars)}…（未显示完）` : cell,
+    );
+    // 登记的摘录与 Markdown 表格的一行写法一致，以后追问时还能在原文里核对到。
+    const place = { anchor: row.anchor, section: result.table, text: cells.join(" | ") };
+    const added = entries.add(
+      `${prefix}${shown.join(" | ")}`,
+      () => `[${registry.addOriginal(document, place)}]`,
+    );
+    if (added) clipped += long;
+    return added;
+  };
+  const summaries = result.summaryRows.filter((row) => addRow("合计行：", row)).length;
+  for (const row of result.rows) if (!addRow("", row)) break;
+  const listed = entries.count - summaries;
   const table = registry.addTable(document, result.table);
   const others = result.tables.filter((item) => item.name !== result.table);
   const notes = [
     `[${table}] ${titleOf(document, registry)}｜表“${oneLine(result.table)}”：共 ${result.rowCount} 行，符合条件 ${result.matched} 行（程序统计，数量以此为准）。`,
-    ...(filters.length > 0 ? [`条件：${filters.map(filterText).join("；")}`] : []),
+    ...(filters.length > 0
+      ? [
+          `条件：${filters
+            .map((filter, index) => filterText({ ...filter, column: result.filterColumns[index]! }))
+            .join("；")}`,
+        ]
+      : []),
+    ...(result.blank > 0
+      ? [
+          `另有 ${result.blank} 行没有填写条件要用的日期或数字，不能判断是否符合，没有算进去，回答时要说明。`,
+        ]
+      : []),
     ...(result.unrecognized > 0
       ? [
           `另有 ${result.unrecognized} 行的日期或数字识别不了（例如没写年份、写着“待定”），没有算进去，回答时要说明。`,
         ]
       : []),
+    ...(result.hidden > 0
+      ? [`其中 ${result.hidden} 行在原表里是隐藏的，已经算进去，回答时要说明。`]
+      : []),
+    ...(result.summaryCount > 0
+      ? [`表里有 ${result.summaryCount} 行是合计或小计，不是记录，没有算进上面的行数。`]
+      : []),
+    ...(clipped > 0
+      ? [`有 ${clipped} 个单元格太长，没有显示完；用 read_section 读那一行的来源编号可以看到全文。`]
+      : []),
     ...(result.truncated ? ["这张表太大，只读到一部分，实际数量可能更多。"] : []),
-    `列：${clipText(columns.map(oneLine).join(" | "), noteRoom(maxChars))}`,
+    `列：${listText(columns.map(oneLine), " | ", noteRoom(maxChars) * 2)}`,
     ...(result.groups.length > 0
       ? [
-          `按“${input.group_by}”分组：${clipText(
-            result.groups
-              .map(({ value, count }) => `${oneLine(value) || "（空）"} ${count}`)
-              .join("；"),
-            noteRoom(maxChars) * 2,
+          `按“${result.groupColumn}”分组，共 ${result.groups.length} 组：${listText(
+            result.groups.map(({ value, count }) => `${oneLine(value) || "（空）"} ${count}`),
+            "；",
+            noteRoom(maxChars) * 3,
           )}`,
         ]
       : []),
     ...(others.length > 0
-      ? [
-          `这份文档的其他表：${clipText(
-            others
-              .map(
-                ({ name, columns: names, rowCount }) =>
-                  `“${oneLine(name)}”（${rowCount} 行；列：${names.map(oneLine).join("、")}）`,
-              )
-              .join("；"),
-            noteRoom(maxChars),
-          )}`,
-        ]
+      ? [`这份文档的其他表：${otherTables(others, noteRoom(maxChars) * 2)}`]
       : []),
-    ...(entries.count < result.matched
-      ? [`下面列出前 ${entries.count} 行，要看其余的行请增加筛选条件。`]
-      : []),
+    ...(listed < result.matched ? [`下面列出前 ${listed} 行，要看其余的行请增加筛选条件。`] : []),
   ];
   return compose(notes, entries);
 }
 
-function anchorOf(at: string, target: SourceDocument, registry: SourceRegistry): string | null {
-  const label = withoutBrackets(at).toUpperCase();
-  if (!/^S\d+$/u.test(label)) return at;
-  const source = registry.source(label);
-  if (!source) throw new ToolInputError("没有这个来源编号。只能用工具结果里出现过的编号。");
-  if (source.documentId !== target.id) {
-    const owner = registry.documentLabel(registry.document(source.documentId)!);
-    throw new ToolInputError(
-      `${label} 在 ${owner} 里，不在 ${registry.documentLabel(target)} 里。`,
-    );
+/** 先保证每张表的名字都在，放得下时再写列名。 */
+function otherTables(tables: LibraryTableResult["tables"], max: number): string {
+  const names = tables.map(({ name, rowCount }) => `“${oneLine(name)}”（${rowCount} 行）`);
+  const detailed = tables.map(
+    ({ name, columns, rowCount }) =>
+      `“${oneLine(name)}”（${rowCount} 行；列：${columns.map(oneLine).join("、")}）`,
+  );
+  if (detailed.join("；").length <= max) return detailed.join("；");
+  return `${listText(names, "、", max)}。列名放不下，用 table 指定一张表再查可以看到。`;
+}
+
+/** 追问时模型只看得到前面答案里的来源编号，不知道文档编号，所以来源编号自己就能定位。 */
+function sectionOf(
+  { document, at }: AnswerToolInput<"read_section">,
+  registry: SourceRegistry,
+): { documentId: string; anchor: string | null } {
+  const label = at ? withoutBrackets(at).toUpperCase() : "";
+  if (/^S\d+$/u.test(label)) {
+    const source = registry.source(label);
+    if (!source) throw new ToolInputError("没有这个来源编号。只能用工具结果里出现过的编号。");
+    return { documentId: source.documentId, anchor: source.anchor };
   }
-  return source.anchor;
+  if (!document) throw new ToolInputError("请用 document 写明读哪份文档，例如 D1。");
+  return { documentId: documentOf(document, registry).id, anchor: at ?? null };
 }
 
 function filterOf(filter: TableFilterInput): LibraryTableFilter {

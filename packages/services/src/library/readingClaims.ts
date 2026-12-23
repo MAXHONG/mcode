@@ -14,6 +14,7 @@ import { type ReadPoint, replaceReadPoints } from "./pointStore.js";
 export const CLAIM_STALE_MS = 2 * 60_000;
 /** 临时错误的重试间隔；用完后标为 failed。 */
 const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000] as const;
+export const MAX_READ_RETRIES = RETRY_DELAYS_MS.length;
 
 export interface ReadingClaim {
   documentId: string;

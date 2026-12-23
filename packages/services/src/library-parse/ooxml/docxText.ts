@@ -1,20 +1,24 @@
 import type { DocxNumbering, NumberingLabel } from "./docxNumbering.js";
 import type { DocxStyles, ParagraphStyle } from "./docxStyles.js";
-import { child, childValue, type XmlNode } from "./xml.js";
+import { symbolText } from "./docxSymbols.js";
+import { child, childValue, isOn, localName, type XmlFilter, type XmlNode } from "./xml.js";
 import type { CellMerge } from "../tableShape.js";
 
 /** 读树时就丢弃的标签：格式、域代码，以及 mc:Fallback（与 mc:Choice 内容重复）。 */
-export const SKIPPED_TAGS: ReadonlySet<string> = new Set([
-  "w:rPr",
-  "w:sectPr",
-  "w:instrText",
-  "w:delText",
-  "w:tblPr",
-  "w:tblGrid",
-  "w:sdtPr",
-  "w:rt",
-  "mc:Fallback",
-]);
+export const DOCX_FILTER: XmlFilter = {
+  skipped: new Set([
+    "w:sectPr",
+    "w:instrText",
+    "w:delText",
+    "w:tblPr",
+    "w:tblGrid",
+    "w:sdtPr",
+    "w:rt",
+    "mc:Fallback",
+  ]),
+  // 文字格式里只有删除线影响内容；段落标记上的 del、moveFrom 说明整段已被修订删除。
+  only: { "w:rPr": new Set(["w:strike", "w:dstrike", "w:del", "w:moveFrom"]) },
+};
 /** 修订里已删除或移走的内容。 */
 const REMOVED_TAGS: ReadonlySet<string> = new Set(["w:del", "w:moveFrom"]);
 /** 只起包裹作用、内容照常显示的标签。 */
@@ -26,24 +30,12 @@ const WRAPPERS: ReadonlySet<string> = new Set([
   "w:ins",
   "w:moveTo",
 ]);
-/** 审批表常用 Wingdings 符号当复选框，字符本身在私有区，不换掉就看不出是否勾选。 */
-const SYMBOLS: Readonly<Record<string, string>> = {
-  "Wingdings:FE": "☑",
-  "Wingdings:FD": "☒",
-  "Wingdings:FC": "✓",
-  "Wingdings:FB": "✗",
-  "Wingdings:A8": "☐",
-  "Wingdings:6F": "☐",
-  "Wingdings 2:52": "☑",
-  "Wingdings 2:54": "☒",
-  "Wingdings 2:50": "✓",
-  "Wingdings 2:A3": "☐",
-};
-
 export interface DocxParagraph {
   text: string;
   style: ParagraphStyle;
   label: NumberingLabel | null;
+  /** 这一段引用的脚注、尾注，含“[注1]”标记。 */
+  notes: string[];
 }
 
 export interface DocxTable {
@@ -51,10 +43,23 @@ export interface DocxTable {
   merges: CellMerge[];
 }
 
-function symbolText(node: XmlNode): string {
-  const font = node.attributes["w:font"] ?? "";
-  const code = Number.parseInt(node.attributes["w:char"] ?? "", 16) & 0xff;
-  return SYMBOLS[`${font}:${code.toString(16).toUpperCase()}`] ?? "";
+/** 比这更小的多半是徽标、图标或签名，不提示有内容没读到。单位 EMU，约 8 × 5 厘米。 */
+const MIN_IMAGE_WIDTH = 2_880_000;
+const MIN_IMAGE_HEIGHT = 1_800_000;
+
+function findLocal(node: XmlNode, name: string): XmlNode | undefined {
+  for (const item of node.children) {
+    if (localName(item.name) === name) return item;
+    const found = findLocal(item, name);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/** 段落标记被修订删除或移走，且没有剩下文字时，整段在接受修订后不存在。 */
+function isRemovedMark(properties: XmlNode | undefined): boolean {
+  const mark = child(properties, "w:rPr");
+  return mark?.children.some((item) => REMOVED_TAGS.has(item.name)) ?? false;
 }
 
 /** 展开包裹标签后，返回指定名称的直接内容。 */
@@ -65,17 +70,35 @@ export function* contentOf(node: XmlNode): Generator<XmlNode> {
   }
 }
 
+/** 脚注、尾注的正文，按 `footnote:3` 这样的键查找。 */
+export type DocxNotes = ReadonlyMap<string, XmlNode>;
+
 export class DocxTextReader {
+  /** 正文里较大的图片数。 */
+  images = 0;
+  /** 图表、SmartArt 和嵌入文档：文字存在别的部件里，没有读取。 */
+  unread = 0;
+  #noteCount = 0;
+  #notes: string[] = [];
+
   constructor(
     private readonly styles: DocxStyles,
     private readonly numbering: DocxNumbering,
+    private readonly notes: DocxNotes,
   ) {}
 
   paragraph(node: XmlNode): DocxParagraph {
-    const style = this.styles.resolve(child(node, "w:pPr"));
-    const label = this.numbering.next(style.numbering, style.styleIds);
+    const properties = child(node, "w:pPr");
+    const style = this.styles.resolve(properties);
+    const outer = this.#notes;
+    this.#notes = [];
+    // 编号要在读内容之前取：文本框里的段落排在它后面。
+    const removed = isRemovedMark(properties) && !this.#hasText(node);
+    const label = removed ? null : this.numbering.next(style.numbering, style.styleIds);
     const text = this.#runs(node).trim();
-    return { text: text && label ? label.prefix + text : text, style, label };
+    const notes = this.#notes;
+    this.#notes = outer;
+    return { text: text && label ? label.prefix + text : text, style, label, notes };
   }
 
   table(node: XmlNode): DocxTable {
@@ -116,12 +139,50 @@ export class DocxTextReader {
   #cell(cell: XmlNode): string {
     const lines: string[] = [];
     for (const item of contentOf(cell)) {
-      if (item.name === "w:p") lines.push(this.paragraph(item).text);
-      else if (item.name === "w:tbl") {
+      if (item.name === "w:p") {
+        const { text, label, notes } = this.paragraph(item);
+        // “序号”列常常只有自动编号，没有文字。
+        lines.push(text || (label?.prefix.trim() ?? ""), ...notes);
+      } else if (item.name === "w:tbl") {
         for (const row of this.table(item).cells) lines.push(row.filter(Boolean).join(" "));
       }
     }
     return lines.filter(Boolean).join("\n");
+  }
+
+  /** 修订后还有没有内容；只用来判断整段是否已删除。 */
+  #hasText(node: XmlNode): boolean {
+    return node.children.some((item) => {
+      if (REMOVED_TAGS.has(item.name) || item.name === "w:pPr") return false;
+      return item.name === "w:t" ? item.text.trim() !== "" : this.#hasText(item);
+    });
+  }
+
+  #note(node: XmlNode, kind: "footnote" | "endnote"): string {
+    const note = this.notes.get(`${kind}:${node.attributes["w:id"]}`);
+    if (!note) return "";
+    this.#noteCount += 1;
+    const marker = `[注${this.#noteCount}]`;
+    const lines: string[] = [];
+    for (const item of contentOf(note)) {
+      if (item.name === "w:p") lines.push(this.paragraph(item).text);
+      else if (item.name === "w:tbl")
+        lines.push(...this.table(item).cells.map((row) => row.join(" ")));
+    }
+    this.#notes.push(`${marker} ${lines.filter(Boolean).join("\n")}`);
+    return marker;
+  }
+
+  #countDrawing(node: XmlNode): void {
+    if (findLocal(node, "relIds") || findLocal(node, "chart")) {
+      this.unread += 1;
+      return;
+    }
+    if (!findLocal(node, "blip") && !findLocal(node, "imagedata")) return;
+    const size = findLocal(node, "extent")?.attributes;
+    const isSmall =
+      size && (Number(size.cx) < MIN_IMAGE_WIDTH || Number(size.cy) < MIN_IMAGE_HEIGHT);
+    if (!isSmall) this.images += 1;
   }
 
   /** 段落里的可见文字。文本框等嵌套段落另起一行。 */
@@ -149,9 +210,31 @@ export class DocxTextReader {
           break;
         case "w:pPr":
           break;
-        case "w:p":
-          text += `\n${this.paragraph(item).text}\n`;
+        case "w:r": {
+          const properties = child(item, "w:rPr");
+          const inner = this.#runs(item);
+          // 用删除线作废旧标准很常见，不标出来就会多出一个看似有效的数字。
+          const struck =
+            isOn(child(properties, "w:strike")) || isOn(child(properties, "w:dstrike"));
+          text += struck && inner.trim() ? `~~${inner}~~` : inner;
           break;
+        }
+        case "w:footnoteReference":
+          text += this.#note(item, "footnote");
+          break;
+        case "w:endnoteReference":
+          text += this.#note(item, "endnote");
+          break;
+        case "w:drawing":
+        case "w:pict":
+          this.#countDrawing(item);
+          text += this.#runs(item);
+          break;
+        case "w:p": {
+          const nested = this.paragraph(item);
+          text += `\n${[nested.text, ...nested.notes].join("\n")}\n`;
+          break;
+        }
         case "w:tbl":
           for (const row of this.table(item).cells) text += `\n${row.filter(Boolean).join(" ")}\n`;
           break;
@@ -159,6 +242,7 @@ export class DocxTextReader {
           if (!REMOVED_TAGS.has(item.name)) text += this.#runs(item);
       }
     }
-    return text;
+    // 同一段删除线文字常被拆成好几个片段。
+    return text.replaceAll("~~~~", "");
   }
 }

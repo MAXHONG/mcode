@@ -1841,7 +1841,8 @@ const enUS: Record<string, string> = {
   "bots.newBot.providerDescription.weixin": "Scan to log in; first message activates.",
   "bots.newBot.providerDescription.feishu": "Scan to create an app, then bind by message.",
   "bots.newBot.providerDescription.lark": "Scan to create an app, then bind by message.",
-  "bots.newBot.providerDescription.dingtalk": "Enter internal app credentials, then bind by message.",
+  "bots.newBot.providerDescription.dingtalk":
+    "Enter internal app credentials, then bind by message.",
   "bots.newBot.providerDescription.webhook":
     "Receive callbacks from your own system and optionally push replies back.",
   "bots.newBot.providerDescription.discord": "Discord bot integration is planned.",
@@ -1860,7 +1861,8 @@ const enUS: Record<string, string> = {
     "Credentials are saved after scan; the first Weixin message activates the chat.",
   "bots.providerSettings.feishu": "Scan to get app credentials.",
   "bots.providerSettings.lark": "Scan to get app credentials.",
-  "bots.providerSettings.dingtalk": "Enter the DingTalk app Client ID and Client Secret (Stream mode).",
+  "bots.providerSettings.dingtalk":
+    "Enter the DingTalk app Client ID and Client Secret (Stream mode).",
   "bots.providerSettings.webhook":
     "Webhook uses a callback secret for inbound requests and an optional outbound URL for replies.",
   "bots.providerSettings.discord": "Discord support is not available yet.",
@@ -1905,7 +1907,8 @@ const enUS: Record<string, string> = {
   "bots.botTokenDescription.feishu": "Scan to get app credentials.",
   "bots.botTokenDescription.lark": "Scan to get app credentials.",
   "bots.botTokenDescription.weixin": "Credentials are saved after scan.",
-  "bots.botTokenDescription.dingtalk": "Save the app credentials, then send the bind command in a DingTalk direct chat.",
+  "bots.botTokenDescription.dingtalk":
+    "Save the app credentials, then send the bind command in a DingTalk direct chat.",
   "bots.botTokenDescription.webhook": "Used to connect this webhook bot.",
   "bots.telegramBotFatherQrAlt": "Telegram BotFather QR code",
   "bots.telegramBotFatherScanHint": "Scan to open BotFather, create a bot, and paste the token.",
@@ -1951,7 +1954,8 @@ const enUS: Record<string, string> = {
   "bots.runtime.dingtalkStreamConnecting": "DingTalk Stream is connecting.",
   "bots.runtime.dingtalkStreamRunning": "DingTalk Stream is running.",
   "bots.runtime.dingtalkStreamStopped": "DingTalk Stream is stopped.",
-  "bots.runtime.dingtalkStreamHandledElsewhere": "DingTalk Stream is handled by another Mcode window.",
+  "bots.runtime.dingtalkStreamHandledElsewhere":
+    "DingTalk Stream is handled by another Mcode window.",
   "bots.runtime.dingtalkStreamFailed": "DingTalk Stream failed; retrying.",
   "bots.runtime.botDisabled": "Bot is disabled.",
   "bots.scanQrCode": "Scan QR code",
@@ -3037,7 +3041,8 @@ const enUS: Record<string, string> = {
   "updateDialog.installerSignatureInvalid":
     "The installer’s digital signature is invalid. Installation was blocked.",
   "updateDialog.retryVerification": "Retry verification",
-  "updateDialog.installingUpdate": "Installing the update. Confirm in the system authorization dialog…",
+  "updateDialog.installingUpdate":
+    "Installing the update. Confirm in the system authorization dialog…",
   "updateDialog.retryInstall": "Retry install",
   "updateDialog.restartNow": "Restart now",
   "updateDialog.copyManualCommand": "Copy install command",
@@ -3480,8 +3485,10 @@ const enUS: Record<string, string> = {
   "webRemoteControl.relay.label": "Relay server",
   "webRemoteControl.relay.mcode": "Mcode self-hosted (recommended)",
   "webRemoteControl.relay.zai": "Z.ai official (fallback)",
-  "webRemoteControl.relay.switchedMcode": "Switched to the Mcode self-hosted relay. Scan the new QR code.",
-  "webRemoteControl.relay.switchedZai": "Switched to the Z.ai official relay. Scan the new QR code.",
+  "webRemoteControl.relay.switchedMcode":
+    "Switched to the Mcode self-hosted relay. Scan the new QR code.",
+  "webRemoteControl.relay.switchedZai":
+    "Switched to the Z.ai official relay. Scan the new QR code.",
   "webRemoteControl.refreshQr": "Refresh QR",
   "webRemoteControl.refreshQr.confirmTitle": "Refresh QR code?",
   "webRemoteControl.refreshQr.confirmDescription":
@@ -4650,7 +4657,8 @@ const enUS: Record<string, string> = {
   "settings.mcp.catalog.tools": "Tools",
   "settings.mcp.form.argsHint": "Quote paths with spaces, or paste a JSON array of strings.",
   "settings.mcp.form.invalidArgs": "Close the quotes or enter a valid JSON array of strings.",
-  "settings.mcp.writeFailed": "Could not save MCP settings. Check the connection and file permissions, then try again.",
+  "settings.mcp.writeFailed":
+    "Could not save MCP settings. Check the connection and file permissions, then try again.",
   "settings.mcp.catalog.toggle": "Tools for {name} · {total}",
   "settings.mcp.catalog.disabled": "Disabled",
   "settings.mcp.catalog.authorization": "Sign-in needed",
@@ -4662,13 +4670,16 @@ const enUS: Record<string, string> = {
   "settings.mcp.catalog.connected": "Connected",
   "settings.mcp.catalog.disabledHint": "Enable this server to see its tools.",
   "settings.mcp.catalog.authorizationHint": "Finish signing in. Tools will appear when connected.",
-  "settings.mcp.catalog.untrustedHint": "Review and trust the workspace configuration, then refresh.",
+  "settings.mcp.catalog.untrustedHint":
+    "Review and trust the workspace configuration, then refresh.",
   "settings.mcp.catalog.connectingHint": "Discovering tools. This list will update automatically.",
   "settings.mcp.catalog.errorHint": "Check the error details, then refresh to retry.",
-  "settings.mcp.catalog.unknownHint": "Refresh to check the server. Check the active scope if two servers share this name.",
+  "settings.mcp.catalog.unknownHint":
+    "Refresh to check the server. Check the active scope if two servers share this name.",
   "settings.mcp.catalog.disconnectedHint": "Refresh to reconnect.",
   "settings.mcp.catalog.empty": "Connected. This server advertises no tools.",
-  "settings.mcp.catalog.legacy": "This agent reports counts only. Update the agent and refresh to see tool names.",
+  "settings.mcp.catalog.legacy":
+    "This agent reports counts only. Update the agent and refresh to see tool names.",
   "settings.mcp.catalog.search": "Search by name or description",
   "settings.mcp.catalog.appOnly": "App only",
   "settings.mcp.catalog.noMatches": "No matching tools",
@@ -9699,7 +9710,7 @@ const enUS: Record<string, string> = {
   "library.answer.askAgain": "Ask again",
   "library.answer.cancelled": "Stopped",
   "library.answer.truncated":
-    "The answer was too long and got cut off. Try asking for less at a time.",
+    "There was too much to cover, so this answer may be incomplete. Try asking for less at a time.",
   "library.answer.copy": "Copy",
   "library.answer.copied": "Copied",
   "library.answer.copyFailed": "Couldn't copy. Select the text and copy it yourself.",
@@ -9773,6 +9784,10 @@ const enUS: Record<string, string> = {
     "This is too long for the model. Break it into smaller parts or choose a model that handles longer content.",
   "library.issue.content-truncated":
     "There's too much content, so only part of it was organized. Split the file and import again.",
+  "library.issue.parts-unread":
+    "Some of this file is in images, comments, or embedded objects, and that text wasn't read. If you need it, convert it to selectable text and import again.",
+  "library.issue.points-unmatched":
+    "Some of what the model wrote didn't match the document, so it was left out of the key points. Answers will check the original file instead. You can also process it again.",
   "library.issue.not-found":
     "This content can't be found. It may have been deleted, or the original has changed.",
   "library.issue.conflict":

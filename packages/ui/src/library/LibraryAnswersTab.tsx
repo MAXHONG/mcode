@@ -16,6 +16,7 @@ import { LibraryConversationList } from "./LibraryConversationList.js";
 import type { LibraryCoverageGroup } from "./LibraryCoverageNote.js";
 import { libraryIssueText, useLibraryErrorToast } from "./libraryErrors.js";
 import type { LibraryOriginalTarget } from "./LibraryOriginalPanel.js";
+import { useRememberedState } from "./libraryPageMemory.js";
 import { LibraryEmpty, LibraryNotice } from "./LibraryParts.js";
 import { LibraryQuestionInput } from "./LibraryQuestionInput.js";
 import { LibraryThread } from "./LibraryThread.js";
@@ -52,7 +53,10 @@ export function LibraryAnswersTab({
   const { answers } = useLibraryServices();
   const showError = useLibraryErrorToast();
   const requestConfirmation = useConfirmDialog();
-  const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
+  const [drafts, setDrafts] = useRememberedState<Readonly<Record<string, string>>>(
+    "question-drafts",
+    {},
+  );
   const [sending, setSending] = useState(false);
   const [focusKey, setFocusKey] = useState(0);
   // 只影响窄屏：列表和问答轮流占满一栏。
@@ -80,8 +84,12 @@ export function LibraryAnswersTab({
   const canAsk = hasDocuments && hasModel && !answering && !sending;
 
   /** 没整理好的文档可能在排队，也可能是整理失败，跳到此刻能看到它们的筛选。 */
-  const showCoverage = (group: LibraryCoverageGroup) =>
-    onShowDocuments(group === "notReady" && overview.counts.queued > 0 ? "queued" : "attention");
+  const showCoverage = (group: LibraryCoverageGroup) => {
+    const { queued, reading } = overview.counts;
+    if (group !== "notReady" || queued + reading === 0) onShowDocuments("attention");
+    // 正在整理的文档不属于任何一个筛选。
+    else onShowDocuments(queued > 0 ? "queued" : "all");
+  };
 
   const open = (id: string | null) => {
     onConversationChange(id);

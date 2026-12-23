@@ -22,44 +22,17 @@ const SKIPPED = new Set([
   "select",
   "textarea",
 ]);
-const INLINE = new Set([
-  "a",
-  "abbr",
-  "b",
-  "bdi",
-  "bdo",
-  "big",
-  "br",
-  "cite",
-  "code",
-  "data",
-  "del",
-  "dfn",
-  "em",
-  "font",
-  "i",
-  "img",
-  "ins",
-  "kbd",
-  "label",
-  "mark",
-  "q",
-  "ruby",
-  "rb",
-  "s",
-  "samp",
-  "small",
-  "span",
-  "strike",
-  "strong",
-  "sub",
-  "sup",
-  "time",
-  "tt",
-  "u",
-  "var",
-  "wbr",
-]);
+/** 其余标签都按行内处理：Word 另存的网页里有 <st1:date> 这类自造标签，不能把一句话拆开。 */
+const BLOCK = new Set(
+  (
+    "address article aside blockquote body caption center col colgroup dd details dialog dir div dl " +
+    "dt fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 header hr html " +
+    "legend li listing main menu nav noframes ol optgroup option p plaintext pre search section " +
+    "summary table tbody td tfoot th thead tr ul xmp"
+  ).split(" "),
+);
+/** 作废的文字要标出来，否则会多出一个看似有效的数字。 */
+const STRUCK = new Set(["del", "s", "strike"]);
 const MAX_LIST_CHARS = 2_000;
 const MAX_SPAN = 1_000;
 
@@ -105,7 +78,8 @@ function visibleText(node: Tree.ChildNode, preformatted = false): string {
     .map((child) => visibleText(child, preformatted || node.tagName === "pre"))
     .join("");
   if (node.tagName === "td" || node.tagName === "th") return `${inner} `;
-  return INLINE.has(node.tagName) ? inner : `\n${inner}\n`;
+  if (STRUCK.has(node.tagName) && inner.trim()) return `~~${inner}~~`;
+  return BLOCK.has(node.tagName) ? `\n${inner}\n` : inner;
 }
 
 function blockText(node: Tree.ChildNode): string {
@@ -190,7 +164,17 @@ function readGrid(rows: readonly Tree.Element[]) {
   return { cells: cells.map((row) => Array.from(row, (cell) => cell ?? "")), merges, truncated };
 }
 
-const LAYOUT_CONTENT = new Set(["table", "h1", "h2", "h3", "h4", "h5", "h6"]);
+const NESTED_TABLE = new Set(["table"]);
+const HEADINGS = new Set(["h1", "h2", "h3", "h4", "h5", "h6"]);
+
+/** 邮件和旧网页用表格排版：只有一列、里面还有表格，或者一半以上的单元格带标题。 */
+function isLayoutTable(rows: readonly Tree.Element[]): boolean {
+  const cells = rows.flatMap(childrenOf);
+  if (Math.max(0, ...rows.slice(0, 200).map((row) => childrenOf(row).length)) < 2) return true;
+  if (cells.some((cell) => hasDescendant(cell, NESTED_TABLE))) return true;
+  const withHeading = cells.filter((cell) => hasDescendant(cell, HEADINGS)).length;
+  return withHeading > 0 && withHeading * 2 >= cells.length;
+}
 
 class HtmlReader {
   #inline = "";
@@ -214,11 +198,11 @@ class HtmlReader {
     }
     if (!isElement(node) || SKIPPED.has(node.tagName)) return;
     const name = node.tagName;
-    if (INLINE.has(name) && !hasBlockContent(node)) {
+    if (!BLOCK.has(name) && !hasBlockContent(node)) {
       this.#append(node, visibleText(node));
       return;
     }
-    if (INLINE.has(name)) {
+    if (!BLOCK.has(name)) {
       for (const child of node.childNodes) this.#visit(child);
       return;
     }
@@ -278,9 +262,7 @@ class HtmlReader {
 
   #table(table: Tree.Element): void {
     const allRows = rowsOf(table);
-    const widest = Math.max(0, ...allRows.slice(0, 200).map((row) => childrenOf(row).length));
-    // 邮件和旧网页用表格排版：只有一列，或单元格里还有标题和表格时，按普通内容读。
-    if (widest < 2 || allRows.some((row) => hasDescendant(row, LAYOUT_CONTENT))) {
+    if (isLayoutTable(allRows)) {
       for (const row of allRows) {
         for (const cell of childrenOf(row)) {
           for (const child of cell.childNodes) this.#visit(child);
@@ -320,7 +302,7 @@ class HtmlReader {
 
 /** 编辑器常把段落、表格包在 <a> 或 <span> 里，这时按块级内容读。 */
 function hasBlockContent(element: Tree.Element): boolean {
-  return childrenOf(element).some((child) => !INLINE.has(child.tagName) || hasBlockContent(child));
+  return childrenOf(element).some((child) => BLOCK.has(child.tagName) || hasBlockContent(child));
 }
 
 function findElement(nodes: readonly Tree.ChildNode[], name: string): Tree.Element | null {
@@ -347,6 +329,11 @@ export function parseHtmlDocument(html: string): ParsedDocument {
 export function appendHtmlFragment(builder: DocumentBuilder, html: string, line: number): void {
   const fragment = parseFragment(html, { sourceCodeLocationInfo: true });
   new HtmlReader(builder, line - 1).read(fragment.childNodes);
+}
+
+/** 一段 HTML 的可见文字，供 Markdown 列表、引用里的 HTML 使用。 */
+export function htmlFragmentText(html: string): string {
+  return parseFragment(html).childNodes.map(blockText).filter(Boolean).join("\n");
 }
 
 /** 还原 &amp; 等实体，供 Markdown 的行内文字使用；其中的 < 是正文，不当作标签。 */

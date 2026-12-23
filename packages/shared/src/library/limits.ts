@@ -26,6 +26,7 @@ export const LIBRARY_LIMITS = {
   maxFilesPerImport: 200,
   uploadChunkBytes: 384 * 1024,
   maxQuestionChars: 4_000,
+  maxQueryChars: 200,
   maxRuleChars: 500,
   maxRules: 200,
   maxPointChars: 2_000,

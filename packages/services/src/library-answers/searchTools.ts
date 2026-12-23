@@ -1,10 +1,11 @@
 import type { LibraryDocument } from "@mcode/shared";
 import { withAbort } from "./abort.js";
-import { clipText, dateText, EntryList, excerptAround, localDate, oneLine } from "./resultText.js";
+import { clipText, dateText, EntryList, listText, localDate, oneLine } from "./resultText.js";
 import {
   type AnswerToolContext,
   compose,
   dateRange,
+  departmentOf,
   entryRoom,
   loadDocument,
   noteRoom,
@@ -16,7 +17,7 @@ import type { AnswerToolInput } from "./toolSchemas.js";
 const POINT_LIMIT = 60;
 const DOCUMENT_LIMIT = 30;
 const HIT_LIMIT = 40;
-const HIT_CHARS = 800;
+const MAX_PARTLY_LISTED = 10;
 
 export async function findPoints(
   input: AnswerToolInput<"find_points">,
@@ -56,14 +57,35 @@ export async function findPoints(
   }
   const notes = [
     pageNote("要点", { total: result.total, start, shown: entries.count }),
+    ...(result.direct < result.total
+      ? [
+          `其中 ${result.direct} 条的文字或章节直接命中关键词，排在最前；其余只是所在文档的标题或关键词命中，要逐条判断是否相关。`,
+        ]
+      : []),
     ...(result.undated > 0
       ? [
-          `另有 ${result.undated} 条命中关键词但没有日期，没有算进日期范围；去掉 from 和 to 再查可以看到。`,
+          `另有 ${result.undated} 条符合其他条件但没有日期，没有算进日期范围，其中可能也有没写部门的；去掉 from、to 和 department 再查可以看到。`,
         ]
       : []),
     ...(result.noDepartment > 0
       ? [
           `另有 ${result.noDepartment} 条符合其他条件但没有写部门，没有算进去；去掉 department 再查可以看到。`,
+        ]
+      : []),
+    ...(result.departments.length > 1
+      ? [
+          `部门是按文字包含匹配的，结果里有：${result.departments
+            .map(({ value, count }) => `${oneLine(value)} ${count} 条`)
+            .join("、")}。不是同一个部门的不要算。`,
+        ]
+      : []),
+    ...(start === 0 && result.spreadsheets.total > 0
+      ? [
+          `范围内还有 ${result.spreadsheets.total} 份表格文件，要点只说明表头和行数，每一行的内容要用 query_table 或 search_originals 查：${listText(
+            result.spreadsheets.documents.map((document) => titleOf(document, registry)),
+            "、",
+            noteRoom(maxChars),
+          )}${result.spreadsheets.total > result.spreadsheets.documents.length ? "等" : ""}。`,
         ]
       : []),
     ...(result.total === 0
@@ -83,7 +105,7 @@ export async function findDocuments(
     catalog.listDocuments({
       ...(input.query ? { query: input.query } : {}),
       ...(input.doc_type ? { docType: input.doc_type } : {}),
-      ...(input.department ? { department: input.department } : {}),
+      ...(input.department ? { department: departmentOf(input.department) } : {}),
       from,
       to,
       limit: DOCUMENT_LIMIT,
@@ -109,7 +131,15 @@ export async function findDocuments(
     ];
     if (!entries.add(lines.join("\n"), () => registry.documentLabel(document))) break;
   }
-  return compose([pageNote("文档", { total: result.total, start, shown: entries.count })], entries);
+  const notes = [
+    pageNote("文档", { total: result.total, start, shown: entries.count }),
+    ...(result.unknown > 0
+      ? [
+          `另有 ${result.unknown} 份符合其他条件，但卡片上没有写日期、部门或类型，没有算进去；去掉相应的条件再查可以看到。`,
+        ]
+      : []),
+  ];
+  return compose(notes, entries);
 }
 
 export async function searchOriginals(
@@ -127,27 +157,41 @@ export async function searchOriginals(
     signal,
   );
   const entries = new EntryList(entryRoom(maxChars));
+  const listed = new Map<string, number>();
   for (const hit of result.hits) {
     const document = await loadDocument(hit.documentId, context);
     if (!document) continue;
-    const text = excerptAround(hit.text.trim(), input.terms, HIT_CHARS);
     const head = [
       titleOf(document, registry),
       ...(hit.section ? [oneLine(hit.section)] : []),
       `定位 ${hit.anchor}`,
     ].join("｜");
-    const added = entries.add(
-      `${head}\n${text}${text.length < hit.text.trim().length ? "…（节选）" : ""}`,
-      () =>
-        `[${registry.addOriginal(document, { anchor: hit.anchor, section: hit.section, text })}]`,
-    );
-    if (!added) break;
+    if (
+      !entries.add(`${head}\n${hit.text.trim()}`, () => `[${registry.addOriginal(document, hit)}]`)
+    )
+      break;
+    listed.set(hit.documentId, (listed.get(hit.documentId) ?? 0) + hit.matches);
+  }
+  const listedIn = (documentId: string) => listed.get(documentId) ?? 0;
+  const sum = (values: Iterable<number>) => [...values].reduce((total, value) => total + value, 0);
+  const partly: string[] = [];
+  for (const { documentId, total } of result.scanned) {
+    if (total <= listedIn(documentId)) continue;
+    const document = await loadDocument(documentId, context);
+    if (document)
+      partly.push(`${titleOf(document, registry)}共 ${total} 处、列出 ${listedIn(documentId)} 处`);
   }
   const notes = [
-    `查了 ${result.scannedIds.length} 份文档的原文，找到 ${result.hits.length} 处${
-      entries.count < result.hits.length ? `，下面列出 ${entries.count} 处` : ""
-    }。`,
-    ...(result.hits.length >= HIT_LIMIT ? ["命中太多，可能没有列全，请缩小范围再查。"] : []),
+    `查了 ${result.scanned.length} 份文档的原文，共命中 ${sum(
+      result.scanned.map(({ total }) => total),
+    )} 处，下面列出 ${sum(listed.values())} 处。一处是命中的一行、一句或表格的一行。`,
+    ...(partly.length > 0
+      ? [
+          `没有列全：${partly.slice(0, MAX_PARTLY_LISTED).join("；")}${
+            partly.length > MAX_PARTLY_LISTED ? `；等 ${partly.length} 份` : ""
+          }。要数数量时用 document_ids 逐份查，或用 read_section 读完相关章节，不要把列出的处数当成总数。`,
+        ]
+      : []),
     ...(result.unreadableIds.length > 0
       ? [
           `有 ${result.unreadableIds.length} 份打不开原文，没有查到：${await titlesOf(result.unreadableIds, context)}。`,

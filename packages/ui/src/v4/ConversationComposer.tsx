@@ -419,7 +419,10 @@ export interface ConversationComposerProps {
   /** 输入热路径只暂存当前 scope 正文，不触发父级 render 或同步写盘。 */
   stageComposerContent: (content: ComposerDraftContent) => void;
   /** effect setup 捕获一次性生命周期收口；切换后仍只写回对应旧 scope。 */
-  captureComposerContentLifecycleCommit: () => (content: ComposerDraftContent) => void;
+  captureComposerContentLifecycleCommit: () => (
+    content: ComposerDraftContent,
+    expectedText?: string,
+  ) => void;
   captureComposerSubmissionDraftTransaction: (
     content: ComposerDraftContent,
   ) => ComposerSubmissionDraftTransaction;
@@ -1624,6 +1627,7 @@ function ConversationComposerImpl({
         if (!trimmed) return;
         const revision = contentRevisionRef.current;
         const scope = draftScopeRef.current;
+        const commitDraft = captureComposerContentLifecycleCommit();
         pendingRef.current = true;
         setPending(true);
         try {
@@ -1636,6 +1640,8 @@ function ConversationComposerImpl({
           persistPromptHistoryEntries(workspacePath, history);
           setPromptHistory(history);
           const sameDraft = composerMountedRef.current && scope === draftScopeRef.current;
+          // 等待期间离开时，原文已存回原来的草稿；问题已经交给资料库，不能留着等下次发给编程 Agent。
+          if (!sameDraft) commitDraft({ text: "" }, submittedDraft.text);
           if (sameDraft && revision === contentRevisionRef.current) {
             inputApiRef.current?.clear();
             updateText("");
@@ -2058,6 +2064,7 @@ function ConversationComposerImpl({
       recoveryAllowed,
       uiStore,
       attachmentsApi,
+      captureComposerContentLifecycleCommit,
       captureComposerSubmissionDraftTransaction,
       conversationSelectionReferences,
       conversationTelemetry,
@@ -3281,11 +3288,14 @@ function ConversationComposerImpl({
           compactPlaceholder={compactMobilePlaceholder}
           // Bugfix 原因：命令目录必须完整来自 CLI workspace slash catalog；UI 只在
           // secondary pane 按产品能力隐藏 goal，不再追加任何内建命令或别名。
-          excludedSlashCommandNames={suppressGoalCommands || libraryActive ? ["goal"] : undefined}
+          excludedSlashCommandNames={
+            libraryActive ? ["goal", "workflow"] : suppressGoalCommands ? ["goal"] : undefined
+          }
           appSlashCommands={appSlashCommands?.filter((command) =>
             command.recovery ? recoveryAvailable : !runtimeBlocked,
           )}
           enableMentionPanel={!libraryActive}
+          enableSlashPanel={!libraryActive}
           leadingActions={leadingActionsNode}
           submitControl={submitControlNode}
           layout={layout}

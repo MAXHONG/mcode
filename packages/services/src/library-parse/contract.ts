@@ -28,6 +28,8 @@ export interface ParsedTableRow {
   anchor: string;
   /** 与 columns 等长；日期单元格写成 YYYY-MM-DD，带时间时为 YYYY-MM-DD HH:mm。 */
   cells: string[];
+  /** 在 Excel 里是隐藏的行；内容照常读取。 */
+  hidden?: boolean;
 }
 
 export interface ParsedTable {

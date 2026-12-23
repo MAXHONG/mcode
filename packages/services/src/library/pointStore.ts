@@ -8,7 +8,7 @@ import {
   joinSearchText,
   type DateColumns,
 } from "./documentRows.js";
-import { normalizeForSearch } from "./searchText.js";
+import { charPairs, normalizeForSearch, pairShare } from "./searchText.js";
 
 export interface PointRow extends DateColumns {
   id: string;
@@ -21,6 +21,8 @@ export interface PointRow extends DateColumns {
   quote: string | null;
   /** 整理时的归一化摘录，用来认出“同一条”；用户手写的要点为 null。 */
   origin_key: string | null;
+  /** 整理时的归一化要点文字；一句话里写了几件事时，几条要点的摘录相同，靠它区分。 */
+  origin_text: string | null;
   edited: number;
 }
 
@@ -79,6 +81,7 @@ export function addPoint(db: LibraryDb, documentId: string, input: PointInput): 
     anchor: null,
     quote: null,
     originKey: null,
+    originText: null,
     edited: true,
   });
 }
@@ -104,13 +107,21 @@ export function removePoint(db: LibraryDb, row: PointRow): void {
   db.prepare("DELETE FROM points WHERE id = ?").run(row.id);
   if (row.origin_key)
     db.prepare(
-      "INSERT INTO removed_points (document_id, origin_key, section) VALUES (?, ?, ?)",
-    ).run(row.document_id, row.origin_key, row.section);
+      "INSERT INTO removed_points (document_id, origin_key, origin_text, section) VALUES (?, ?, ?, ?)",
+    ).run(row.document_id, row.origin_key, row.origin_text ?? "", row.section);
 }
 
+interface FreshPoint extends ReadPoint {
+  position: number;
+  originKey: string;
+  originText: string;
+}
+
+type Mark = { origin_key: string; origin_text: string | null; section: string | null };
+
 /**
- * 写入新整理的要点。用户改过的保留；改过或删除过的那一条不再重复出现。
- * 摘录相同的旧要点沿用原来的 id，界面上正在编辑的要点不会因为重新整理而失效。
+ * 写入新整理的要点。用户改过的保留，只更新它在原文里的位置；改过或删除过的那一条不再重复出现。
+ * 旧要点沿用原来的 id，界面上正在编辑的要点不会因为重新整理而失效。
  */
 export function replaceReadPoints(
   db: LibraryDb,
@@ -121,54 +132,110 @@ export function replaceReadPoints(
     ...point,
     position,
     originKey: normalizeForSearch(point.quote ?? point.text),
+    originText: normalizeForSearch(point.text),
   }));
-  const handled = db
+  const current = db
     .prepare(
-      `SELECT origin_key, section FROM points
-        WHERE document_id = :id AND edited = 1 AND origin_key IS NOT NULL
-      UNION ALL SELECT origin_key, section FROM removed_points WHERE document_id = :id`,
+      "SELECT * FROM points WHERE document_id = ? AND origin_key IS NOT NULL ORDER BY position",
     )
-    .all({ id: documentId }) as Array<{ origin_key: string; section: string | null }>;
-  // 每条记录只抵消一条：同样的话可能在多个章节各出现一次，用户只删了其中一条。
-  for (const mark of handled) {
-    const match = findSamePoint(fresh, mark.origin_key, mark.section);
-    if (match) fresh.splice(fresh.indexOf(match), 1);
+    .all(documentId) as unknown as Array<PointRow & Mark>;
+  const removed = db
+    .prepare("SELECT * FROM removed_points WHERE document_id = ? ORDER BY id")
+    .all(documentId) as unknown as Array<Mark & { id: number }>;
+  const matches = matchPoints<Mark>(fresh, [...current, ...removed]);
+  const handled = new Set<FreshPoint>();
+  const ids = new Map<FreshPoint, string>();
+  for (const row of current) {
+    const point = matches.get(row);
+    if (!point) continue;
+    if (row.edited === 0) ids.set(point, row.id);
+    else {
+      moveEditedPoint(db, row, point);
+      handled.add(point);
+    }
   }
-
-  const previousIds = new Map<string, string[]>();
-  const previous = db
-    .prepare(
-      "SELECT id, origin_key, section FROM points WHERE document_id = ? AND edited = 0 ORDER BY position",
-    )
-    .all(documentId) as Array<{ id: string; origin_key: string; section: string | null }>;
-  for (const row of previous) {
-    const key = identityKey(row.origin_key, row.section);
-    previousIds.set(key, [...(previousIds.get(key) ?? []), row.id]);
+  for (const mark of removed) {
+    const point = matches.get(mark);
+    if (!point) continue;
+    db.prepare(
+      "UPDATE removed_points SET origin_key = ?, origin_text = ?, section = ? WHERE id = ?",
+    ).run(point.originKey, point.originText, point.section, mark.id);
+    handled.add(point);
   }
+  const kept = fresh.filter((point) => !handled.has(point));
   db.prepare("DELETE FROM points WHERE document_id = ? AND edited = 0").run(documentId);
+  for (const point of kept)
+    insertPoint(db, documentId, { ...point, id: ids.get(point) ?? randomUUID(), edited: false });
+  return kept.length;
+}
+
+/** 原文前面加了内容后，旧定位符会指到别的段落；文字、日期和部门仍是用户改的。 */
+function moveEditedPoint(db: LibraryDb, row: PointRow, point: FreshPoint): void {
+  db.prepare(
+    `UPDATE points SET position = :position, section = :section, anchor = :anchor, quote = :quote,
+      origin_key = :origin_key, origin_text = :origin_text, search_text = :search_text
+    WHERE id = :id`,
+  ).run({
+    id: row.id,
+    position: point.position,
+    section: point.section,
+    anchor: point.anchor,
+    quote: point.quote,
+    origin_key: point.originKey,
+    origin_text: point.originText,
+    search_text: joinSearchText([row.text, point.section, row.department]),
+  });
+}
+
+/**
+ * 给每条旧记录找出对应的新要点，每条只配一次：同样的话可能在多个章节各出现一次，用户只删了其中一条。
+ * 先配对摘录和文字都没变的，剩下的从最接近的配起；按顺序各取第一条会占走别人的。
+ */
+function matchPoints<T extends Mark>(
+  fresh: readonly FreshPoint[],
+  marks: readonly T[],
+): Map<T, FreshPoint> {
+  const matches = new Map<T, FreshPoint>();
+  const taken = new Set<FreshPoint>();
+  const take = (mark: T, point: FreshPoint): void => {
+    matches.set(mark, point);
+    taken.add(point);
+  };
+  const unchanged = new Map<string, FreshPoint[]>();
   for (const point of fresh) {
-    const reused = previousIds.get(identityKey(point.originKey, point.section))?.shift();
-    insertPoint(db, documentId, { ...point, id: reused ?? randomUUID(), edited: false });
+    const key = JSON.stringify([point.section, point.originKey, point.originText]);
+    unchanged.set(key, [...(unchanged.get(key) ?? []), point]);
   }
-  return fresh.length;
+  for (const mark of marks) {
+    const key = JSON.stringify([mark.section, mark.origin_key, mark.origin_text]);
+    const point = unchanged.get(key)?.shift();
+    if (point) take(mark, point);
+  }
+  const rest = fresh.filter((point) => !taken.has(point));
+  const candidates = marks
+    .filter((mark) => !matches.has(mark))
+    .flatMap((mark) => {
+      const wanted = charPairs(mark.origin_text ?? "");
+      return rest.flatMap((point) => {
+        const level = quoteLevel(point, mark);
+        if (level === 0) return [];
+        return [{ mark, point, score: level + pairShare(wanted, charPairs(point.originText)) }];
+      });
+    })
+    .sort((left, right) => right.score - left.score);
+  for (const { mark, point } of candidates)
+    if (!matches.has(mark) && !taken.has(point)) take(mark, point);
+  return matches;
 }
 
-function identityKey(originKey: string, section: string | null): string {
-  return `${section ?? ""}\n${originKey}`;
-}
-
-function findSamePoint<T extends { originKey: string; section: string | null }>(
-  points: readonly T[],
-  originKey: string,
-  section: string | null,
-): T | undefined {
-  const isExact = (point: T) => point.originKey === originKey;
-  const nearby = points.filter((point) => point.section === section);
-  return (
-    nearby.find(isExact) ??
-    nearby.find((point) => isSameQuote(point.originKey, originKey)) ??
-    (originKey.length >= DISTINCT_QUOTE_CHARS ? points.find(isExact) : undefined)
-  );
+/** 摘录有多像同一条，0 表示不是；文字的接近程度最多加 1，不会越级。 */
+function quoteLevel(point: FreshPoint, mark: Mark): number {
+  const sameQuote = point.originKey === mark.origin_key;
+  if (point.section === mark.section) {
+    if (sameQuote) return 5;
+    return isSameQuote(point.originKey, mark.origin_key) ? 3 : 0;
+  }
+  return sameQuote && mark.origin_key.length >= DISTINCT_QUOTE_CHARS ? 1 : 0;
 }
 
 function isSameQuote(a: string, b: string): boolean {
@@ -179,13 +246,19 @@ function isSameQuote(a: string, b: string): boolean {
 function insertPoint(
   db: LibraryDb,
   documentId: string,
-  point: ReadPoint & { id: string; position: number; originKey: string | null; edited: boolean },
+  point: ReadPoint & {
+    id: string;
+    position: number;
+    originKey: string | null;
+    originText: string | null;
+    edited: boolean;
+  },
 ): void {
   db.prepare(
     `INSERT INTO points (id, document_id, position, text, date_from, date_to, date_text, department,
-      department_key, section, anchor, quote, origin_key, edited, search_text)
+      department_key, section, anchor, quote, origin_key, origin_text, edited, search_text)
     VALUES (:id, :document_id, :position, :text, :date_from, :date_to, :date_text, :department,
-      :department_key, :section, :anchor, :quote, :origin_key, :edited, :search_text)`,
+      :department_key, :section, :anchor, :quote, :origin_key, :origin_text, :edited, :search_text)`,
   ).run({
     id: point.id,
     document_id: documentId,
@@ -198,6 +271,7 @@ function insertPoint(
     anchor: point.anchor,
     quote: point.quote,
     origin_key: point.originKey,
+    origin_text: point.originText,
     edited: point.edited ? 1 : 0,
     search_text: joinSearchText([point.text, point.section, point.department]),
   });

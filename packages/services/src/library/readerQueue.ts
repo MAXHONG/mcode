@@ -4,6 +4,7 @@ import type { LibraryParser } from "#src/library-parse/contract.js";
 import type { ServiceLogger } from "#src/logger/serviceLogger.js";
 import { LIBRARY_TRANSIENT_ISSUES, type LibraryModelGateway } from "./catalog.js";
 import type { ChangeNotifier } from "./changeNotifier.js";
+import { untilAborted } from "./abort.js";
 import type { LibraryDatabase } from "./database.js";
 import type { DocumentReader } from "./documentReader.js";
 import { issueOf, toLibraryError } from "./libraryFailure.js";
@@ -13,6 +14,7 @@ import {
   completeReading,
   failReading,
   keepClaim,
+  MAX_READ_RETRIES,
   nextClaimAt,
   type ReadingClaim,
   releaseClaim,
@@ -163,7 +165,8 @@ export class ReaderQueue {
     if (this.closed) return;
     if (this.timer) clearTimeout(this.timer);
     const wait = Math.min(MAX_WAIT_MS, Math.max(MIN_WAIT_MS, at - Date.now()));
-    this.timer = setTimeout(() => this.wake(), wait);
+    // 定时器可能早 1 毫秒触发，再过一遍冷却判断会什么也不做，队列就此停住。
+    this.timer = setTimeout(() => this.start("wake"), wait);
     this.timer.unref();
   }
 
@@ -228,7 +231,8 @@ export class ReaderQueue {
     keep: (progress: { done: number; total: number }) => void,
   ) {
     const { database, monitor, parser, reader } = this.deps;
-    const row = await monitor.check(claim.documentId);
+    // 网络盘卡住时，退出和取消不能等它。
+    const row = await untilAborted(monitor.check(claim.documentId), signal);
     if (!row || row.content_revision !== claim.contentRevision) return null;
     if (row.source_state === "missing" || !row.source_path)
       throw new LibraryError("file-not-found");
@@ -245,11 +249,12 @@ export class ReaderQueue {
       parsed,
       rules,
       knownDepartments,
+      // 从没有整理成功过、又试完了最后一次，才接受不完整的结果；否则保留已有的要点，稍后再试。
+      acceptPartial: row.read_hash === null && row.attempts >= MAX_READ_RETRIES,
       signal,
       onProgress: (done, total) => keep({ done, total }),
     });
-    signal.throwIfAborted();
-    const latest = await monitor.check(claim.documentId);
+    const latest = await untilAborted(monitor.check(claim.documentId), signal);
     return latest?.content_revision === claim.contentRevision ? result : null;
   }
 }

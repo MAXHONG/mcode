@@ -16,3 +16,17 @@ export function splitSearchQuery(query: string): string[] {
   const parts = query.match(/"[^"]+"|“[^”]+”|[^\s,，、;；]+/gu) ?? [];
   return normalizeTerms(parts.map((part) => part.replace(/^["“]|["”]$/gu, "")));
 }
+
+/** 相邻两字的组合，用来比较两段中文有多接近。 */
+export function charPairs(text: string): Set<string> {
+  const pairs = new Set<string>();
+  for (let index = 0; index + 1 < text.length; index += 1) pairs.add(text.slice(index, index + 2));
+  return pairs;
+}
+
+/** wanted 里有多大比例也出现在 present 里；wanted 为空时为 0。 */
+export function pairShare(wanted: ReadonlySet<string>, present: ReadonlySet<string>): number {
+  let shared = 0;
+  for (const pair of wanted) if (present.has(pair)) shared += 1;
+  return wanted.size === 0 ? 0 : shared / wanted.size;
+}

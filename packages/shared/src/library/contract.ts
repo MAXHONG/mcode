@@ -34,6 +34,9 @@ export type LibraryIssueCode =
   | "parse-timeout"
   | "too-long"
   | "content-truncated"
+  /** 图片、批注、嵌入对象等读不出文字的部分，或 PDF 里没有文字的页；其余内容正常。 */
+  | "parts-unread"
+  | "points-unmatched"
   | "not-found"
   | "conflict"
   | "busy"

@@ -8,12 +8,20 @@ import type { SourceRegistry } from "./sourceRegistry.js";
 const RANGE = String.raw`S\d{1,4}(?:\s{0,2}[-–—~～至到]\s{0,2}S?\d{1,4})?`;
 const LIST = String.raw`${RANGE}(?:(?:\s{0,2}[,，、;；]\s{0,2}|\s{1,2})${RANGE})*`;
 const URL_PART = String.raw`\((?:https?:|#|/)[^()\s]*\)`;
-const MARK = String.raw`[\[［【（(]\s{0,2}\^?(?:(?:来源|出处|参见|见)\s{0,2}[:：]?\s{0,2})?${LIST}\s{0,2}[\]］】）)](?:${URL_PART})?`;
+const PREFIX = String.raw`(?:来源|出处|参见|见)\s{0,2}[:：]?\s{0,2}`;
+const SQUARE_MARK = String.raw`[\[［【]\s{0,2}\^?(?:${PREFIX})?${LIST}\s{0,2}[\]］】](?:${URL_PART})?`;
+const roundMark = (prefix: string) =>
+  String.raw`[（(]\s{0,2}\^?${prefix}${LIST}\s{0,2}[）)](?:${URL_PART})?`;
 /** 连在一起的多个标记，或“来源：S1、S2”这种没有括号的写法。 */
-const MARKS = new RegExp(
-  String.raw`([ \t]{0,4})(${MARK}(?:[ \t]{0,2}[,，、]?[ \t]{0,2}${MARK})*|(?<=(?:来源|出处)\s{0,2}[:：]\s{0,2})${LIST}(?![\w级]))`,
-  "giu",
-);
+const marksOf = (mark: string) =>
+  new RegExp(
+    String.raw`([ \t]{0,4})((?:${mark})(?:[ \t]{0,2}[,，、]?[ \t]{0,2}(?:${mark}))*|(?<=(?:来源|出处)\s{0,2}[:：]\s{0,2})${LIST}(?![\w级]))`,
+    "giu",
+  );
+/** 事故级别常写成“（S2）”：答案里已经用方括号写出处时，单独的圆括号不当作出处。 */
+const STRICT_MARKS = marksOf(`${SQUARE_MARK}|${roundMark(PREFIX)}`);
+const LOOSE_MARKS = marksOf(`${SQUARE_MARK}|${roundMark(`(?:${PREFIX})?`)}`);
+const HAS_SQUARE_MARK = new RegExp(SQUARE_MARK, "iu");
 const DOCUMENT_MARK = /(《[^《》\n]*》)?[ \t]{0,2}[[【]\s{0,2}(D\d{1,4})\s{0,2}[\]】]/giu;
 const EMPTY_MARK = /[（(]\s*(?:来源|出处|参见|见)\s*[:：]?\s*[）)]|（\s*）/gu;
 const ANCHOR_LINK = /\[([^[\]\n]*)\]\(\s{0,4}<?(#[^()\s>]{1,300})>?[^()\n]{0,200}\)/gu;
@@ -50,6 +58,7 @@ export function renderCitations(
     if (index === 0) index = labels.push(label);
     return `[${index}](${formatLibraryCitationHref({ turnId, index })})`;
   };
+  const marks = HAS_SQUARE_MARK.test(answer) ? STRICT_MARKS : LOOSE_MARKS;
   const text = mapProse(answer, (prose) => {
     let removed = false;
     const linked = prose
@@ -58,8 +67,8 @@ export function renderCitations(
         if (!parseLibraryCitationHref(href)) return whole;
         return /^\d*$/u.test(name) ? "" : name;
       })
-      .replace(MARKS, (whole: string, space: string, marks: string, ...rest: unknown[]) => {
-        const known = labelsIn(marks).filter((label) => registry.source(label));
+      .replace(marks, (whole: string, space: string, found: string, ...rest: unknown[]) => {
+        const known = labelsIn(found).filter((label) => registry.source(label));
         if (known.length > 0) return space + [...new Set(known)].map(link).join("");
         removed = true;
         const [offset, source] = rest as [number, string];

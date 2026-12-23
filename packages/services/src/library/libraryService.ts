@@ -1,5 +1,6 @@
 import { LibraryError, type LibraryDocumentDetail, type LibraryOverview } from "@mcode/shared";
 import type { ServiceLogger } from "#src/logger/serviceLogger.js";
+import type { LibraryModelGateway } from "./catalog.js";
 import type { ChangeNotifier } from "./changeNotifier.js";
 import type { ILibraryService } from "./contract.js";
 import type { LibraryDatabase, LibraryDb } from "./database.js";
@@ -34,13 +35,14 @@ import { originalView } from "./originalText.js";
 import { readOverview } from "./overview.js";
 import { addPoint, getPoint, listPoints, removePoint, updatePoint } from "./pointStore.js";
 import type { ReaderQueue } from "./readerQueue.js";
-import { addRule, removeRule, updateRule, writeSettings } from "./settingsStore.js";
+import { addRule, readSettings, removeRule, updateRule, writeSettings } from "./settingsStore.js";
 import type { SourceMonitor } from "./sourceMonitor.js";
 import type { LibraryUploads } from "./uploads.js";
 
 interface LibraryServiceDependencies {
   database: LibraryDatabase;
   dataDir(): string;
+  gateway: LibraryModelGateway;
   monitor: SourceMonitor;
   notifier: ChangeNotifier;
   originals: OriginalReader;
@@ -50,7 +52,7 @@ interface LibraryServiceDependencies {
 }
 
 export function createLibraryService(deps: LibraryServiceDependencies): ILibraryService {
-  const { database, dataDir, monitor, notifier, originals, queue, uploads, logger } = deps;
+  const { database, dataDir, gateway, monitor, notifier, originals, queue, uploads, logger } = deps;
 
   async function run<T>(operation: string, task: () => Promise<T>): Promise<T> {
     try {
@@ -100,6 +102,7 @@ export function createLibraryService(deps: LibraryServiceDependencies): ILibrary
           // 中途出错时，前面已经登记的文件也要显示并整理。
           notifier.changed();
           queue.wake();
+          void monitor.checkAll().catch(() => undefined);
         }
       }),
 
@@ -189,9 +192,15 @@ export function createLibraryService(deps: LibraryServiceDependencies): ILibrary
     updateSettings: (settings) =>
       run("update-settings", async () => {
         const next = parseInput(settingsSchema, settings);
-        await database.write((db) => writeSettings(db, next));
-        // 收回授权后，已经在路上的请求也要停。
-        if (!next.readerModel) queue.cancelCurrent();
+        const previous = await database.write((db) => {
+          const current = readSettings(db);
+          writeSettings(db, next);
+          return current;
+        });
+        // 收回授权或换了模型后，已经在路上的请求也要停；没整理完的一篇由新模型重新整理。
+        if (JSON.stringify(previous.readerModel) !== JSON.stringify(next.readerModel))
+          queue.cancelCurrent();
+        gateway.revoke(next);
         queue.resume();
         notifier.changed();
         return overview();

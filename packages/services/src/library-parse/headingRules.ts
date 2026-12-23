@@ -102,9 +102,15 @@ export function inferHeadingLevels(paragraphs: readonly string[]): Array<number 
   );
 }
 
+/** “第三条 第二款规定的”“第八条、第九条”是在引用别的条款。 */
+const ARTICLE_REFERENCE = new RegExp(
+  `^[\\s　]*(?:规定的|约定的|所列|所述|所称|第\\s*${NUMERAL}\\s*[款项目]|[、和及或至与]\\s*第)`,
+  "u",
+);
+
 /** “第三条 ……”这类整段条款：返回条款名，供后面的款、项标明所属条款。 */
 export function articleLabel(text: string): { label: string; number: number } | null {
   const match = new RegExp(`^第\\s*(${NUMERAL})\\s*条(?=[\\s　：:、]|$)`, "u").exec(text);
-  if (!match) return null;
+  if (!match || ARTICLE_REFERENCE.test(text.slice(match[0].length))) return null;
   return { label: match[0].replace(/\s+/gu, ""), number: parseChineseNumber(match[1]!) };
 }

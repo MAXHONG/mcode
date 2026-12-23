@@ -1,9 +1,19 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { LibraryError, type LibraryDocument } from "@mcode/shared";
 import type { ServiceLogger } from "#src/logger/serviceLogger.js";
-import type { LibraryCatalog, LibraryCoverageDetail, LibraryOriginalHit } from "./catalog.js";
+import type {
+  LibraryCatalog,
+  LibraryCoverageDetail,
+  LibraryOriginalSearchResult,
+} from "./catalog.js";
 import type { LibraryDatabase } from "./database.js";
 import { toDocument } from "./documentRows.js";
-import { listDocuments, rankForOriginals, searchPoints } from "./documentSearch.js";
+import {
+  countUnknownDocuments,
+  listDocuments,
+  rankForOriginals,
+  searchPoints,
+} from "./documentSearch.js";
 import { getRow, listRows } from "./documentStore.js";
 import {
   catalogListSchema,
@@ -13,7 +23,8 @@ import {
 } from "./inputSchemas.js";
 import { toLibraryError } from "./libraryFailure.js";
 import type { OriginalReader } from "./originalReader.js";
-import { containsQuote, searchParsed, sectionText } from "./originalText.js";
+import { searchParsed } from "./originalSearch.js";
+import { containsQuote, sectionText } from "./originalText.js";
 import { normalizeTerms } from "./searchText.js";
 import { listRules } from "./settingsStore.js";
 import type { SourceMonitor } from "./sourceMonitor.js";
@@ -21,8 +32,9 @@ import { runTableQuery } from "./tableQuery.js";
 
 const MAX_SCANNED_ORIGINALS = 25;
 const SCAN_BUDGET_MS = 20_000;
-/** 一份文档最多占用的命中条数，避免第一份就把名额用完。 */
-const MIN_HITS_PER_DOCUMENT = 5;
+const CHECK_BUDGET_MS = 10_000;
+/** 一份文档最多占用几分之一的命中名额，避免第一份就用完；只查一两份时相应放宽。 */
+const SHARING_DOCUMENTS = 4;
 
 export function createLibraryCatalog(deps: {
   database: LibraryDatabase;
@@ -51,7 +63,10 @@ export function createLibraryCatalog(deps: {
     listDocuments: (input) =>
       run("list-documents", undefined, () => {
         const query = parseInput(catalogListSchema, input);
-        return database.read((db) => listDocuments(db, query));
+        return database.read((db) => ({
+          ...listDocuments(db, query),
+          unknown: countUnknownDocuments(db, query),
+        }));
       }),
 
     getDocument: (id) =>
@@ -76,9 +91,9 @@ export function createLibraryCatalog(deps: {
         const ids = await database.read((db) => rankForOriginals(db, query, terms));
         const budget = AbortSignal.timeout(SCAN_BUDGET_MS);
         const stop = signal ? AbortSignal.any([signal, budget]) : budget;
-        const perDocument = Math.max(MIN_HITS_PER_DOCUMENT, Math.ceil(query.limit / 4));
-        const hits: LibraryOriginalHit[] = [];
-        const scannedIds: string[] = [];
+        const perDocument = Math.ceil(query.limit / Math.min(SHARING_DOCUMENTS, ids.length || 1));
+        const hits: LibraryOriginalSearchResult["hits"] = [];
+        const scanned: LibraryOriginalSearchResult["scanned"] = [];
         const unreadableIds: string[] = [];
         for (const documentId of ids.slice(0, MAX_SCANNED_ORIGINALS)) {
           const room = query.limit - hits.length;
@@ -86,8 +101,8 @@ export function createLibraryCatalog(deps: {
           try {
             const { parsed } = await originals.open(documentId, stop);
             const found = searchParsed(parsed, terms, Math.min(room, perDocument));
-            hits.push(...found.map((hit) => ({ documentId, ...hit })));
-            scannedIds.push(documentId);
+            hits.push(...found.hits.map((hit) => ({ documentId, ...hit })));
+            scanned.push({ documentId, total: found.total });
           } catch (error) {
             signal?.throwIfAborted();
             // 时间用完时没查完的这一份计入 remaining，不算打不开。
@@ -98,9 +113,9 @@ export function createLibraryCatalog(deps: {
         }
         return {
           hits,
-          scannedIds,
+          scanned,
           unreadableIds,
-          remaining: ids.length - scannedIds.length - unreadableIds.length,
+          remaining: ids.length - scanned.length - unreadableIds.length,
         };
       }),
 
@@ -133,7 +148,8 @@ export function createLibraryCatalog(deps: {
 
     checkCoverage: () =>
       run("check-coverage", undefined, async () => {
-        await monitor.checkAll();
+        // 网络盘断开时检查会一直没有结果；按上次知道的状态回答，不让提问一直等着。
+        await Promise.race([monitor.checkAll(), delay(CHECK_BUDGET_MS, undefined, { ref: false })]);
         const rows = await database.read(listRows);
         const coverage: LibraryCoverageDetail = {
           documents: rows.length,

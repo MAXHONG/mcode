@@ -1,11 +1,13 @@
 import type {
   LibraryDocument,
+  LibraryFacet,
   LibraryIssueCode,
   LibraryListInput,
   LibraryListResult,
   LibraryModelRef,
   LibraryPoint,
   LibraryRule,
+  LibrarySettings,
   McodeWorkspaceGenerateTextResult,
   McodeWorkspaceModelMessage,
   McodeWorkspaceModelTool,
@@ -33,12 +35,24 @@ export interface LibraryPointHit {
 }
 
 export interface LibraryPointResult {
+  /** 要点文字或章节直接命中关键词的排在前面，其次是只有文档标题或关键词命中的。 */
   items: LibraryPointHit[];
   total: number;
-  /** 关键词命中但要点和文档都没有日期，因此没有算进日期范围的数量。 */
+  /** total 里直接命中的数量；没有关键词时等于 total。 */
+  direct: number;
+  /** 没有日期、因此没有算进日期范围的数量；其中也包括没有写部门的。 */
   undated: number;
   /** 其他条件都符合，但要点和文档都没有写部门，因此没有算进该部门的数量。 */
   noDepartment: number;
+  /** 按部门筛选时，total 里各种部门写法的数量；没有按部门筛选时为空。 */
+  departments: LibraryFacet[];
+  /** 范围内的表格文件。它们的要点只说明表头和行数，每一行的内容不在要点里。 */
+  spreadsheets: { total: number; documents: LibraryDocument[] };
+}
+
+export interface LibraryDocumentPage extends LibraryListResult {
+  /** 其他条件都符合，只因卡片上没有日期、部门或类型而没有算进去的数量。 */
+  unknown: number;
 }
 
 export interface LibraryOriginalHit {
@@ -46,12 +60,14 @@ export interface LibraryOriginalHit {
   anchor: string;
   section: string | null;
   text: string;
+  /** text 里包含几处命中；一处是一行、一句或表格的一行。 */
+  matches: number;
 }
 
 export interface LibraryOriginalSearchResult {
   hits: LibraryOriginalHit[];
-  /** 已在原文里查过的文档。 */
-  scannedIds: string[];
+  /** 已在原文里查过的文档和其中命中的总处数，hits 不一定列全。 */
+  scanned: Array<{ documentId: string; total: number }>;
   /** 打不开原文的文档。 */
   unreadableIds: string[];
   /** 因数量或时间上限没有查的文档数。 */
@@ -99,12 +115,23 @@ export interface LibraryTableResult {
   columns: string[];
   /** 该文档里可用的其他表，供模型改选。 */
   tables: Array<{ name: string; columns: string[]; rowCount: number }>;
+  /** 各个条件和分组实际用到的列，写法可能与传入的不同。 */
+  filterColumns: string[];
+  groupColumn: string | null;
   /** 符合条件的行数，由程序统计。 */
   matched: number;
   /** 日期或数字条件遇到识别不了的内容（例如“待定”“11月5日”），因此没有算进去的行数。 */
   unrecognized: number;
+  /** 日期或数字条件要用的单元格没有填写，因此没有算进去的行数。 */
+  blank: number;
+  /** matched 里有多少行在 Excel 里是隐藏的，用户打开文件看不到。 */
+  hidden: number;
+  /** 记录的行数，不含合计行。 */
   rowCount: number;
   rows: Array<{ anchor: string; cells: string[] }>;
+  /** “合计”“小计”行不是记录，单独列出前几行。 */
+  summaryCount: number;
+  summaryRows: Array<{ anchor: string; cells: string[] }>;
   groups: Array<{ value: string; count: number }>;
   truncated: boolean;
 }
@@ -118,7 +145,7 @@ export interface LibraryCoverageDetail {
 
 /** 回答问题时使用的只读查询。打开原文失败不改变文档状态以外的内容。 */
 export interface LibraryCatalog {
-  listDocuments(input: LibraryListInput & LibraryScope): Promise<LibraryListResult>;
+  listDocuments(input: LibraryListInput & LibraryScope): Promise<LibraryDocumentPage>;
   /** 不存在时返回 null。 */
   getDocument(id: string): Promise<LibraryDocument | null>;
   searchPoints(query: LibraryPointQuery): Promise<LibraryPointResult>;
@@ -167,6 +194,8 @@ export type LibraryModelResponse = Pick<
 export interface LibraryModelGateway {
   describe(purpose: LibraryModelRequest["purpose"]): Promise<LibraryModelInfo>;
   generate(request: LibraryModelRequest): Promise<LibraryModelResponse>;
+  /** 设置改了以后，停下还在发给已收回授权的模型的请求。换成别的模型时可以重试，由新模型接着做。 */
+  revoke(settings: LibrarySettings): void;
 }
 
 /** 可以稍后自动重试的错误。 */

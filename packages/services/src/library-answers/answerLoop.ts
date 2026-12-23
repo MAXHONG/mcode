@@ -32,6 +32,7 @@ import { renderCitations, stripThinking, unwrapMarkdownFence } from "./citations
 import {
   answerTokenLimit,
   inputTokenLimit,
+  isOmittedResult,
   omitOldResults,
   toolResultLimit,
   totalTokens,
@@ -165,7 +166,7 @@ export async function runAnswerLoop(
     }
 
     const rendered = renderCitations(text, registry, turnId);
-    if (!final && !sentBack && toolCalls === 0 && rendered.labels.length === 0) {
+    if (!final && !sentBack && toolCalls === failedToolCalls && rendered.labels.length === 0) {
       sentBack = true;
       messages.push(
         { role: "assistant", content: text || "（没有内容）", ...reasoning },
@@ -184,7 +185,11 @@ export async function runAnswerLoop(
         missing: coverage.missingIds.length,
         changed: coverage.changedIds.length,
       },
-      issue: truncated ? { code: "content-truncated" } : null,
+      // 到了次数或时间上限才作答时，被省略的结果不能再查，数量可能不全。
+      issue:
+        truncated || (final && messages.some(isOmittedResult))
+          ? { code: "content-truncated" }
+          : null,
       model: response.model,
       requests,
       toolCalls,

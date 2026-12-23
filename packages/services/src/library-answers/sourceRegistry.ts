@@ -13,7 +13,7 @@ export interface AnswerSource {
   documentId: string;
   anchor: string | null;
   section: string | null;
-  /** 给用户看的摘录，合计不超过 300 字；核对时逐条核对。 */
+  /** 给用户看的摘录，每行一条，合计不超过 300 字；核对时逐条核对。 */
   quotes: string[];
   /** 内容是本轮刚从原文读出来的，不需要再核对。 */
   readFromOriginal: boolean;
@@ -23,7 +23,10 @@ export interface AnswerSource {
 
 const compact = (text: string) => text.normalize("NFKC").replace(/\s+/gu, "");
 
-/** 本轮给模型看过的全部来源。同一份文档的同一位置始终是同一个编号。 */
+/**
+ * 本轮给模型看过的全部来源。同一位置的同一条摘录始终是同一个编号；一个列表常归纳出几十条要点，
+ * 它们位置相同、摘录不同，各有编号，用户才能逐条对照，核对时也不会漏掉哪一条。
+ */
 export class SourceRegistry {
   private readonly sources = new Map<string, AnswerSource>();
   private readonly labelByPlace = new Map<string, string>();
@@ -33,16 +36,9 @@ export class SourceRegistry {
   private readonly labelByDocumentId = new Map<string, string>();
 
   addPoint(document: SourceDocument, point: LibraryPoint): string {
-    const label = this.place(document, point.anchor, point.section);
-    const source = this.sources.get(label)!;
-    // 刚读到的原文比要点里存的摘录新，不用旧摘录覆盖。
-    if (!point.quote || source.readFromOriginal) return label;
-    if (source.earlier) {
-      // 重新整理后旧摘录可能已经不在原文里，以资料库现在的摘录为准。
-      source.earlier = null;
-      source.quotes = [];
-    }
-    appendQuote(source, point.quote);
+    const quotes = quoteLines(point.quote ?? "");
+    const label = this.place(document, point, quotes, point.id);
+    this.sources.get(label)!.earlier = null;
     return label;
   }
 
@@ -50,40 +46,34 @@ export class SourceRegistry {
     document: SourceDocument,
     place: { anchor: string; section: string | null; text: string },
   ): string {
-    const label = this.place(document, place.anchor, place.section);
+    const label = this.place(document, place, []);
     const source = this.sources.get(label)!;
     const current = compact(place.text);
     if (!source.quotes.length || !source.quotes.every((quote) => current.includes(compact(quote))))
-      // 节选两头的省略号不是原文，留着会让以后核对失败。
-      source.quotes = [clipText(place.text.replace(/^[\s…]+|[\s…]+$/gu, ""), MAX_QUOTE_CHARS)];
+      source.quotes = quoteLines(place.text);
     source.readFromOriginal = true;
     return label;
   }
 
   /** 整张表：按条件统计出来的数量没有对应的某一行，只能引用表本身。 */
   addTable(document: SourceDocument, table: string): string {
-    const label = this.place(document, null, table);
+    const label = this.place(document, { anchor: null, section: table }, []);
     this.sources.get(label)!.readFromOriginal = true;
     return label;
   }
 
+  /** 从新到旧登记：同一条出处在几轮里都有时，以最近一轮为准。 */
   addEarlier(turnId: string, citation: LibraryCitation): void {
-    const label = this.place(
-      {
-        id: citation.documentId,
-        title: citation.title,
-        sourceUrl: citation.sourceUrl,
-        sourceState: citation.sourceState,
-        sourceModifiedAt: citation.sourceModifiedAt,
-      },
-      citation.anchor,
-      citation.section,
-    );
+    const document = this.document(citation.documentId) ?? {
+      id: citation.documentId,
+      title: citation.title,
+      sourceUrl: citation.sourceUrl,
+      sourceState: citation.sourceState,
+      sourceModifiedAt: citation.sourceModifiedAt,
+    };
+    const label = this.place(document, citation, quoteLines(citation.quote ?? ""));
     this.labelByCitation.set(`${turnId}/${citation.index}`, label);
-    const source = this.sources.get(label)!;
-    source.earlier = citation;
-    for (const quote of citation.quote?.split("\n") ?? [])
-      if (quote.trim()) appendQuote(source, quote);
+    this.sources.get(label)!.earlier ??= citation;
   }
 
   labelOfEarlier(turnId: string, index: number): string | null {
@@ -113,10 +103,20 @@ export class SourceRegistry {
     return id === undefined ? null : this.document(id);
   }
 
-  private place(document: SourceDocument, anchor: string | null, section: string | null): string {
+  /** 没有定位符时只能精确到章节或工作表；手写的要点连摘录也没有，用 owner 区分。 */
+  private place(
+    document: SourceDocument,
+    { anchor, section }: Pick<LibraryCitation, "anchor" | "section">,
+    quotes: string[],
+    owner: string | null = null,
+  ): string {
     this.documentLabel(document);
-    // 没有定位符时只能精确到章节或工作表。
-    const key = JSON.stringify([document.id, anchor, anchor === null ? section : null]);
+    const key = JSON.stringify([
+      document.id,
+      anchor,
+      anchor === null ? section : null,
+      quotes.length > 0 ? compact(quotes.join("")) : owner,
+    ]);
     const known = this.labelByPlace.get(key);
     if (known) {
       this.sources.get(known)!.section ??= section;
@@ -128,7 +128,7 @@ export class SourceRegistry {
       documentId: document.id,
       anchor,
       section,
-      quotes: [],
+      quotes,
       readFromOriginal: false,
       earlier: null,
     });
@@ -136,11 +136,17 @@ export class SourceRegistry {
   }
 }
 
-/** 一段原文常归纳出几条要点；都放得下时一起显示，不截断已有的。 */
-function appendQuote(source: AnswerSource, quote: string): void {
-  const text = quote.trim();
-  if (!text || source.quotes.includes(text)) return;
-  const used = source.quotes.reduce((total, item) => total + item.length + 1, 0);
-  if (used === 0) source.quotes.push(clipText(text, MAX_QUOTE_CHARS));
-  else if (used + text.length <= MAX_QUOTE_CHARS) source.quotes.push(text);
+/** 节选两头的省略号不是原文，留着会让以后核对失败；放不下的整行不要，第一行太长时截断。 */
+function quoteLines(text: string): string[] {
+  const lines: string[] = [];
+  let room = MAX_QUOTE_CHARS;
+  for (const line of text.split("\n")) {
+    const quote = line.replace(/^[\s…]+|[\s…]+$/gu, "");
+    if (!quote) continue;
+    if (lines.length > 0 && quote.length > room) break;
+    lines.push(clipText(quote, room));
+    room -= quote.length + 1;
+    if (room <= 0) break;
+  }
+  return lines;
 }

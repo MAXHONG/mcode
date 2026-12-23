@@ -2,7 +2,9 @@ import type { ServiceLogger } from "#src/logger/serviceLogger.js";
 import type { LibraryDatabase } from "./database.js";
 import type { DocumentRow } from "./documentRows.js";
 import { getRow, listRows, markMissing, refreshSource, replaceContent } from "./documentStore.js";
-import { hashFile, statFile } from "./sourceFiles.js";
+import { type DuplicateRow, forgetDuplicate, localDuplicates } from "./duplicateStore.js";
+import { importLocalFile } from "./importer.js";
+import { canRead, hashFile, statFile } from "./sourceFiles.js";
 
 const CHECK_INTERVAL_MS = 30_000;
 const STAT_BATCH = 16;
@@ -61,6 +63,30 @@ export class SourceMonitor {
     const rows = await this.database.read(listRows);
     for (let start = 0; start < rows.length; start += STAT_BATCH)
       await Promise.all(rows.slice(start, start + STAT_BATCH).map((row) => this.compare(row)));
+    // 放在后面：所指的文档可能刚刚换了内容。
+    for (const row of await this.database.read(localDuplicates)) await this.checkDuplicate(row);
+  }
+
+  private async checkDuplicate(row: DuplicateRow & { replaced: number }): Promise<void> {
+    const path = row.source_path!;
+    try {
+      const facts = await statFile(path);
+      const changed =
+        row.replaced === 1 ||
+        facts?.sizeBytes !== row.size_bytes ||
+        facts.modifiedAt !== row.modified_at;
+      if (!changed) return;
+      if (!facts)
+        return await this.database.write((db) =>
+          forgetDuplicate(db, { kind: row.source_kind, key: row.source_key }),
+        );
+      const { outcome, documentId } = await importLocalFile(this.database, { path });
+      if (!documentId || outcome === "unchanged") return;
+      this.events.requeued(documentId);
+      this.events.stateChanged();
+    } catch {
+      // 与原文一样，暂时读不到时保持原状，下一轮再看。
+    }
   }
 
   private async compare(row: DocumentRow): Promise<void> {
@@ -76,7 +102,13 @@ export class SourceMonitor {
       return;
     }
     const wasMissing = row.source_state === "missing";
-    if (facts ? isSameFile(row, facts) && !wasMissing : wasMissing) return;
+    // 权限、占用或网络盘的问题恢复后，大小和时间都没变，也要重新整理。
+    const recovered =
+      facts !== null &&
+      row.status === "failed" &&
+      row.issue_code === "file-unreadable" &&
+      (await canRead(path));
+    if (!recovered && (facts ? isSameFile(row, facts) && !wasMissing : wasMissing)) return;
     const outcome = await this.database.write((db): "stale" | "updated" | "requeued" => {
       const current = getRow(db, row.id);
       // 比对期间已被重新导入或移除，以新的登记为准。

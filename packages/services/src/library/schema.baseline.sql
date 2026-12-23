@@ -43,6 +43,18 @@ CREATE TABLE documents (
   UNIQUE (source_kind, source_key)
 );
 
+CREATE TABLE duplicates (
+  source_kind TEXT NOT NULL,
+  source_key TEXT NOT NULL,
+  document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  source_path TEXT,
+  file_name TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  modified_at INTEGER NOT NULL,
+  content_hash TEXT NOT NULL,
+  PRIMARY KEY (source_kind, source_key)
+);
+
 CREATE TABLE points (
   id TEXT PRIMARY KEY,
   document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
@@ -57,6 +69,7 @@ CREATE TABLE points (
   anchor TEXT,
   quote TEXT,
   origin_key TEXT,
+  origin_text TEXT,
   edited INTEGER NOT NULL DEFAULT 0,
   search_text TEXT NOT NULL
 );
@@ -65,6 +78,7 @@ CREATE TABLE removed_points (
   id INTEGER PRIMARY KEY,
   document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
   origin_key TEXT NOT NULL,
+  origin_text TEXT NOT NULL,
   section TEXT
 );
 
@@ -85,6 +99,8 @@ CREATE TABLE settings (
 CREATE INDEX idx_documents_hash ON documents(content_hash);
 
 CREATE INDEX idx_documents_queue ON documents(status, queued_at);
+
+CREATE INDEX idx_duplicates_document ON duplicates(document_id);
 
 CREATE INDEX idx_points_department ON points(department_key, document_id) WHERE department_key IS NOT NULL;
 

@@ -82,6 +82,7 @@ export function createLibrary(deps: LibraryDependencies): LibraryRuntime {
     service: createLibraryService({
       database,
       dataDir,
+      gateway,
       monitor,
       notifier,
       originals,

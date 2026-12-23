@@ -24,6 +24,10 @@ export interface TableShape {
 const MAX_HEADER_SEARCH = 30;
 const MAX_HEADER_ROWS = 4;
 const NUMERIC = /^[-+]?[\d.,]+%?$/u;
+const YEAR = /^(?:19|20)\d{2}$/u;
+const DATE = /^\d{4}(?:[-/.]\d{1,2}[-/.]\d{1,2}|\s*年\s*\d{1,2}\s*月(?:\s*\d{1,2}\s*日)?)/u;
+const LABELLED = /^[^\d\s：:（(]{1,8}[：:]/u;
+const UNIT = /^(?:金额|货币)?单位[：:]/u;
 
 function filledColumns(row: readonly string[]): number[] {
   return row.flatMap((cell, column) => (cell.trim() ? [column] : []));
@@ -34,14 +38,35 @@ function isInfoRow(row: readonly string[], filled: readonly number[]): boolean {
   return filled.every((column) => /[^\d\s][:：]/u.test(row[column]!));
 }
 
+/** 表头里可以有年份，不会有别的数字和日期。 */
+function isHeaderCell(cell: string): boolean {
+  return YEAR.test(cell) || (!NUMERIC.test(cell) && !DATE.test(cell));
+}
+
+/**
+ * “编制单位：星河科技 | | 2026年11月30日 | 单位：元”：报表表头上面的说明行。
+ * 不是每格都带冒号，所以还要看下面是不是一行更完整的表头。
+ */
+function isAboveHeader(cells: readonly string[], below: readonly string[] | undefined): boolean {
+  if (!below || below.length < cells.length || !below.every(isHeaderCell)) return false;
+  if (cells.some((cell) => UNIT.test(cell))) return true;
+  if (!cells.some((cell) => LABELLED.test(cell))) return false;
+  return below.length > cells.length || cells.some((cell) => DATE.test(cell));
+}
+
 function findHeader(rows: readonly string[][], filled: readonly number[][]): number {
   const present = filled.flatMap((columns, index) => (columns.length > 0 ? [index] : []));
   const last = present.at(-1);
-  for (const index of present.slice(0, MAX_HEADER_SEARCH)) {
+  const candidates = present.slice(0, MAX_HEADER_SEARCH).filter((index) => {
     const columns = filled[index]!;
-    if (columns.length < 2 || isInfoRow(rows[index]!, columns)) continue;
-    if (index !== last) return index;
-  }
+    return index !== last && columns.length > 1 && !isInfoRow(rows[index]!, columns);
+  });
+  const cellsOf = (index: number | undefined) =>
+    index === undefined ? undefined : filled[index]!.map((column) => rows[index]![column]!.trim());
+  const header = candidates.find(
+    (index, position) => !isAboveHeader(cellsOf(index)!, cellsOf(candidates[position + 1])),
+  );
+  if (header !== undefined) return header;
   return present.find((index) => filled[index]!.length > 1) ?? present[0] ?? -1;
 }
 
@@ -69,8 +94,10 @@ function findHeaderEnd(
         (merge) => merge.top === next && merge.left === group.left && merge.right === group.right,
       ),
     );
-    const textual = columns.every((column) => !NUMERIC.test(rows[next]![column]!.trim()));
-    if (groups.length === 0 || columns.length === 0 || !covered || sameLayout || !textual) break;
+    if (groups.length === 0 || columns.length === 0 || !covered || sameLayout) break;
+    // “部门”这样的列名向下合并到了这一行，它就一定还是表头，哪怕写的是“1、2、3”。
+    const spanned = merges.some((merge) => merge.top <= end && merge.bottom >= next);
+    if (!spanned && !columns.every((column) => isHeaderCell(rows[next]![column]!.trim()))) break;
     end = next;
   }
   return end;

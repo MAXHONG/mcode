@@ -42,6 +42,39 @@ function openStream(zip: yauzl.ZipFile, entry: yauzl.Entry): Promise<Readable> {
   });
 }
 
+/**
+ * 没有压缩的部件由 yauzl 直接给出文件读取流，它在 Node 24 里既不发 end 也不发 close，
+ * 用 for await 会一直等下去。这里按声明的字节数收完为止；yauzl 不会读出这个范围。
+ */
+async function* storedChunks(stream: Readable, entry: yauzl.Entry): AsyncGenerator<Uint8Array> {
+  let rest = entry.compressedSize;
+  try {
+    while (rest > 0) {
+      const chunk = await new Promise<Uint8Array>((resolve, reject) => {
+        const settle = () => {
+          stream.pause();
+          stream.off("data", onData).off("error", onError);
+        };
+        const onData = (data: Uint8Array) => {
+          settle();
+          resolve(data);
+        };
+        const onError = (error: Error) => {
+          settle();
+          reject(error);
+        };
+        stream.on("error", onError).on("data", onData).resume();
+      });
+      rest -= chunk.length;
+      yield chunk;
+    }
+  } finally {
+    // 提前停止时 yauzl 会以错误事件通知，不需要处理。
+    stream.on("error", () => {});
+    stream.destroy();
+  }
+}
+
 /** 打开 docx、xlsx 的 zip 包。只按名字读需要的部件，不写磁盘。 */
 export async function openZipPackage(filePath: string): Promise<ZipPackage> {
   const zip = await new Promise<yauzl.ZipFile>((resolve, reject) => {
@@ -61,7 +94,9 @@ export async function openZipPackage(filePath: string): Promise<ZipPackage> {
   let total = 0;
   async function* readEntry(entry: yauzl.Entry): AsyncGenerator<Uint8Array> {
     let size = 0;
-    for await (const chunk of await openStream(zip, entry)) {
+    const stream = await openStream(zip, entry);
+    const chunks = entry.compressionMethod === 0 ? storedChunks(stream, entry) : stream;
+    for await (const chunk of chunks) {
       const bytes = chunk as Uint8Array;
       size += bytes.length;
       total += bytes.length;

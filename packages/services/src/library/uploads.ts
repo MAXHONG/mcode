@@ -1,5 +1,14 @@
 import { createHash, type Hash, randomUUID } from "node:crypto";
-import { type FileHandle, mkdir, open, readdir, rename, rm, stat } from "node:fs/promises";
+import {
+  copyFile,
+  type FileHandle,
+  mkdir,
+  open,
+  readdir,
+  rename,
+  rm,
+  stat,
+} from "node:fs/promises";
 import { extname, join } from "node:path";
 import {
   type LibraryFileFormat,
@@ -11,9 +20,11 @@ import {
 } from "@mcode/shared";
 import type { ServiceLogger } from "#src/logger/serviceLogger.js";
 import type { LibraryDatabase } from "./database.js";
-import { registerSource, type SourceFile } from "./documentStore.js";
+import { registerSource } from "./documentStore.js";
+import type { DocumentRow } from "./documentRows.js";
+import { duplicatesOf, noteDuplicate } from "./duplicateStore.js";
 import { findRelated, toImportItem } from "./importer.js";
-import { requireImportable, statFile } from "./sourceFiles.js";
+import { mayExist, requireImportable, type SourceFile, statFile } from "./sourceFiles.js";
 
 const MAX_ACTIVE_UPLOADS = 8;
 const IDLE_MS = 30 * 60_000;
@@ -188,9 +199,15 @@ export class LibraryUploads {
       (row) => !missingIds.has(row.id) && (!existing || row.id === existing.id),
     );
     if (duplicate) {
+      if (duplicate.id !== existing?.id) {
+        const source = { ...identity, path: null, fileName: upload.fileName };
+        const facts = { sizeBytes: upload.totalBytes, modifiedAt: Date.now() };
+        await this.database.write((db) => noteDuplicate(db, duplicate.id, { ...source, ...facts }));
+      }
       await this.discard(upload);
       return toImportItem(upload.fileName, { documentId: duplicate.id, outcome: "unchanged" });
     }
+    const handedOver = existing && (await this.handOver(existing));
     const target = existing ?? twins[0] ?? null;
     const documentId = target?.id ?? randomUUID();
     const directory = join(this.filesDir(), documentId);
@@ -212,10 +229,47 @@ export class LibraryUploads {
         if (!target) await this.removeStored(documentId).catch(() => undefined);
         throw error;
       });
+    if (handedOver)
+      await this.database.write((db) =>
+        registerSource(db, handedOver.source, {
+          newId: handedOver.documentId,
+          missingIds: new Set(),
+          now: Date.now(),
+        }),
+      );
     const replaced = target?.source_kind === "upload" ? target.source_path : null;
     if (replaced && replaced !== path) await rm(replaced, { force: true }).catch(() => undefined);
     await this.discard(upload);
     return toImportItem(upload.fileName, registration);
+  }
+
+  /** 同样的内容用别的名字也传过，当时没有另存；这份文档要换成新内容了，把旧内容留给那个名字。 */
+  private async handOver(
+    row: DocumentRow,
+  ): Promise<{ documentId: string; source: SourceFile } | null> {
+    const duplicates = await this.database.read((db) => duplicatesOf(db, row.id));
+    const heir = duplicates.find(
+      (item) => item.source_kind === "upload" && item.content_hash === row.content_hash,
+    );
+    if (!heir || !(await mayExist(row.source_path))) return null;
+    const documentId = randomUUID();
+    const directory = join(this.filesDir(), documentId);
+    const path = join(directory, storedName(heir.file_name));
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    await copyFile(row.source_path!, path);
+    return {
+      documentId,
+      source: {
+        kind: "upload",
+        key: heir.source_key,
+        path,
+        fileName: heir.file_name,
+        format: requireImportable(heir.file_name, heir.size_bytes),
+        sizeBytes: heir.size_bytes,
+        modifiedAt: (await statFile(path))?.modifiedAt ?? heir.modified_at,
+        hash: heir.content_hash,
+      },
+    };
   }
 }
 

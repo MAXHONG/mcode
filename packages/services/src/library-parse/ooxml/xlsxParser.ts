@@ -12,6 +12,7 @@ import type { ZipPackage } from "./zipPackage.js";
 interface SheetReference {
   name: string;
   part: string;
+  hidden: boolean;
 }
 
 async function readWorkbook(zip: ZipPackage, mainPart: string) {
@@ -28,7 +29,8 @@ async function readWorkbook(zip: ZipPackage, mainPart: string) {
       const relationship = id ? relationships.get(id) : undefined;
       // 图表工作表没有单元格。
       if (relationship?.type.endsWith("/worksheet")) {
-        sheets.push({ name: attributes.name, part: relationship.target });
+        const hidden = /hidden/iu.test(attributes.state ?? "");
+        sheets.push({ name: attributes.name, part: relationship.target, hidden });
       }
     },
   });
@@ -42,10 +44,16 @@ async function readWorkbook(zip: ZipPackage, mainPart: string) {
 }
 
 /** 写出一个工作表，返回保留的数据行数。 */
-function appendSheet(builder: DocumentBuilder, name: string, sheet: SheetData): number {
+function appendSheet(
+  builder: DocumentBuilder,
+  reference: SheetReference,
+  sheet: SheetData,
+): number {
   const shape = shapeTable(sheet.cells, sheet.merges);
   if (!shape && !sheet.truncated) return 0;
-  const sheetName = formatSheetName(name);
+  const sheetName = formatSheetName(reference.name);
+  // 隐藏的表多半是旧版或过程数据，用户打开文件看不到，要标出来。
+  const name = reference.hidden ? `${reference.name}（隐藏的表）` : reference.name;
   builder.heading(`${sheetName}!A1`, 1, name);
   if (!shape) return 0;
   const range = (first: number, last: number, from: number, to: number) =>
@@ -67,6 +75,7 @@ function appendSheet(builder: DocumentBuilder, name: string, sheet: SheetData): 
     rows: rows.map((row) => ({
       anchor: rowRange(row.index, row.index),
       cells: row.cells.map((cell) => cell.trim()),
+      ...(sheet.hiddenRows.has(sheet.rowNumbers[row.index]!) ? { hidden: true } : {}),
     })),
     truncated: sheet.truncated,
     blockAnchor: (first, last) =>
@@ -83,12 +92,14 @@ export async function parseXlsx(zip: ZipPackage, mainPart: string): Promise<Pars
   let budget = MAX_TABLE_CELLS;
   let truncated = false;
   let rowCount = 0;
-  for (const { name, part } of sheets) {
-    const sheet = await readSheet(zip, part, context, budget);
+  for (const reference of sheets) {
+    const sheet = await readSheet(zip, reference.part, context, budget);
     budget -= sheet.cellCount;
     truncated ||= sheet.truncated;
-    rowCount += appendSheet(builder, name, sheet);
+    rowCount += appendSheet(builder, reference, sheet);
   }
   if (truncated) builder.warn({ code: "content-truncated", detail: String(rowCount) });
+  const images = [...zip.names].filter((name) => name.startsWith("xl/media/")).length;
+  builder.checkImages(images);
   return builder.finish("xlsx", await readCoreTitle(zip));
 }

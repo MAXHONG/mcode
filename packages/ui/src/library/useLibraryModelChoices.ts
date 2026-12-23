@@ -1,9 +1,9 @@
 import { useCallback, useMemo } from "react";
-import { MCODE_AGENT_PROVIDER, type LibraryModelRef } from "@mcode/shared";
+import { isSameProviderModel, MCODE_AGENT_PROVIDER, type LibraryModelRef } from "@mcode/shared";
 import { useModelSelectionServiceView } from "@/hooks/useModelSelectionView.js";
 import { useOptionalBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
-import { encodeCustomModelValue } from "@/lib/mcodeCustomModelValue.js";
+import { decodeCustomModelValue, encodeCustomModelValue } from "@/lib/mcodeCustomModelValue.js";
 import { buildRegistryModelSelectGroups } from "@/lib/modelSelectionGroups.js";
 import { formatProviderModelLabel } from "@/v4/composer/modelTriggerDisplay.js";
 
@@ -31,19 +31,25 @@ export function useLibraryModelChoices(enabled: boolean) {
 
   const describe = useCallback(
     (model: LibraryModelRef) => {
-      const value = encodeCustomModelValue(model.providerId, model.modelId);
-      const provider = view?.providers.find((item) => item.providerId === model.providerId);
+      const exact = encodeCustomModelValue(model.providerId, model.modelId);
+      const values = groups.flatMap((group) => group.items.map((item) => item.value));
+      // 同一家的个人版换成团队版后，服务仍会用新连接，清单里显示的是新连接。
+      const replacement = values.find((value) => {
+        const { providerId, modelName: modelId } = decodeCustomModelValue(value) ?? {};
+        return providerId && modelId && isSameProviderModel(model, { providerId, modelId });
+      });
+      const value = values.includes(exact) ? exact : (replacement ?? exact);
+      const providerId = decodeCustomModelValue(value)?.providerId ?? model.providerId;
+      const provider = view?.providers.find((item) => item.providerId === providerId);
       return {
         value,
         label: formatProviderModelLabel(
-          model.providerId,
+          providerId,
           provider?.providerName ?? undefined,
           model.modelId,
         ),
         /** 清单读好了却没有它：模型已删除或停用。 */
-        missing:
-          view !== null &&
-          !groups.some((group) => group.items.some((item) => item.value === value)),
+        missing: view !== null && !values.includes(value),
       };
     },
     [groups, view],

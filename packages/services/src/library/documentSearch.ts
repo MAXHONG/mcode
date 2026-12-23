@@ -1,4 +1,4 @@
-import type { LibraryListItem, LibraryListResult, LibraryMatch } from "@mcode/shared";
+import type { LibraryFacet, LibraryListItem, LibraryListResult, LibraryMatch } from "@mcode/shared";
 import type { LibraryPointResult } from "./catalog.js";
 import type { LibraryDb } from "./database.js";
 import { departmentKey, toDocument } from "./documentRows.js";
@@ -10,6 +10,8 @@ import { normalizeTerms, splitSearchQuery } from "./searchText.js";
 type Params = Record<string, string | number>;
 
 const MAX_MATCHES = 3;
+const MAX_SPREADSHEETS = 5;
+const MAX_DEPARTMENT_NAMES = 8;
 
 const ATTENTION = `(d.status IN ('failed', 'partial') OR d.source_state <> 'current')`;
 
@@ -98,10 +100,11 @@ function scoredDocuments(
 
 const DOCUMENT_ORDER = "ORDER BY hits DESC, title_hits DESC, order_date DESC, imported_at DESC, id";
 
-export function listDocuments(db: LibraryDb, query: ListQuery): LibraryListResult {
+/** 列表条件选出的文档；includeUnknown 时，没有写日期、部门或类型的也留下。 */
+function listedDocuments(query: ListQuery, includeUnknown: boolean) {
   const terms = splitSearchQuery(query.query ?? "");
   const params: Params = {};
-  const conditions = documentConditions(query, params, false);
+  const conditions = documentConditions(query, params, includeUnknown);
   if (query.status === "attention") conditions.push(ATTENTION);
   else if (query.status) {
     params.status = query.status;
@@ -109,14 +112,28 @@ export function listDocuments(db: LibraryDb, query: ListQuery): LibraryListResul
   }
   if (query.docType) {
     params.docType = query.docType;
-    conditions.push("d.doc_type = :docType");
+    conditions.push(`(d.doc_type = :docType ${includeUnknown ? "OR d.doc_type IS NULL" : ""})`);
   }
   if (query.starredOnly) conditions.push("d.starred = 1");
   const scored = scoredDocuments(terms, conditions, params);
-  const matched = `FROM (${scored}) WHERE ${terms.length ? "hits > 0" : "1"}`;
-  const { total } = db.prepare(`SELECT COUNT(*) AS total ${matched}`).get(params) as {
-    total: number;
-  };
+  return { terms, params, matched: `FROM (${scored}) WHERE ${terms.length ? "hits > 0" : "1"}` };
+}
+
+function countDocuments(db: LibraryDb, query: ListQuery, includeUnknown: boolean): number {
+  const { matched, params } = listedDocuments(query, includeUnknown);
+  const row = db.prepare(`SELECT COUNT(*) AS total ${matched}`).get(params) as { total: number };
+  return row.total;
+}
+
+/** 只因卡片上没有日期、部门或类型而没有列出的文档数。 */
+export function countUnknownDocuments(db: LibraryDb, query: ListQuery): number {
+  if (!query.from && !query.to && !query.department && !query.docType) return 0;
+  return countDocuments(db, query, true) - countDocuments(db, query, false);
+}
+
+export function listDocuments(db: LibraryDb, query: ListQuery): LibraryListResult {
+  const { terms, params, matched } = listedDocuments(query, false);
+  const total = countDocuments(db, query, false);
   const page = db
     .prepare(`SELECT id ${matched} ${DOCUMENT_ORDER} LIMIT :limit OFFSET :offset`)
     .all({ ...params, limit: query.limit, offset: query.offset }) as Array<{ id: string }>;
@@ -166,6 +183,28 @@ export function rankForOriginals(
   return (rows as Array<{ id: string }>).map((row) => row.id);
 }
 
+function spreadsheetsIn(db: LibraryDb, scope: ScopeQuery): LibraryPointResult["spreadsheets"] {
+  const params: Params = {};
+  const conditions = ["d.format IN ('xlsx', 'csv')", ...documentConditions(scope, params, true)];
+  const ids = (
+    db
+      .prepare(
+        `SELECT d.id FROM documents d WHERE ${conditions.join(" AND ")}
+        ORDER BY d.date_to DESC, d.imported_at DESC, d.id`,
+      )
+      .all(params) as Array<{ id: string }>
+  ).map((row) => row.id);
+  const shown = ids.slice(0, MAX_SPREADSHEETS);
+  const rows = getRows(db, shown);
+  return {
+    total: ids.length,
+    documents: shown.flatMap((id) => {
+      const row = rows.get(id);
+      return row ? [toDocument(row)] : [];
+    }),
+  };
+}
+
 /**
  * 查要点。要点没有日期或部门时用文档的；都没有的不能判断是否符合，单独计入 undated 和 noDepartment。
  * 要点自己命中的排在只有文档标题或关键词命中的前面。
@@ -193,6 +232,7 @@ export function searchPoints(db: LibraryDb, query: PointQuery): LibraryPointResu
   const candidates = `WITH candidates AS (
     SELECT p.id, p.document_id, p.position, ${own} AS own_hits, ${all} AS hits,
       COALESCE(p.department_key, d.department_key) AS department_key,
+      COALESCE(p.department, d.department) AS department,
       CASE WHEN p.date_from IS NULL THEN d.date_from ELSE p.date_from END AS date_from,
       CASE WHEN p.date_from IS NULL THEN d.date_to ELSE p.date_to END AS date_to
     FROM points p JOIN documents d ON d.id = p.document_id
@@ -200,14 +240,16 @@ export function searchPoints(db: LibraryDb, query: PointQuery): LibraryPointResu
   const dated = Boolean(query.from || query.to);
   const inRange = dated ? rangeCondition(query, params) : "1";
   if (department) params.department = department;
+  const isDirect = terms.length ? "own_hits >= :minimum" : "1";
   const inDepartment = department ? "instr(department_key, :department) > 0" : "1";
   const counts = db
     .prepare(
       `${candidates} SELECT COALESCE(SUM(${inDepartment} AND ${inRange}), 0) AS total,
-        COALESCE(SUM(${inDepartment} AND date_from IS NULL), 0) AS undated,
+        COALESCE(SUM(${inDepartment} AND ${inRange} AND ${isDirect}), 0) AS direct,
+        COALESCE(SUM((${inDepartment} OR department_key IS NULL) AND date_from IS NULL), 0) AS undated,
         COALESCE(SUM(department_key IS NULL AND ${inRange}), 0) AS no_department FROM candidates`,
     )
-    .get(params) as { total: number; undated: number; no_department: number };
+    .get(params) as { total: number; direct: number; undated: number; no_department: number };
   const page = db
     .prepare(
       `${candidates} SELECT p.*
@@ -217,6 +259,15 @@ export function searchPoints(db: LibraryDb, query: PointQuery): LibraryPointResu
       LIMIT :limit OFFSET :offset`,
     )
     .all({ ...params, limit: query.limit, offset: query.offset }) as unknown as PointRow[];
+  const departments = department
+    ? (db
+        .prepare(
+          `${candidates} SELECT MIN(department) AS value, COUNT(*) AS count FROM candidates
+          WHERE ${inDepartment} AND ${inRange}
+          GROUP BY department_key ORDER BY count DESC, value LIMIT ${MAX_DEPARTMENT_NAMES}`,
+        )
+        .all(params) as unknown as LibraryFacet[])
+    : [];
   const documents = getRows(db, [...new Set(page.map((row) => row.document_id))]);
   return {
     items: page.flatMap((row) => {
@@ -224,7 +275,10 @@ export function searchPoints(db: LibraryDb, query: PointQuery): LibraryPointResu
       return document ? [{ point: toPoint(row), document: toDocument(document) }] : [];
     }),
     total: counts.total,
+    direct: counts.direct,
     undated: dated ? counts.undated : 0,
     noDepartment: department ? counts.no_department : 0,
+    departments,
+    spreadsheets: spreadsheetsIn(db, query),
   };
 }

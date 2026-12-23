@@ -37,6 +37,7 @@ import { resolveRetryOptionsForBudget } from "./retry-budget.js";
 import { DEFAULT_MODEL_STREAM_IDLE_TIMEOUT_MS } from "./stream-idle-timeout.js";
 import { runGenerateText } from "./runner-generate.js";
 import { runStreamText } from "./runner-stream.js";
+import { isPrivateRequest, withoutErrorText } from "./runner-debug-redaction.js";
 import {
   normalizeGoogleReplayHistory,
   normalizeOpenAiReasoningHistory,
@@ -338,7 +339,7 @@ export class AiSdkModelAdapter {
     return runGenerateText({
       debugDir: this.debugDir,
       env: this.env,
-      logger: this.logger,
+      logger: this.requestLogger(projectedRequest),
       request: projectedRequest,
       resolveModel,
       resolved,
@@ -358,7 +359,7 @@ export class AiSdkModelAdapter {
     yield* runStreamText({
       debugDir: this.debugDir,
       env: this.env,
-      logger: this.logger,
+      logger: this.requestLogger(projectedRequest),
       request: projectedRequest,
       resolveModel,
       resolved,
@@ -369,6 +370,10 @@ export class AiSdkModelAdapter {
       streamIdleTimeoutMs: this.streamIdleTimeoutMs,
       modelIoFullRetentionEnabled: this.modelIoFullRetentionEnabled,
     });
+  }
+
+  private requestLogger(request: AiSdkModelTextRequest): Logger | undefined {
+    return this.logger && isPrivateRequest(request) ? withoutErrorText(this.logger) : this.logger;
   }
 
   /** 逻辑请求入口：每次逻辑请求只投影一次，adapter 内的物理重试复用这份结果。 */

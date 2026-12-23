@@ -4,7 +4,7 @@ import type { ParsedDocument } from "../contract.js";
 import { lineAnchor } from "../anchors.js";
 import { DocumentBuilder } from "../documentBuilder.js";
 import { cleanText, singleLine } from "../textTools.js";
-import { appendHtmlFragment, decodeEntities } from "./html.js";
+import { appendHtmlFragment, decodeEntities, htmlFragmentText } from "./html.js";
 
 const MAX_FRONT_MATTER_CHARS = 16_384;
 const MAX_LIST_CHARS = 2_000;
@@ -51,6 +51,8 @@ function inlineText(tokens: readonly Token[] | undefined): string {
           return decodeEntities((token as Tokens.Image).text);
         case "html":
           return /^<br\b/iu.test(token.raw) ? "\n" : "";
+        case "del":
+          return `~~${inlineText((token as Tokens.Del).tokens)}~~`;
         default: {
           const { tokens: children, text = "" } = token as Tokens.Text;
           return children ? inlineText(children) : decodeEntities(text);
@@ -60,10 +62,36 @@ function inlineText(tokens: readonly Token[] | undefined): string {
     .join("");
 }
 
+/** 单元格里没有转义的竖线会多分出几格，语法规定直接丢弃；这里并回最后一格。 */
+function excessCells(rawRow: string, columns: number): string {
+  const cells = rawRow
+    .trim()
+    .replace(/^\||(?<!\\)\|$/gu, "")
+    .split(/(?<!\\)\|/u);
+  return cells.length > columns ? `|${cells.slice(columns).join("|")}`.trimEnd() : "";
+}
+
 function tableCells(table: Tokens.Table): { columns: string[]; rows: string[][] } {
   const texts = (cells: Tokens.TableCell[]) =>
     cells.map((cell) => cleanText(inlineText(cell.tokens)).trim());
-  return { columns: texts(table.header), rows: table.rows.map(texts) };
+  const rawRows = table.raw.trim().split("\n").slice(2);
+  const rows = table.rows.map((row, index) => {
+    const cells = texts(row);
+    const excess = excessCells(rawRows[index] ?? "", table.header.length);
+    return excess ? [...cells.slice(0, -1), cells.at(-1)! + excess] : cells;
+  });
+  return { columns: texts(table.header), rows };
+}
+
+/**
+ * `[^1]: 内容` 和 `[注]: 内容` 会被当成链接定义而不显示。
+ * 真正的链接定义不是正文；其余的写出来，脚注里常有例外情况。
+ */
+function definitionText(token: Tokens.Def): string {
+  const isLink = /^(?:[a-z][a-z\d+.-]*:|[/#.<]|www\.|[\w-]+\.[a-z]{2,}(?:[/?#]|$))/iu.test(
+    token.href,
+  );
+  return isLink && !token.raw.trimStart().startsWith("[^") ? "" : token.raw.trim();
 }
 
 /** 列表项、引用里的块级内容，写成可读文字。 */
@@ -72,8 +100,11 @@ function nestedText(tokens: readonly Token[], indent = ""): string {
     switch (token.type) {
       case "space":
       case "hr":
-      case "def":
         return "";
+      case "def":
+        return definitionText(token as Tokens.Def);
+      case "html":
+        return (token as Tokens.HTML).block ? htmlFragmentText(token.raw) : inlineText([token]);
       case "list":
         return (token as Tokens.List).items
           .map((item, index) => listItemText(token as Tokens.List, item, index))
@@ -145,7 +176,6 @@ function appendToken(builder: DocumentBuilder, token: Token, line: number): void
   switch (token.type) {
     case "space":
     case "hr":
-    case "def":
       return;
     case "heading":
       builder.heading(anchor, (token as Tokens.Heading).depth, inlineText([token]));

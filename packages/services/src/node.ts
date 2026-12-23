@@ -64,6 +64,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { prependPathEntries } from "#src/runtime-tools/runtimeToolResolver.js";
 import {
   createNodeProviderRuntimePathEnv,
@@ -3633,9 +3634,12 @@ export async function disposeServiceResourcesAndWait(services: ServiceCollection
     services.getOptional(IGenUiService) as (IGenUiService & { dispose?(): void }) | undefined
   )?.dispose?.();
   // 资料库通过 Agent 进程发模型请求，要先取消请求并交还整理中的文档，再回收 Agent。
-  await libraryDisposers
+  // 但不能一直等：退出总共只有几秒，留给 Agent 的时间更重要；没交还的认领两分钟后自动失效。
+  const libraryDisposal = libraryDisposers
     .get(services)?.()
     .catch(() => {});
+  if (libraryDisposal)
+    await Promise.race([libraryDisposal, delay(1_000, undefined, { ref: false })]);
   libraryDisposers.delete(services);
   // app 关闭时 host 需要等 agent 进程树完成 graceful + force 清理。
   // 旧的同步 dispose 会在 host 退出时丢掉强杀 timer，导致 mcode-cli/app-server 变成孤儿进程。

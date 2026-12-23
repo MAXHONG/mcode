@@ -12,6 +12,7 @@ import type {
 } from "./runner-runtime.js";
 import { createModelRequestAttributionHeaders, type ModelStatusContext } from "./runner-status.js";
 import { withoutContextOwnedModelHeaders } from "./model-request-headers.js";
+import { isPrivateRequest } from "./runner-debug-redaction.js";
 
 type ExperimentalIncludeWithResponseBody = {
   requestBody?: boolean;
@@ -161,6 +162,9 @@ export function createStreamTextOptions(input: {
     includeRawChunks: input.request.preserveProviderStreamBoundaries ? true : undefined,
     // zcode-plan 的业务码可能只在流式响应尾部 body 里，需保留 responseBody 供错误分类读取。
     experimental_include: createStreamExperimentalInclude(input),
+    // AI SDK 默认把流式错误整个打印到 stderr，里面可能有请求正文和回答片段。
+    // 错误仍会作为流事件交给 adapter 处理。
+    onError: isPrivateRequest(input.request) ? () => {} : undefined,
   }) as AiSdkStreamTextOptions;
 }
 

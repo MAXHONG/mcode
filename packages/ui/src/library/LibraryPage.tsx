@@ -31,6 +31,7 @@ import { LibraryImportStatus } from "./LibraryImportStatus.js";
 import { LibraryModelDialog } from "./LibraryModelDialog.js";
 import { LibraryOriginalPanel, type LibraryOriginalTarget } from "./LibraryOriginalPanel.js";
 import { useLibraryOverview } from "./libraryOverviewStore.js";
+import { useRememberedState } from "./libraryPageMemory.js";
 import { LibraryEmpty } from "./LibraryParts.js";
 import { LibraryRuleDialog, type LibraryRuleDraft } from "./LibraryRuleDialog.js";
 import { LibraryRulesTab } from "./LibraryRulesTab.js";
@@ -109,11 +110,17 @@ function LibraryWorkspace({
   const { answers } = useLibraryServices();
   const imports = useLibraryImport();
   const fileInput = useRef<HTMLInputElement>(null);
-  const handledTarget = useRef<string | null>(null);
-  const [tab, setTab] = useState<LibraryTab>("documents");
+  const [handledTarget, setHandledTarget] = useRememberedState<LibraryPageProps["target"]>(
+    "handled-target",
+    null,
+  );
+  const [tab, setTab] = useRememberedState<LibraryTab>("tab", "documents");
   const [filters, setFilters] = useState<LibraryDocumentFilters>(NO_LIBRARY_FILTERS);
-  const [documentId, setDocumentId] = useState<string | null>(null);
-  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [documentId, setDocumentId] = useRememberedState<string | null>("document", null);
+  const [conversationId, setConversationId] = useRememberedState<string | null>(
+    "conversation",
+    null,
+  );
   const [original, setOriginal] = useState<LibraryOriginalTarget | null>(null);
   const [ruleDraft, setRuleDraft] = useState<LibraryRuleDraft | null>(null);
   const [modelsOpen, setModelsOpen] = useState(false);
@@ -127,15 +134,15 @@ function LibraryWorkspace({
     active: true,
   });
 
-  // 每个 key 只定位一次，之后用户自己切走不会被拉回来。
+  // 每次跳转只定位一次，之后用户自己切走、或离开再回来，都不会被拉回来。
   useLayoutEffect(() => {
-    if (!target || target.key === handledTarget.current) return;
-    handledTarget.current = target.key;
+    if (!target || target === handledTarget) return;
+    setHandledTarget(target);
     setOriginal(null);
     setTab(target.tab);
     if (target.tab === "documents") setDocumentId(target.documentId ?? null);
     if (target.tab === "answers") setConversationId(target.conversationId ?? null);
-  }, [target]);
+  }, [handledTarget, setConversationId, setDocumentId, setHandledTarget, setTab, target]);
 
   const showTab = (next: LibraryTab) => {
     setOriginal(null);

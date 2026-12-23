@@ -1306,6 +1306,54 @@ describe("AiSdkModelAdapter", () => {
     }
   });
 
+  it("keeps provider error text of skip-transcript requests out of logs and telemetry", async () => {
+    const logs: CapturedLog[] = [];
+    const statusEvents: ModelNetworkStatusEvent[] = [];
+    let onError: unknown;
+    const adapter = new AiSdkModelAdapter({
+      env: { MCODE_RUNTIME_ENV: "production" },
+      logger: capturingLogger(logs),
+      registry: registry(),
+      retry: { maxAttempts: 1 },
+      statusSink: {
+        publish: (event) => void statusEvents.push(event),
+        publishFailure: () => {
+          throw new Error("the raw provider error must not reach telemetry");
+        },
+      },
+      runtime: {
+        async generateText() {
+          throw new Error("not used");
+        },
+        streamText(options) {
+          onError = options.onError;
+          throw apiError("Invalid input: company document", {
+            isRetryable: false,
+            statusCode: 400,
+          });
+        },
+      },
+    });
+
+    await expect(async () => {
+      for await (const _event of executeAdapterStreamText(adapter, {
+        metadata: { sessionId: "sess_library", skipTranscript: true, traceId: "trace_library" },
+        providerId: "test" as never,
+        modelId: "model-a" as never,
+        messages: [{ role: "user", content: "company document" }],
+      })) {
+        // 失败前没有内容。
+      }
+    }).rejects.toThrow();
+
+    expect(onError).toBeTypeOf("function");
+    expect(statusEvents.find((event) => event.type === "model_request_failed")).toMatchObject({
+      statusCode: 400,
+    });
+    expect(JSON.stringify(statusEvents)).not.toContain("company document");
+    expect(JSON.stringify(logs)).not.toContain("company document");
+  });
+
   it("writes request payload into model-io when streamText fails before response metadata", async () => {
     const debugDir = await mkdtemp(join(tmpdir(), "mcode-model-io-stream-fail-"));
     const runtime: AiSdkModelRuntime = {

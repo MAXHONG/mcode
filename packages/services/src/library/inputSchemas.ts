@@ -19,7 +19,6 @@ export function parseInput<T>(schema: z.ZodType<T>, value: unknown): T {
 
 const MAX_LABEL_CHARS = 100;
 const MAX_URL_CHARS = 2_048;
-const MAX_QUERY_CHARS = 200;
 const MAX_IDS = 1_000;
 const MAX_LIST_LIMIT = 200;
 
@@ -69,7 +68,7 @@ export const importPathsSchema = z
   .min(1);
 
 const listFields = {
-  query: z.string().max(MAX_QUERY_CHARS).optional(),
+  query: z.string().max(LIBRARY_LIMITS.maxQueryChars).optional(),
   status: z
     .enum(["queued", "reading", "ready", "partial", "failed", "attention"] as const)
     .optional(),
@@ -89,7 +88,7 @@ const scopeFields = {
   documentIds: z.array(idSchema).max(MAX_IDS).readonly().optional(),
 };
 
-const terms = z.array(z.string().max(MAX_QUERY_CHARS)).max(50).readonly();
+const terms = z.array(z.string().max(LIBRARY_LIMITS.maxQueryChars)).max(50).readonly();
 
 /** 下面三个用于问答一侧：条件由模型给出，同样要校验。 */
 export const catalogListSchema = z.object({ ...listFields, ...scopeFields }).strict();

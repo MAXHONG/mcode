@@ -78,7 +78,9 @@ const searchOriginals = z.strictObject({
 });
 
 const readSection = z.strictObject({
-  document: documentLabel.describe("文档编号，例如 D1。"),
+  document: documentLabel
+    .describe("文档编号，例如 D1。at 写来源编号时不用传，以来源所在的文档为准。")
+    .optional(),
   at: z
     .string()
     .trim()
@@ -96,7 +98,7 @@ const queryTable = z.strictObject({
     .trim()
     .max(200)
     .describe(
-      "工作表名或表格名。只有一个表时不用传；有几个表时先不带 filters 查一次，结果里会列出全部表名和列名。",
+      "工作表名或表格名。只有一个表时不用传；有几个表时先不带 filters 查一次，结果里会列出其他表的名称和行数。",
     )
     .optional(),
   filters: z

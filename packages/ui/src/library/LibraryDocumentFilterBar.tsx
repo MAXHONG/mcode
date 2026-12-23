@@ -1,4 +1,4 @@
-import type { LibraryFacet, LibraryOverview } from "@mcode/shared";
+import { LIBRARY_LIMITS, type LibraryFacet, type LibraryOverview } from "@mcode/shared";
 import {
   TID_LIBRARY_FILTER_DEPARTMENT,
   TID_LIBRARY_FILTER_DOC_TYPE,
@@ -37,6 +37,7 @@ export function LibraryDocumentFilterBar({
         data-testid={TID_LIBRARY_SEARCH}
         className="h-8 rounded-lg compact-web:text-mobile-input-safe"
         value={filters.query}
+        maxLength={LIBRARY_LIMITS.maxQueryChars}
         onChange={(event) => onChange({ ...filters, query: event.target.value })}
         onClear={() => onChange({ ...filters, query: "" })}
         clearLabel={intl.formatMessage({ id: "settings.search.clear" })}

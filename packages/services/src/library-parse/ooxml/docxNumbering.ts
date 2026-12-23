@@ -1,6 +1,6 @@
 import type { DocxStyles, NumberingRef } from "./docxStyles.js";
 import { formatNumber } from "./numerals.js";
-import { child, childValue, type XmlNode } from "./xml.js";
+import { child, childValue, isOn, type XmlNode } from "./xml.js";
 
 interface NumberingLevel {
   start: number;
@@ -23,14 +23,13 @@ interface NumberingInstance {
 
 function readLevel(node: XmlNode): NumberingLevel {
   const suffix = childValue(node, "w:suff");
-  const legal = child(node, "w:isLgl");
   const restart = childValue(node, "w:lvlRestart");
   return {
     start: Number(childValue(node, "w:start") ?? 0),
     format: childValue(node, "w:numFmt") ?? "decimal",
     text: childValue(node, "w:lvlText") ?? "",
     separator: suffix === "nothing" ? "" : " ",
-    legal: legal !== undefined && !/^(?:0|false|off)$/u.test(legal.attributes["w:val"] ?? ""),
+    legal: isOn(child(node, "w:isLgl")),
     restart: restart === undefined ? null : Number(restart),
     styleId: childValue(node, "w:pStyle") ?? null,
   };

@@ -4,26 +4,18 @@ import { findBlockIndex } from "#src/library-parse/index.js";
 import {
   cropTable,
   markdownTablePart,
-  renderRow,
   type TablePart,
   tableRowsByBlock,
   withoutTableRules,
 } from "./originalTextTable.js";
-import { normalizeForSearch, normalizeTerms } from "./searchText.js";
+import { normalizeForSearch } from "./searchText.js";
 
-const EXCERPT_RADIUS = 200;
 const VIEW_MAX_BLOCKS = 40;
 const VIEW_MAX_CHARS = 20_000;
 /** 界面一次显示的单段上限；超大的表格只显示定位行附近。 */
 const VIEW_MAX_BLOCK_CHARS = 6_000;
 const VIEW_ROWS_BEFORE_FOCUS = 5;
 const CUT_MARK = "…（本段过长，后面没有显示）";
-
-interface OriginalHit {
-  anchor: string;
-  section: string | null;
-  text: string;
-}
 
 interface OriginalSection {
   section: string | null;
@@ -40,76 +32,19 @@ function pathOf(block: ParsedBlock): readonly string[] {
   return block.kind === "heading" ? [...block.headingPath, block.text] : block.headingPath;
 }
 
-function joinPath(path: readonly string[]): string | null {
+export function joinPath(path: readonly string[]): string | null {
   return path.join(" › ") || null;
 }
 
 /**
  * 核对摘录用的归一化：在搜索归一化之外，再去掉表格写成 Markdown 时才出现的竖线和分隔行，
- * 它们不是原文里的字。
+ * 它们不是原文里的字。引号、破折号和省略号统一成一种写法，模型复制时常会换掉。
  */
 export function normalizeQuote(text: string): string {
-  return normalizeForSearch(withoutTableRules(text).replace(/\\?\|/gu, ""));
-}
-
-/** 在原文里按关键词查找，命中任一词即可，命中词多的排在前面。 */
-export function searchParsed(
-  document: ParsedDocument,
-  terms: readonly string[],
-  limit: number,
-): OriginalHit[] {
-  const wanted = normalizeTerms(terms);
-  if (wanted.length === 0 || limit <= 0) return [];
-  const hits: Array<OriginalHit & { score: number }> = [];
-  const score = (text: string) => {
-    const normalized = normalizeForSearch(text);
-    return wanted.filter((term) => normalized.includes(term)).length;
-  };
-
-  for (const block of document.blocks) {
-    // 表格在下面按行查找，定位更准。
-    if (block.kind === "table" && document.tables.length > 0) continue;
-    const matched = score(block.text);
-    if (matched === 0) continue;
-    hits.push({
-      anchor: block.anchor,
-      section: sectionPath(block),
-      text: excerpt(block.text, wanted),
-      score: matched,
-    });
-  }
-  for (const table of document.tables) {
-    const section = joinPath(table.headingPath) ?? (document.format === "xlsx" ? table.name : null);
-    const header = renderRow(table.columns);
-    const hitsBefore = hits.length;
-    for (const row of table.rows) {
-      const matched = score(row.cells.join("\n"));
-      if (matched === 0) continue;
-      const cells = row.cells.map((cell) => excerpt(cell, wanted));
-      hits.push({
-        anchor: row.anchor,
-        section,
-        text: `${header}\n${renderRow(cells)}`,
-        score: matched,
-      });
-    }
-    // 只有表名或列名命中时也要能找到这张表，否则会被当成没有相关内容。
-    const firstRow = table.rows[0];
-    const matched = score([table.name, ...table.columns].join("\n"));
-    if (hits.length === hitsBefore && firstRow && matched > 0) {
-      hits.push({
-        anchor:
-          document.blocks[findBlockIndex(document, firstRow.anchor)]?.anchor ?? firstRow.anchor,
-        section,
-        text: `${table.name}：${header}（共 ${table.rows.length} 行）`,
-        score: matched,
-      });
-    }
-  }
-  return hits
-    .sort((a, b) => b.score - a.score)
-    .slice(0, limit)
-    .map(({ anchor, section, text }) => ({ anchor, section, text }));
+  return normalizeForSearch(withoutTableRules(text).replace(/\\?\|/gu, ""))
+    .replace(/[“”„«»「」『』‘’'`]/gu, '"')
+    .replace(/[‐‑‒–—―−]+/gu, "-")
+    .replace(/(?:\.{2,}|。{2,}|…+)/gu, "…");
 }
 
 /**
@@ -298,29 +233,4 @@ function cutText(text: string, maxChars: number): string {
   if (text.length <= maxChars) return text;
   const kept = Math.max(0, maxChars - CUT_MARK.length);
   return `${text.slice(0, kept).replace(/[\uD800-\uDBFF]$/u, "")}${CUT_MARK}`;
-}
-
-/** 截取第一个命中处前后的文字；文字不长时原样返回。 */
-function excerpt(text: string, terms: readonly string[]): string {
-  if (text.length <= EXCERPT_RADIUS * 2) return text;
-  const at = locateFirst(text, terms);
-  const from = Math.max(0, at - EXCERPT_RADIUS);
-  const to = Math.min(text.length, at + EXCERPT_RADIUS);
-  const body = text.slice(from, to).replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/gu, "");
-  return `${from > 0 ? "…" : ""}${body}${to < text.length ? "…" : ""}`;
-}
-
-/** 归一化会改变长度，逐字记录原位置才能指回原文。 */
-function locateFirst(text: string, terms: readonly string[]): number {
-  let normalized = "";
-  const origins: number[] = [];
-  let position = 0;
-  for (const char of text) {
-    const piece = normalizeForSearch(char);
-    normalized += piece;
-    for (let count = 0; count < piece.length; count += 1) origins.push(position);
-    position += char.length;
-  }
-  const offsets = terms.map((term) => normalized.indexOf(term)).filter((offset) => offset >= 0);
-  return offsets.length > 0 ? (origins[Math.min(...offsets)] ?? 0) : 0;
 }

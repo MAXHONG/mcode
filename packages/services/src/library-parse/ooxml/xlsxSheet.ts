@@ -15,6 +15,8 @@ export interface WorkbookContext {
 export interface SheetData {
   /** 工作表里的真实行号，与 cells 一一对应。 */
   rowNumbers: number[];
+  /** 隐藏的行号；筛选后保存的文件里，被筛掉的行也是隐藏的。 */
+  hiddenRows: Set<number>;
   cells: string[][];
   merges: CellMerge[];
   /** 非空单元格数，用来控制整份文档的上限。 */
@@ -60,6 +62,8 @@ interface PendingCell {
   value: string;
   inline: string;
   formula: string;
+  /** 共享公式只在第一个单元格写出内容，其余的只有编号。 */
+  sharedFormula: boolean;
 }
 
 function isoCell(value: string): string {
@@ -69,7 +73,8 @@ function isoCell(value: string): string {
 
 function cellText(cell: PendingCell, workbook: WorkbookContext): string {
   const { t: type, s: style } = cell.attributes;
-  if (type === "s") return workbook.strings[Number(cell.value)] ?? "";
+  // 有的导出程序给空单元格也标上 t="s"，Number("") 会变成第 0 条字符串。
+  if (type === "s") return cell.value.trim() ? (workbook.strings[Number(cell.value)] ?? "") : "";
   if (type === "inlineStr") return decodeSheetText(cell.inline);
   if (type === "str") return decodeSheetText(cell.value);
   if (type === "b") return cell.value === "1" ? "TRUE" : cell.value ? "FALSE" : "";
@@ -79,7 +84,8 @@ function cellText(cell: PendingCell, workbook: WorkbookContext): string {
     return formatNumericCell(cell.value, workbook.displays[Number(style)], workbook.date1904);
   }
   // 公式没有缓存结果时写出公式本身：不自己计算，也不能让单元格看起来是空的。
-  return cell.formula ? `=${cell.formula}` : "";
+  if (cell.formula) return `=${cell.formula}`;
+  return cell.sharedFormula ? "=（公式没有计算结果）" : "";
 }
 
 interface MergeRange {
@@ -110,7 +116,10 @@ function toMerges(ranges: readonly MergeRange[], rowNumbers: readonly number[]):
   });
 }
 
-/** 流式读取一个工作表；达到行数或单元格上限立即停止解压。 */
+/** 合并区域写在所有行后面。超出上限后继续扫过这么多行去找它，否则多级表头会认错。 */
+const MAX_SKIPPED_ROWS = 100_000;
+
+/** 流式读取一个工作表；达到行数或单元格上限后不再保留内容。 */
 export async function readSheet(
   zip: ZipPackage,
   part: string,
@@ -119,6 +128,7 @@ export async function readSheet(
 ): Promise<SheetData> {
   const sheet: SheetData = {
     rowNumbers: [],
+    hiddenRows: new Set(),
     cells: [],
     merges: [],
     cellCount: 0,
@@ -131,6 +141,7 @@ export async function readSheet(
   let cell: PendingCell | null = null;
   let target: "value" | "inline" | "formula" | null = null;
   let phonetic = false;
+  let skippedRows = 0;
 
   const storeCell = (pending: PendingCell) => {
     const text = cellText(pending, workbook);
@@ -152,15 +163,18 @@ export async function readSheet(
         row = [];
         if (sheet.cells.length > MAX_TABLE_ROWS || sheet.cellCount >= cellBudget) {
           sheet.truncated = true;
-          return "stop";
-        }
-      } else if (name === "c") {
+          skippedRows += 1;
+          if (skippedRows > MAX_SKIPPED_ROWS) return "stop";
+        } else if (/^(?:1|true)$/u.test(attributes.hidden ?? "")) sheet.hiddenRows.add(rowNumber);
+      } else if (name === "c" && skippedRows === 0) {
         column = parseCellRef(attributes.r ?? "")?.column ?? column + 1;
-        cell = { attributes, value: "", inline: "", formula: "" };
+        cell = { attributes, value: "", inline: "", formula: "", sharedFormula: false };
       } else if (name === "rPh") phonetic = true;
       else if (name === "v") target = "value";
-      else if (name === "f") target = "formula";
-      else if (name === "t") target = phonetic ? null : "inline";
+      else if (name === "f") {
+        target = "formula";
+        if (cell) cell.sharedFormula = attributes.t === "shared";
+      } else if (name === "t") target = phonetic ? null : "inline";
       else if (name === "mergeCell") {
         const [from, to] = (attributes.ref ?? "").split(":").map(parseCellRef);
         if (from && to) ranges.push({ from, to });

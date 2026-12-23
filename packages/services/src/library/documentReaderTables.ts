@@ -14,6 +14,7 @@ import {
 import { renderRow } from "./originalTextTable.js";
 import { tableMessages, tableReplySchema, type TableReply } from "./readerPrompts.js";
 import { parseCellDate } from "./tableQuery.js";
+import { tableRows } from "./tableRows.js";
 
 /** 每张表给模型看的样例行数；放不下时依次减少，最后只给列名。 */
 const SAMPLE_ROWS = [15, 5, 2, 0];
@@ -55,7 +56,9 @@ export async function readTables(session: ReadSession): Promise<ReadDocumentResu
     ),
   );
   const points = facts.flatMap((fact, index) =>
-    fact.table.rows.length > 0 ? tablePoints(input.parsed, fact, abouts.get(index + 1)) : [],
+    tableRows(fact.table).records.length > 0
+      ? tablePoints(input.parsed, fact, abouts.get(index + 1))
+      : [],
   );
   input.onProgress(1, 1);
   return {
@@ -63,7 +66,10 @@ export async function readTables(session: ReadSession): Promise<ReadDocumentResu
       described.reply?.card ?? null,
       input,
       facts
-        .map((fact) => `${tableLabel(input.parsed, fact.table)}：${fact.table.rows.length} 行`)
+        .map(
+          (fact) =>
+            `${tableLabel(input.parsed, fact.table)}：${tableRows(fact.table).records.length} 行`,
+        )
         .join("；"),
     ),
     points,
@@ -112,7 +118,8 @@ function describeForModel(
   let used = 0;
   for (const [index, { table, dates }] of facts.entries()) {
     const columns = table.columns.slice(0, MAX_SAMPLE_COLUMNS);
-    const sample = table.rows
+    const { records } = tableRows(table);
+    const sample = records
       .slice(0, sampleRows)
       .map((row) =>
         renderRow(
@@ -122,7 +129,7 @@ function describeForModel(
         ),
       );
     const part = [
-      `表 ${index + 1}：${table.name}，共 ${table.rows.length} 行数据`,
+      `表 ${index + 1}：${table.name}，共 ${records.length} 行数据`,
       ...dates.map((span) => `“${span.column}”列：${span.from} 至 ${span.to}`),
       `列名：${renderRow(columns.map((column) => clip(column, MAX_SAMPLE_CELL_CHARS)))}`,
       ...(sample.length > 0 ? [`前 ${sample.length} 行样例：`, ...sample] : []),
@@ -143,7 +150,7 @@ function tablePoints(
   about: string | undefined,
 ): ReadDocumentPoint[] {
   const label = tableLabel(document, table);
-  const count = `${table.truncated ? "超出读取上限，只读到前" : "共"} ${table.rows.length} 行数据`;
+  const count = `${table.truncated ? "超出读取上限，只读到前" : "共"} ${tableRows(table).records.length} 行数据`;
   const headerBlock = document.blocks[findBlockIndex(document, table.rows[0]!.anchor)];
   const source = {
     department: null,
@@ -174,17 +181,18 @@ function tableLabel(document: ParsedDocument, table: ParsedTable): string {
 
 /** 日期列的起止。先看前面一些单元格是不是日期，避免对所有列逐格识别。 */
 function dateSpans(table: ParsedTable): DateSpan[] {
+  const { records } = tableRows(table);
   const spans: DateSpan[] = [];
   for (const [column, name] of table.columns.entries()) {
     if (spans.length === MAX_DATE_SPANS) break;
     const probe: string[] = [];
-    for (const row of table.rows) {
+    for (const row of records) {
       if (row.cells[column]?.trim()) probe.push(row.cells[column]);
       if (probe.length === DATE_PROBE_CELLS) break;
     }
     if (probe.length === 0 || probe.filter(isWrittenDate).length < probe.length * 0.6) continue;
     const span = { column: name, from: "9999", to: "", count: 0 };
-    for (const row of table.rows) {
+    for (const row of records) {
       const cell = row.cells[column] ?? "";
       const date = isWrittenDate(cell) ? parseCellDate(cell) : null;
       if (!date) continue;

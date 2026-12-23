@@ -3,6 +3,10 @@ import type { LibraryModelInfo } from "#src/library/catalog.js";
 
 const OMITTED_RESULT = "结果已省略，需要时重新查询";
 
+export function isOmittedResult(message: McodeWorkspaceModelMessage): boolean {
+  return message.role === "tool" && message.content === OMITTED_RESULT;
+}
+
 const MAX_ANSWER_TOKENS = 16_000;
 const MIN_INPUT_TOKENS = 4_000;
 const MAX_RESULT_CHARS = 12_000;
@@ -57,7 +61,7 @@ export function omitOldResults(messages: McodeWorkspaceModelMessage[], limit: nu
   let omitted = false;
   for (let index = 0; index < newest && total > limit; index += 1) {
     const message = messages[index]!;
-    if (message.role !== "tool" || message.content === OMITTED_RESULT) continue;
+    if (message.role !== "tool" || isOmittedResult(message)) continue;
     const replaced = { ...message, content: OMITTED_RESULT };
     total += messageTokens(replaced) - messageTokens(message);
     messages[index] = replaced;

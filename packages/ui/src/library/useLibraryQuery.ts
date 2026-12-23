@@ -47,7 +47,8 @@ export function useLibraryQuery<T>(
     serial.current++;
   }, []);
   const refresh = useCallback(async () => {
-    if (!load) return;
+    // 旧条件的调用方晚到的刷新不能顶掉新条件的读取。
+    if (!load || currentLoad.current !== load) return;
     const request = ++serial.current;
     try {
       const data = await load();

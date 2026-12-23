@@ -238,7 +238,8 @@ async function generateWorkspaceTextImpl(
         : model.generateText(modelRequest),
   ).catch(async (error: unknown) => {
     await recordModelUsageFact(this, {
-      error,
+      // 报错原文可能带回公司文档的内容；用量记录改用状态事件里的失败原因。
+      error: isLibraryQuery ? undefined : error,
       events,
       model,
       networkEventStartIndex,

@@ -134,7 +134,11 @@ export interface DraftConfigControl {
   /** 输入热路径只暂存正文，不触发父级 render 或 localStorage。 */
   stageComposerContent: (content: ComposerDraftContent) => void;
   /** 为 effect setup 捕获一次性生命周期收口；切换后仍只写回该 scope incarnation。 */
-  captureComposerContentLifecycleCommit: () => (content: ComposerDraftContent) => void;
+  /** 传了 expectedText 时，只有草稿仍是这段原文才写入；用户后来改过的内容不动。 */
+  captureComposerContentLifecycleCommit: () => (
+    content: ComposerDraftContent,
+    expectedText?: string,
+  ) => void;
   /** 发送事务绑定提交时的 scope；失败恢复和成功结算都不能写入后来切换的 scope。 */
   captureComposerSubmissionDraftTransaction: (
     content: ComposerDraftContent,
@@ -863,8 +867,9 @@ export function useDraftConfigControl(params: {
   const captureComposerContentLifecycleCommit = useCallback(() => {
     const target = scopePersistenceTarget;
     let active = true;
-    return (content: Pick<V4ComposerDraft, "text" | "editorStateJson" | "mention">) => {
+    return (content: ComposerDraftContent, expectedText?: string) => {
       if (!active) return;
+      if (expectedText !== undefined && target.baseDraft.text !== expectedText) return;
       active = false;
       const draft = {
         ...target.baseDraft,

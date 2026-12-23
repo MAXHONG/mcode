@@ -1,14 +1,27 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { access, opendir, stat } from "node:fs/promises";
+import { access, open, opendir, stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import {
   isLegacyLibraryFile,
   LIBRARY_LIMITS,
   LibraryError,
   type LibraryFileFormat,
+  type LibrarySourceKind,
   libraryFormatOf,
 } from "@mcode/shared";
+
+export interface SourceFile {
+  kind: LibrarySourceKind;
+  /** 识别同一份文档的键：本机文件为绝对路径，上传文件为文件名。 */
+  key: string;
+  path: string;
+  fileName: string;
+  format: LibraryFileFormat;
+  sizeBytes: number;
+  modifiedAt: number;
+  hash: string;
+}
 
 interface FileFacts {
   sizeBytes: number;
@@ -51,6 +64,21 @@ export async function mayExist(path: string | null): Promise<boolean> {
     () => true,
     (error: unknown) => !isNotFound(error),
   );
+}
+
+/** 权限和占用问题要真的读一下才知道。 */
+export async function canRead(path: string): Promise<boolean> {
+  try {
+    const file = await open(path, "r");
+    try {
+      await file.read(Buffer.alloc(1), 0, 1, 0);
+    } finally {
+      await file.close();
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function hashFile(path: string): Promise<string> {

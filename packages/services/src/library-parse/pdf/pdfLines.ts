@@ -69,6 +69,8 @@ function finishLine(spans: readonly TextSpan[]): TextLine | null {
   // 字体不同的片段不一定按书写顺序输出，同一行里以坐标为准。
   const visible = fillHoles(spans.filter((span) => span.text.trim()).sort((a, b) => a.x - b.x));
   for (const span of visible) {
+    // 有的报表把同一串字错开一点画两遍来模拟粗体。
+    if (previous?.text === span.text && span.x - previous.x < span.size * 0.2) continue;
     const gap = previous ? span.x - (previous.x + previous.width) : 0;
     if (gap > span.size * 2) {
       hasColumns = true;

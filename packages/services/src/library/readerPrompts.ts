@@ -79,7 +79,7 @@ const POINT_GUIDE = `要点的写法：
 每条要点的字段：
 - text：要点正文。
 - date：这件事发生或生效的日期，写成 YYYY-MM-DD、YYYY-MM 或 YYYY；一段时间写成“2026-01-05 至 2026-01-09”。原文只有月日时，按文档标题或上下文里写明的年份补全；仍不能确定就填 null。
-- department：负责或所属的部门，原文没有写就填 null。
+- department：负责或所属的部门；用户消息里列出的已有部门如果是同一个部门，就沿用那种写法；原文没有写就填 null。
 - quote：能证明这条要点的一段原文，从资料里连续逐字复制，10 到 120 字；不改字，不加省略号，不带定位符。
 - at：quote 所在行开头方括号里的定位符，不带方括号。`;
 
@@ -88,7 +88,7 @@ const CARD_GUIDE = `文档卡片的字段：
 - summary：200 字以内，说明文档讲了什么、涉及的时间范围和主要结论，只写资料里有的内容。
 - docType：文档类型，例如周报、月报、会议纪要、制度、通知、方案、台账、合同、操作手册；不确定填 null。
 - department：文档所属或编写的部门；用户消息里列出的已有部门如果是同一个部门，就沿用那种写法；没有写明填 null。
-- date：文档覆盖或发布的日期，写法与要点的日期相同；不确定填 null。
+- date：文档覆盖或发布的日期，写成 YYYY-MM-DD、YYYY-MM 或 YYYY；一段时间写成“2026-01-05 至 2026-01-09”；不确定填 null。
 - keywords：3 到 10 个便于查找的词，例如系统名、项目名、事项名、编号。`;
 
 const POINT_EXAMPLE = `{"text":"","date":null,"department":null,"quote":"","at":""}`;
@@ -138,6 +138,7 @@ export function chunkMessages(
     ],
     [
       documentFacts(context.document),
+      departmentsLine(context),
       `这是全文 ${position.total} 个部分中的第 ${position.index} 个。`,
       position.opening &&
         `文档开头（只用来判断年份和背景，不要从这里提取要点）：\n${quoteData(position.opening)}`,

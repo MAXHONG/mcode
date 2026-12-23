@@ -1,13 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { LibraryError, type LibraryImportItem, type LibraryImportResult } from "@mcode/shared";
 import type { LibraryDatabase } from "./database.js";
-import {
-  type Registration,
-  registerSource,
-  rowBySource,
-  rowsByHash,
-  type SourceFile,
-} from "./documentStore.js";
+import { type Registration, registerSource, rowBySource, rowsByHash } from "./documentStore.js";
 import { issueOf } from "./libraryFailure.js";
 import {
   displayName,
@@ -17,6 +11,7 @@ import {
   localFileKey,
   mayExist,
   requireImportable,
+  type SourceFile,
   statFile,
   toFileError,
 } from "./sourceFiles.js";
@@ -45,7 +40,7 @@ export async function importLocalFiles(
   return { items };
 }
 
-async function importLocalFile(
+export async function importLocalFile(
   database: LibraryDatabase,
   file: FoundFile,
 ): Promise<LibraryImportItem> {

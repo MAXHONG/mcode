@@ -26,16 +26,16 @@ export function clipText(text: string, max: number): string {
   return text.slice(0, last >= 0xd800 && last <= 0xdbff ? max - 1 : max);
 }
 
-/** 截取关键词附近的一段；找不到关键词（例如全半角不同）时从开头截取。 */
-export function excerptAround(text: string, terms: readonly string[], max: number): string {
-  if (text.length <= max) return text;
-  const lower = text.toLowerCase();
-  const found = terms
-    .map((term) => lower.indexOf(term.toLowerCase()))
-    .filter((position) => position >= 0);
-  const start = found.length === 0 ? 0 : Math.max(0, Math.min(...found) - Math.floor(max / 4));
-  const low = text.charCodeAt(start);
-  return clipText(text.slice(low >= 0xdc00 && low <= 0xdfff ? start + 1 : start), max);
+/** 列出名称；放不下时写明一共有多少个，不能让人以为列全了。 */
+export function listText(items: readonly string[], separator: string, max: number): string {
+  let text = "";
+  for (const [index, item] of items.entries()) {
+    const next = index === 0 ? item : `${separator}${item}`;
+    if (index > 0 && text.length + next.length > max)
+      return `${text}…（共 ${items.length} 个，只列出前 ${index} 个）`;
+    text += next;
+  }
+  return text;
 }
 
 /**

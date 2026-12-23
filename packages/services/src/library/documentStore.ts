@@ -1,10 +1,6 @@
-import {
-  LIBRARY_LIMITS,
-  type LibraryCardField,
-  type LibraryFileFormat,
-  type LibrarySourceKind,
-} from "@mcode/shared";
+import { LIBRARY_LIMITS, type LibraryCardField } from "@mcode/shared";
 import type { LibraryDb } from "./database.js";
+import { adoptDuplicates, noteDuplicate } from "./duplicateStore.js";
 import {
   type DocumentCard,
   type DocumentRow,
@@ -13,18 +9,7 @@ import {
   toDocument,
   writeCard,
 } from "./documentRows.js";
-
-export interface SourceFile {
-  kind: LibrarySourceKind;
-  /** 识别同一份文档的键：本机文件为绝对路径，上传文件为文件名。 */
-  key: string;
-  path: string;
-  fileName: string;
-  format: LibraryFileFormat;
-  sizeBytes: number;
-  modifiedAt: number;
-  hash: string;
-}
+import type { SourceFile } from "./sourceFiles.js";
 
 export interface Registration {
   documentId: string;
@@ -98,7 +83,10 @@ export function registerSource(
   }
   const twins = rowsByHash(db, source.hash);
   const present = twins.find((row) => !context.missingIds.has(row.id));
-  if (present) return { documentId: present.id, outcome: "unchanged" };
+  if (present) {
+    noteDuplicate(db, present.id, source);
+    return { documentId: present.id, outcome: "unchanged" };
+  }
   const moved = twins[0];
   if (moved) {
     db.prepare(
@@ -113,6 +101,7 @@ export function registerSource(
     });
     writeCard(db, moved.id, source.fileName, toDocument(moved));
     refreshSource(db, moved.id, source, now);
+    adoptDuplicates(db, moved.id, source);
     return { documentId: moved.id, outcome: "updated" };
   }
   insertDocument(db, context.newId, source, now);
@@ -126,6 +115,7 @@ function insertDocument(db: LibraryDb, id: string, source: SourceFile, now: numb
     VALUES (:id, :kind, :key, :path, :modifiedAt, :fileName, :format, :sizeBytes, :hash,
       :now, :now, :now)`,
   ).run({ id, now, ...source });
+  adoptDuplicates(db, id, source);
   writeCard(db, id, source.fileName, {
     title: source.fileName.replace(/\.[^.]+$/u, "").slice(0, LIBRARY_LIMITS.maxTitleChars),
     summary: "",

@@ -7,6 +7,8 @@ const ROWS_PER_BLOCK = 40;
 /** 几百 KB 的压缩文件可以展开成上百万个段落，结果传回 Host 时会占满它的内存。 */
 const MAX_BLOCKS = 200_000;
 const MAX_TOTAL_CHARS = 20_000_000;
+/** 平均每张图片不到这么多字时，正文多半都在图片里。 */
+const MIN_CHARS_PER_IMAGE = 20;
 /** 更长的“标题”是误用了标题样式的正文，放进章节路径会淹没真正的章节名。 */
 const MAX_HEADING_CHARS = 120;
 
@@ -23,8 +25,14 @@ export interface TableInput {
 interface Heading {
   level: number;
   text: string;
-  /** 只作为上下文的条款，没有对应的标题块。 */
-  article: number | null;
+}
+
+/** 当前所在的条款，只作为章节路径的最后一级，没有对应的标题块。 */
+interface Article {
+  label: string;
+  number: number;
+  /** 编号跳过了几条时，跳之前的编号；后来又接上它，说明中间那条只是引用。 */
+  before: number | null;
 }
 
 function tableRow(cells: readonly string[]): string {
@@ -41,6 +49,7 @@ export class DocumentBuilder {
   readonly #numberFirst: boolean;
   #charCount = 0;
   #headings: Heading[] = [];
+  #article: Article | null = null;
 
   /** numberFirst：同一位置的第一块也带 `#1`，把 `page:5` 留给整页。 */
   constructor(options: { numberFirst?: boolean } = {}) {
@@ -59,27 +68,43 @@ export class DocumentBuilder {
       return;
     }
     const clamped = Math.min(9, Math.max(1, level));
-    this.#headings = this.#headings.filter((item) => item.article === null && item.level < clamped);
+    this.#headings = this.#headings.filter((item) => item.level < clamped);
+    this.#article = null;
     this.#push(this.#uniqueAnchor(anchor), "heading", text, clamped);
-    this.#headings.push({ level: clamped, text, article: null });
+    this.#headings.push({ level: clamped, text });
   }
 
   text(anchor: string, rawText: string, kind: "text" | "list" = "text"): void {
     const text = cleanText(rawText).trim();
     if (!text) return;
-    const article = articleLabel(text);
-    const known = this.#headings.find((item) => item.article !== null);
-    // 条款编号必须接着上一条，避免把“第三条 规定……”这样的引用当成新条款。
-    const opensArticle = article && (!known || article.number === known.article! + 1);
-    if (opensArticle) {
-      this.#headings = this.#headings.filter(
-        (item) => item.article === null && !articleLabel(item.text),
-      );
+    for (const part of splitLongText(text)) {
+      const [first = "", ...rest] = part.split("\n");
+      const opened = this.#nextArticle(first);
+      if (opened !== this.#article) {
+        // 条款自己的那一段不挂在上一条下面。
+        this.#article = null;
+        this.#headings = this.#headings.filter((item) => !articleLabel(item.text));
+      }
+      this.#push(this.#uniqueAnchor(anchor), kind, part);
+      this.#article = opened;
+      // 不空行的制度一段里有好几条，后面的内容属于最后一条。
+      for (const line of rest) this.#article = this.#nextArticle(line);
     }
-    for (const part of splitLongText(text)) this.#push(this.#uniqueAnchor(anchor), kind, part);
-    if (opensArticle) {
-      this.#headings.push({ level: 10, text: article.label, article: article.number });
+  }
+
+  /**
+   * 这一行之后所在的条款。编号可以跳（原文缺条、附件重新从第一条开始）；
+   * 往回跳的分不清是引用还是编号有误，宁可不写条款，也不能沿用旧的。
+   */
+  #nextArticle(line: string): Article | null {
+    const label = articleLabel(line);
+    const known = this.#article;
+    if (!label) return known;
+    if (!known || label.number === 1 || label.number === known.number + 1) {
+      return { ...label, before: null };
     }
+    if (label.number === (known.before ?? Number.NaN) + 1) return { ...label, before: null };
+    return label.number > known.number ? { ...label, before: known.number } : null;
   }
 
   table(input: TableInput): void {
@@ -116,6 +141,13 @@ export class DocumentBuilder {
     this.#warnings.push(issue);
   }
 
+  /** 图片里的文字读不出来：几乎全是图片时按扫描件处理，其余的提示有内容没读到。 */
+  checkImages(images: number): void {
+    if (images === 0) return;
+    if (this.#charCount < images * MIN_CHARS_PER_IMAGE) throw new LibraryError("needs-ocr");
+    this.warn({ code: "parts-unread", detail: String(images) });
+  }
+
   finish(format: LibraryFileFormat, title: string | null): ParsedDocument {
     if (this.isEmpty) throw new LibraryError("file-empty");
     this.#pinSharedRows();
@@ -130,7 +162,8 @@ export class DocumentBuilder {
   }
 
   #path(): string[] {
-    return this.#headings.map((item) => item.text);
+    const path = this.#headings.map((item) => item.text);
+    return this.#article ? [...path, this.#article.label] : path;
   }
 
   #push(anchor: string, kind: ParsedBlock["kind"], text: string, level: number | null = null) {
@@ -152,11 +185,25 @@ export class DocumentBuilder {
    * 这样的行改用所在块的定位符。要等全部内容写完才知道哪些行号被占用。
    */
   #pinSharedRows(): void {
+    if (this.#tableChunks.length === 0) return;
+    const blocksOnLine = new Map<string, number>();
+    for (const { anchor } of this.#blocks) {
+      const lines = /^L(\d+)(?:-L(\d+))?/u.exec(anchor);
+      if (!lines) continue;
+      for (let line = Number(lines[1]); line <= Number(lines[2] ?? lines[1]); line += 1) {
+        blocksOnLine.set(`L${line}`, (blocksOnLine.get(`L${line}`) ?? 0) + 1);
+      }
+    }
     for (const { anchor, rows } of this.#tableChunks) {
       const uses = new Map<string, number>();
       for (const row of rows) uses.set(row.anchor, (uses.get(row.anchor) ?? 0) + 1);
       for (const row of rows) {
-        if (uses.get(row.anchor)! > 1 || this.#anchorUses.has(row.anchor)) row.anchor = anchor;
+        const lines = row.anchor.split("-");
+        const shared =
+          uses.get(row.anchor)! > 1 ||
+          this.#anchorUses.has(row.anchor) ||
+          lines.some((line) => (blocksOnLine.get(line) ?? 0) > 1);
+        if (shared) row.anchor = anchor;
       }
     }
   }

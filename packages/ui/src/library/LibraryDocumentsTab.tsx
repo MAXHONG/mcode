@@ -64,7 +64,21 @@ export function LibraryDocumentsTab({
           onChange={onFiltersChange}
         />
         <LibraryQueueBanner overview={overview} onOpenModels={onOpenModels} />
-        {documents.data ? (
+        {/* 读取失败时不能留着旧列表：它会被当成这次搜索的结果。 */}
+        {documents.issue ? (
+          <LibraryNotice
+            tone="danger"
+            className="mx-3"
+            role="alert"
+            action={
+              <Button type="button" variant="outline" onClick={() => void documents.refresh()}>
+                {intl.formatMessage({ id: "common.retry" })}
+              </Button>
+            }
+          >
+            {libraryIssueText(intl, documents.issue)}
+          </LibraryNotice>
+        ) : documents.data ? (
           <>
             <p className="sr-only" role="status">
               {intl.formatMessage(
@@ -82,19 +96,6 @@ export function LibraryDocumentsTab({
               onClearFilters={() => onFiltersChange(NO_LIBRARY_FILTERS)}
             />
           </>
-        ) : documents.issue ? (
-          <LibraryNotice
-            tone="danger"
-            className="mx-3"
-            role="alert"
-            action={
-              <Button type="button" variant="outline" onClick={() => void documents.refresh()}>
-                {intl.formatMessage({ id: "common.retry" })}
-              </Button>
-            }
-          >
-            {libraryIssueText(intl, documents.issue)}
-          </LibraryNotice>
         ) : (
           <p className="px-4 py-2 text-ui-sm text-foreground-subtle" role="status">
             {intl.formatMessage({ id: "common.loading" })}

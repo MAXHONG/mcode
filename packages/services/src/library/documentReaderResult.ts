@@ -9,7 +9,7 @@ import type { ParsedDocument } from "#src/library-parse/contract.js";
 import type { DocumentChunk } from "./documentChunks.js";
 import { normalizeQuote } from "./originalText.js";
 import { pointSchema, type CardDraft } from "./readerPrompts.js";
-import { normalizeForSearch } from "./searchText.js";
+import { charPairs, normalizeForSearch, pairShare } from "./searchText.js";
 
 export interface ReadDocumentInput {
   documentId: string;
@@ -18,6 +18,8 @@ export interface ReadDocumentInput {
   parsed: ParsedDocument;
   rules: readonly string[];
   knownDepartments: readonly string[];
+  /** 为 false 时，读到一半模型服务中断就抛错，由队列稍后重试。 */
+  acceptPartial: boolean;
   signal: AbortSignal;
   onProgress(done: number, total: number): void;
 }
@@ -46,10 +48,12 @@ const MAX_NAME_CHARS = 60;
 export const MAX_QUOTE_CHARS = 200;
 /** 更短的摘录在哪里都能找到，不能证明什么；除非原文这一行本来就这么短。 */
 const MIN_QUOTE_CHARS = 6;
+/** 摘录里相邻两字的组合，至少这么大比例出现在同一句原文里，才算是抄写时改了个别字。 */
+const MIN_SIMILARITY = 0.7;
 
 export interface PointCollector {
   readonly points: ReadDocumentPoint[];
-  /** 摘录对不上原文或格式不对而丢弃的条数。 */
+  /** 摘录对不上原文或缺少内容而丢弃的条数。 */
   readonly dropped: number;
   /** 核对并收下一块的要点，返回这一块新增的要点。 */
   add(chunk: DocumentChunk, drafts: readonly unknown[]): ReadDocumentPoint[];
@@ -71,21 +75,29 @@ export function createPointCollector(knownDepartments: readonly string[]): Point
         const draft = pointSchema.safeParse(candidate).data;
         // 标题前的 # 是给模型看的记号，不是原文。
         const quote = draft?.quote.replace(/^#{1,9}\s+/u, "") ?? "";
-        const line = draft && locate(quote, draft.at);
-        if (!draft || !line) {
+        const found = draft && locate(quote, draft.at);
+        if (!draft || !found) {
           dropped += 1;
           continue;
         }
+        const { line } = found;
         const point: ReadDocumentPoint = {
           text: clip(draft.text, LIBRARY_LIMITS.maxPointChars),
           date: parseLibraryDate(draft.date),
           department: departmentName(draft.department, knownDepartments),
           section: line.section,
           anchor: line.anchor,
-          quote: clip(quote, MAX_QUOTE_CHARS),
+          quote: clip(found.quote, MAX_QUOTE_CHARS),
         };
-        // 不同位置的两条记录文字可以完全相同，不能合并成一条，否则数量会变少。
-        const key = `${line.anchor}\n${normalizeForSearch(quote)}\n${normalizeForSearch(point.text)}`;
+        // 不同位置、日期或部门的两条记录文字可以完全相同，不能合并成一条，否则数量会变少。
+        const key = JSON.stringify([
+          line.anchor,
+          point.date?.from,
+          point.date?.to,
+          point.department,
+          normalizeForSearch(found.quote),
+          normalizeForSearch(point.text),
+        ]);
         if (seen.has(key)) continue;
         seen.add(key);
         added.push(point);
@@ -145,22 +157,23 @@ function baseName(fileName: string): string {
   return singleLine(fileName.replace(/\.[^.]+$/u, "")) || singleLine(fileName);
 }
 
+type ChunkLine = DocumentChunk["lines"][number];
+
 /**
- * 在这一块原文里找摘录，返回它开始的那一行；找不到说明是模型编的。
- * 多处都有时优先用模型给的定位符，给错的定位符由程序改正。
+ * 在这一块原文里找摘录，返回它开始的那一行。多处都有时优先用模型给的定位符，给错的由程序改正。
+ * 模型常改动个别字，逐字找不到时换成最接近的那一句原文；连相近的都没有，说明是模型编的，返回 null。
  */
-function quoteLocator(chunk: DocumentChunk) {
+function quoteLocator(
+  chunk: DocumentChunk,
+): (quote: string, at: string | null) => { line: ChunkLine; quote: string } | null {
   let text = "";
   const starts = chunk.lines.map((line) => {
     const start = text.length;
     text += normalizeQuote(line.text);
     return start;
   });
-  return (quote: string, at: string | null) => {
-    const wanted = normalizeQuote(quote);
-    if (!wanted) return null;
-    const anchor = at?.replace(/^\[|\]$/gu, "").trim();
-    let first: DocumentChunk["lines"][number] | null = null;
+  const findExact = (wanted: string, anchor: string | undefined): ChunkLine | null => {
+    let first: ChunkLine | null = null;
     let line = 0;
     for (let found = text.indexOf(wanted); found >= 0; found = text.indexOf(wanted, found + 1)) {
       while (line + 1 < starts.length && starts[line + 1]! <= found) line += 1;
@@ -173,4 +186,32 @@ function quoteLocator(chunk: DocumentChunk) {
     }
     return first;
   };
+  return (quote, at) => {
+    const wanted = normalizeQuote(quote);
+    if (!wanted) return null;
+    const anchor = at?.replace(/^\[|\]$/gu, "").trim();
+    const exact = findExact(wanted, anchor);
+    return exact ? { line: exact, quote } : findSimilar(chunk, wanted, anchor);
+  };
+}
+
+function findSimilar(
+  chunk: DocumentChunk,
+  wanted: string,
+  anchor: string | undefined,
+): { line: ChunkLine; quote: string } | null {
+  const pairs = charPairs(wanted);
+  if (pairs.size < MIN_QUOTE_CHARS) return null;
+  let best: { line: ChunkLine; quote: string } | null = null;
+  let bestShare = MIN_SIMILARITY;
+  for (const line of chunk.lines) {
+    for (const sentence of line.text.split(/\n|(?<=[。；！？])/u)) {
+      const share = pairShare(pairs, charPairs(normalizeQuote(sentence)));
+      // 一样接近时用模型给的位置。
+      if (share < bestShare || (share === bestShare && best && line.anchor !== anchor)) continue;
+      best = { line, quote: sentence.trim() };
+      bestShare = share;
+    }
+  }
+  return best;
 }

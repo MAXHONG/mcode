@@ -197,8 +197,21 @@ export function admissionWaitPublishers(
   };
 }
 
+/**
+ * 服务商的报错可能原样带回请求正文。不留请求记录的请求（`skipTranscript`）里，
+ * 状态事件只带原因、状态码和错误码，报错原文不进日志和 telemetry。
+ */
+function withoutProviderText(event: ModelNetworkStatusEvent): ModelNetworkStatusEvent {
+  if (event.type !== "model_request_failed" && event.type !== "model_retry_scheduled") return event;
+  return {
+    ...event,
+    message: `Provider error text withheld (${event.reason})`,
+    providerErrorMessage: undefined,
+  };
+}
+
 export async function publishModelStatus(
-  event: ModelNetworkStatusEvent,
+  sourceEvent: ModelNetworkStatusEvent,
   options: {
     /**
      * 本次尝试的准入票据：它是该尝试专属的
@@ -210,8 +223,10 @@ export async function publishModelStatus(
     logger?: Logger;
     requestStatusSink?: ModelStatusSink;
     statusSink?: ModelStatusSink;
+    withholdErrorText?: boolean;
   },
 ): Promise<void> {
+  const event = options.withholdErrorText ? withoutProviderText(sourceEvent) : sourceEvent;
   logStatusEvent(event, options.logger);
   await publishRequestObservations(event, options);
 
@@ -228,6 +243,7 @@ export async function publishModelStatus(
     deliveries.push(() =>
       event.type === "model_request_failed" &&
       options.failureError !== undefined &&
+      !options.withholdErrorText &&
       statusSink.publishFailure
         ? statusSink.publishFailure(event, options.failureError)
         : statusSink.publish(event),

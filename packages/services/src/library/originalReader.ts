@@ -1,5 +1,6 @@
 import { LibraryError, type LibraryDocument } from "@mcode/shared";
 import type { LibraryParser, ParsedDocument } from "#src/library-parse/contract.js";
+import { untilAborted } from "./abort.js";
 import { type DocumentRow, toDocument } from "./documentRows.js";
 import type { SourceMonitor } from "./sourceMonitor.js";
 
@@ -29,8 +30,7 @@ export class OriginalReader {
     documentId: string,
     signal?: AbortSignal,
   ): Promise<{ document: LibraryDocument; parsed: ParsedDocument }> {
-    const row = await this.monitor.check(documentId);
-    signal?.throwIfAborted();
+    const row = await untilAborted(this.monitor.check(documentId), signal);
     if (!row) throw new LibraryError("not-found");
     if (row.source_state === "missing" || !row.source_path)
       throw new LibraryError("file-not-found");
@@ -71,7 +71,7 @@ export class OriginalReader {
     }
     pending.waiting += 1;
     try {
-      return await withSignal(pending.promise, signal);
+      return await untilAborted(pending.promise, signal);
     } finally {
       pending.waiting -= 1;
       if (pending.waiting === 0 && this.forget(key, pending.controller))
@@ -83,14 +83,4 @@ export class OriginalReader {
   private forget(key: string, controller: AbortController): boolean {
     return this.pending.get(key)?.controller === controller && this.pending.delete(key);
   }
-}
-
-function withSignal<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-  if (!signal) return promise;
-  return new Promise<T>((resolve, reject) => {
-    const abort = () => reject(signal.reason);
-    if (signal.aborted) abort();
-    else signal.addEventListener("abort", abort, { once: true });
-    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
-  });
 }

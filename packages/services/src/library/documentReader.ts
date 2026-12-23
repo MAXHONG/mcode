@@ -140,6 +140,10 @@ async function readProse(session: ReadSession): Promise<ReadDocumentResult> {
     issue:
       failure ??
       (truncated ? { code: "content-truncated" } : null) ??
+      // 丢掉的可能是真有的事项，标为没有整理完整，提问时会提示并直接去查原文。
+      (collector.dropped > 0
+        ? { code: "points-unmatched", detail: String(collector.dropped) }
+        : null) ??
       cardIssue ??
       input.parsed.warnings[0] ??
       null,
@@ -174,6 +178,7 @@ async function readParts(
 ): Promise<LibraryIssue | null> {
   const opening = openingOf(parts);
   let code: LibraryIssueCode | null = null;
+  let last: LibraryIssueCode | null = null;
   let failed = 0;
   let streak = 0;
   for (const [index, part] of parts.entries()) {
@@ -183,6 +188,7 @@ async function readParts(
     const failure = await readPart({ session, opening, position, digests }, part, 0);
     if (failure) failed += 1;
     code ??= failure;
+    last = failure;
     streak = digests.length > before ? 0 : streak + 1;
     if (streak === MAX_FAILED_STREAK) {
       failed += parts.length - index - 1;
@@ -190,7 +196,9 @@ async function readParts(
     }
   }
   if (!code) return null;
-  if (digests.length === 0) throw new LibraryError(code);
+  // 到最后一块还在失败，多半是断网或服务中断，不是这几块自己的问题。
+  const interrupted = streak > 0 && last === "model-failed" && !session.input.acceptPartial;
+  if (digests.length === 0 || interrupted) throw new LibraryError(last ?? code);
   return { code, detail: String(failed) };
 }
 

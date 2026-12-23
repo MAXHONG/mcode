@@ -5,7 +5,7 @@ export const LIBRARY_MIGRATIONS: readonly SqliteMigration[] = [
   {
     id: "0001_library_init",
     appVersion: "4.4.0",
-    touchedTables: ["documents", "points", "removed_points", "rules", "settings"],
+    touchedTables: ["documents", "points", "removed_points", "duplicates", "rules", "settings"],
     sql: `
 CREATE TABLE documents (
   id TEXT PRIMARY KEY,
@@ -68,6 +68,7 @@ CREATE TABLE points (
   anchor TEXT,
   quote TEXT,
   origin_key TEXT,
+  origin_text TEXT,
   edited INTEGER NOT NULL DEFAULT 0,
   search_text TEXT NOT NULL
 );
@@ -78,9 +79,23 @@ CREATE TABLE removed_points (
   id INTEGER PRIMARY KEY,
   document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
   origin_key TEXT NOT NULL,
+  origin_text TEXT NOT NULL,
   section TEXT
 );
 CREATE INDEX idx_removed_points_document ON removed_points(document_id);
+
+CREATE TABLE duplicates (
+  source_kind TEXT NOT NULL,
+  source_key TEXT NOT NULL,
+  document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  source_path TEXT,
+  file_name TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  modified_at INTEGER NOT NULL,
+  content_hash TEXT NOT NULL,
+  PRIMARY KEY (source_kind, source_key)
+);
+CREATE INDEX idx_duplicates_document ON duplicates(document_id);
 
 CREATE TABLE rules (
   id TEXT PRIMARY KEY,

@@ -2807,19 +2807,24 @@ const zhCN: Record<string, string> = {
   "updateDialog.restartNow": "立即重启",
   "updateDialog.copyManualCommand": "复制安装命令",
   "updateDialog.manualCommandCopied": "安装命令已复制，可粘贴到终端执行",
-  "updateDialog.installFailed.cancelled": "已取消系统授权，更新未安装。可重试，或复制命令在终端中手动安装。",
+  "updateDialog.installFailed.cancelled":
+    "已取消系统授权，更新未安装。可重试，或复制命令在终端中手动安装。",
   "updateDialog.installFailed.notAuthorized":
     "系统拒绝了授权：需要管理员账户才能安装更新。可复制命令在终端中手动安装。",
-  "updateDialog.installFailed.noAgent": "未找到系统授权程序，无法弹出授权窗口。请复制命令在终端中手动安装。",
+  "updateDialog.installFailed.noAgent":
+    "未找到系统授权程序，无法弹出授权窗口。请复制命令在终端中手动安装。",
   "updateDialog.installFailed.restartRequired":
     "当前 Mcode 进程无法申请管理员权限。请完全退出 Mcode，从应用菜单重新打开后再点击更新，或复制命令在终端中手动安装。",
   "updateDialog.installFailed.packageManager":
     "系统包管理器安装失败（可能正被其他安装任务占用）。请稍后重试，或复制命令在终端中手动安装。",
-  "updateDialog.installFailed.verification": "安装命令已执行，但系统中的版本没有变化。请复制命令在终端中手动安装。",
+  "updateDialog.installFailed.verification":
+    "安装命令已执行，但系统中的版本没有变化。请复制命令在终端中手动安装。",
   "updateDialog.installFailed.appimageNotWritable":
     "AppImage 所在目录不可写，无法替换文件。请把 AppImage 移到可写目录，或复制命令手动替换。",
-  "updateDialog.installFailed.installedRestartPending": "新版本已安装，点击「立即重启」即可完成更新。",
-  "updateDialog.installFailed.unknown": "安装更新失败，当前版本保持不变。请重试或复制命令手动安装。",
+  "updateDialog.installFailed.installedRestartPending":
+    "新版本已安装，点击「立即重启」即可完成更新。",
+  "updateDialog.installFailed.unknown":
+    "安装更新失败，当前版本保持不变。请重试或复制命令手动安装。",
   "updateDialog.keepCurrentVersion": "保留当前版本",
   "updateDialog.skipVersion": "跳过此版本",
   "updateDialog.backgroundDownload": "后台下载",
@@ -9141,7 +9146,7 @@ const zhCN: Record<string, string> = {
   "library.answer.stop": "停止",
   "library.answer.askAgain": "重新提问",
   "library.answer.cancelled": "已停止回答",
-  "library.answer.truncated": "答案太长，没有写完。可以把问题拆小一点再问。",
+  "library.answer.truncated": "内容太多，这次的答案可能不完整。可以把问题拆小一点再问。",
   "library.answer.copy": "复制",
   "library.answer.copied": "已复制",
   "library.answer.copyFailed": "没有复制成功，请选中文字后手动复制。",
@@ -9199,6 +9204,10 @@ const zhCN: Record<string, string> = {
   "library.issue.too-long":
     "内容太长，超出了这个模型能处理的范围。请把内容拆小，或换一个能处理更长内容的模型。",
   "library.issue.content-truncated": "内容太多，只整理了一部分。请把文件拆成几份再导入。",
+  "library.issue.parts-unread":
+    "文件里有图片、批注或嵌入对象，其中的文字没有读到。需要的话，请转成能选中的文字再导入。",
+  "library.issue.points-unmatched":
+    "模型整理的个别内容和原文对不上，没有收进要点。提问时会直接去查原文，也可以重新整理。",
   "library.issue.not-found": "找不到这部分内容，可能已被删除，或原文已经改动。",
   "library.issue.conflict": "内容在处理途中有了变化。请看过最新内容后再试一次。",
   "library.issue.busy": "上一个操作还没完成。请等它结束后再试。",

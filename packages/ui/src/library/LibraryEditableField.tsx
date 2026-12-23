@@ -73,7 +73,7 @@ export function LibraryEditableField({
           input={input}
           onCancel={close}
           onSave={async (value) => {
-            const saved = value === input.value || (await onSave(value));
+            const saved = await onSave(value);
             if (saved) close();
             return saved;
           }}
@@ -113,7 +113,9 @@ function FieldEditor({
   const { intl } = useMcodeIntl();
   const listId = useId();
   const hintId = useId();
-  const [value, setValue] = useState(input.value);
+  // 编辑期间后台可能已经整理出新内容，有没有改动要和打开时的内容比。
+  const [initial] = useState(input.value);
+  const [value, setValue] = useState(initial);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const note = problem ?? input.hint;
@@ -121,6 +123,10 @@ function FieldEditor({
   const submit = async () => {
     if (saving) return;
     const next = value.trim();
+    if (next === initial.trim()) {
+      onCancel();
+      return;
+    }
     const invalid = input.validate?.(next) ?? null;
     setProblem(invalid);
     if (invalid) return;

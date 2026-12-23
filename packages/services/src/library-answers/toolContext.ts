@@ -39,11 +39,17 @@ export function scopeOf(
 ): LibraryScope {
   return {
     ...dateRange(input),
-    department: input.department ?? null,
+    department: input.department ? departmentOf(input.department) : null,
     ...(input.document_ids?.length
       ? { documentIds: input.document_ids.map((label) => documentOf(label, registry).id) }
       : {}),
   };
+}
+
+/** “运营部”也要能查到写成“运营”“运营中心”的；结果里会列出实际有哪些写法，由模型判断。 */
+export function departmentOf(name: string): string {
+  const stem = name.replace(/(?:部门|部)$/u, "");
+  return stem.length >= 2 ? stem : name;
 }
 
 export const withoutBrackets = (label: string) => label.replace(/^[[【\s]+|[\]】\s]+$/gu, "");

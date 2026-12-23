@@ -4,7 +4,12 @@ import {
   ZAI_CN_PROVIDER_ID,
   ZAI_PROVIDER_ID,
 } from "./oauth.js";
-import { BUILTIN_MODEL_PROVIDER_IDS, type BuiltinModelProviderId } from "./model-provider-types.js";
+import {
+  BUILTIN_MODEL_PROVIDER_IDS,
+  type BuiltinModelProviderId,
+  isBuiltinModelProviderId,
+  isStartPlanModelProviderId,
+} from "./model-provider-types.js";
 import { MCODE_ENV } from "./env.js";
 import { buildBigModelCodingPlanTeamManageUrl } from "./mcodeEndpoint.js";
 
@@ -78,6 +83,30 @@ export function resolveModelProviderFamilyIdByProviderId(
   providerId: string,
 ): ModelProviderFamilyId | null {
   return MODEL_PROVIDER_FAMILY_ID_BY_PROVIDER_ID.get(providerId as BuiltinModelProviderId) ?? null;
+}
+
+interface ProviderModelRef {
+  providerId: string;
+  modelId: string;
+}
+
+function isPaidPlanProviderId(providerId: string): boolean {
+  return isBuiltinModelProviderId(providerId) && !isStartPlanModelProviderId(providerId);
+}
+
+/**
+ * 是不是同一家提供的同一个模型。付费套餐的个人版和团队版只是换了连接，算同一个；
+ * 免费额度、另一家或另一个模型都不算。资料库用它判断用户允许过的模型有没有被换掉。
+ */
+export function isSameProviderModel(chosen: ProviderModelRef, effective: ProviderModelRef) {
+  if (effective.modelId !== chosen.modelId) return false;
+  if (effective.providerId === chosen.providerId) return true;
+  return (
+    isPaidPlanProviderId(chosen.providerId) &&
+    isPaidPlanProviderId(effective.providerId) &&
+    resolveModelProviderFamilyIdByProviderId(chosen.providerId) ===
+      resolveModelProviderFamilyIdByProviderId(effective.providerId)
+  );
 }
 
 export function resolveModelProviderFamilyIdByBaseURL(

@@ -85,11 +85,19 @@ const CANONICAL_PREFIX: Readonly<Record<string, string>> = {
   "http://schemas.openxmlformats.org/markup-compatibility/2006": "mc:",
 };
 
-/** 读成树，跳过 skipped 里的标签；部件不存在时返回 null。 */
+/** 读成树时要丢掉的内容；一份文档的格式标记比文字多得多，不能都放进内存。 */
+export interface XmlFilter {
+  /** 连同子元素一起丢掉。 */
+  skipped: ReadonlySet<string>;
+  /** 这些元素里只保留列出的子元素；一个都没有时，元素本身也丢掉。 */
+  only: Readonly<Record<string, ReadonlySet<string>>>;
+}
+
+/** 读成树，丢掉 filter 指定的内容；部件不存在时返回 null。 */
 export async function readXmlTree(
   zip: ZipPackage,
   part: string,
-  skipped: ReadonlySet<string> = new Set(),
+  filter: XmlFilter = { skipped: new Set(), only: {} },
 ): Promise<XmlNode | null> {
   const prefixes = new Map<string, string>();
   const root: XmlNode = { name: "", attributes: {}, children: [], text: "" };
@@ -107,7 +115,8 @@ export async function readXmlTree(
         if (known && name.startsWith("xmlns")) prefixes.set(name.slice(6), known);
       }
       const name = canonical(rawName);
-      if (skipDepth > 0 || skipped.has(name)) {
+      const kept = filter.only[stack.at(-1)!.name];
+      if (skipDepth > 0 || filter.skipped.has(name) || (kept && !kept.has(name))) {
         skipDepth += 1;
         return;
       }
@@ -122,14 +131,23 @@ export async function readXmlTree(
       stack.push(node);
     },
     close() {
-      if (skipDepth > 0) skipDepth -= 1;
-      else stack.pop();
+      if (skipDepth > 0) {
+        skipDepth -= 1;
+        return;
+      }
+      const node = stack.pop()!;
+      if (filter.only[node.name] && node.children.length === 0) stack.at(-1)?.children.pop();
     },
     text(text) {
       if (skipDepth === 0) stack.at(-1)!.text += text;
     },
   });
   return found ? (root.children[0] ?? null) : null;
+}
+
+/** `<w:strike/>`、`<w:strike w:val="true"/>` 都是开启。 */
+export function isOn(node: XmlNode | undefined): boolean {
+  return node !== undefined && !/^(?:0|false|off)$/iu.test(node.attributes["w:val"] ?? "");
 }
 
 export function child(node: XmlNode | undefined, name: string): XmlNode | undefined {

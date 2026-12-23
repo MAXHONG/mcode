@@ -42,7 +42,9 @@ export function LibraryQuestionInput({
         ref={textarea}
         rows={1}
         value={value}
-        disabled={sending}
+        // 禁用会让输入框丢掉焦点，发送完就没法接着打字。
+        readOnly={sending}
+        aria-busy={sending}
         maxLength={LIBRARY_LIMITS.maxQuestionChars}
         placeholder={intl.formatMessage({ id: "library.question.placeholder" })}
         aria-label={intl.formatMessage({ id: "library.question.label" })}

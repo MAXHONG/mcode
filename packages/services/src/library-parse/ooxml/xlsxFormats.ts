@@ -2,11 +2,11 @@ import { visitXml } from "./xml.js";
 import type { ZipPackage } from "./zipPackage.js";
 
 /** 数字单元格的显示方式；其余格式按原数字输出。 */
-export interface NumberDisplay {
-  kind: "date" | "time" | "duration" | "percent";
+export type NumberDisplay =
   /** date 是否同时带时间。 */
-  withTime: boolean;
-}
+  | { kind: "date" | "time" | "duration" | "percent"; withTime: boolean }
+  /** 编号：数字按位填进 pattern 里的 0，其余字符原样保留。 */
+  | { kind: "code"; pattern: ReadonlyArray<{ digit: boolean; text: string }> };
 
 const DATE: NumberDisplay = { kind: "date", withTime: false };
 const DATE_TIME: NumberDisplay = { kind: "date", withTime: true };
@@ -25,6 +25,51 @@ function builtinDisplay(id: number): NumberDisplay | null {
   return null;
 }
 
+/** Excel 里不加引号也会原样显示的字符。 */
+const PLAIN_LITERAL = /[-/:() ]/u;
+
+/**
+ * “000000”“"UIOC-"0000”“0\\-00\\-00”这类编号格式，用户看到和提问时用的是补零、加前缀后的写法。
+ * 只有一个 0 的是普通整数，后面常跟“元”“人”等单位，照旧输出数字。
+ */
+function codeDisplay(code: string): NumberDisplay | null {
+  const pattern: Array<{ digit: boolean; text: string }> = [];
+  for (const [token] of code.matchAll(/"[^"]*"|\\.|_.|\*.|\[[^\]]*\]|[^]/gu)) {
+    if (token === ";") break;
+    if (/^(?:_.|\*.|\[.*\])$/su.test(token)) continue;
+    if (token === "0") pattern.push({ digit: true, text: token });
+    else if (token.length > 1) {
+      pattern.push({ digit: false, text: token.replace(/^\\|^"|"$/gu, "") });
+    } else if (PLAIN_LITERAL.test(token)) pattern.push({ digit: false, text: token });
+    else return null;
+  }
+  const digits = pattern.filter((item) => item.digit).length;
+  const prefix = pattern[0]?.digit ? "" : (pattern[0]?.text ?? "");
+  return digits > 1 || (digits === 1 && /\p{L}-$|第$/u.test(prefix))
+    ? { kind: "code", pattern }
+    : null;
+}
+
+function formatCode(
+  value: number,
+  pattern: ReadonlyArray<{ digit: boolean; text: string }>,
+): string {
+  const places = pattern.filter((item) => item.digit).length;
+  const digits = String(value).padStart(places, "0");
+  // 位数比格式多时，多出来的都写在第一个 0 的位置。
+  let next = digits.length - places;
+  let first = true;
+  return pattern
+    .map((item) => {
+      if (!item.digit) return item.text;
+      const text = first ? digits.slice(0, next + 1) : digits[next]!;
+      first = false;
+      next += 1;
+      return text;
+    })
+    .join("");
+}
+
 /** 判断自定义格式：先去掉引号内文字、转义字符和 [$-804] 这类区域标记，只看第一节。 */
 export function customDisplay(code: string): NumberDisplay | null {
   const [section = ""] = code.replace(/"[^"]*"|\\.|_.|\*./gu, "").split(";");
@@ -32,7 +77,9 @@ export function customDisplay(code: string): NumberDisplay | null {
   const tokens = section.replace(/\[[^\]]*\]|AM\/PM|A\/P|上午\/下午|General/giu, "");
   if (tokens.includes("%")) return PERCENT;
   // 有数字占位符的是数值格式，其中的字母是单位；秒的小数位（ss.0）除外。
-  if (/[#?]|(?<![.0])0/u.test(tokens)) return null;
+  if (/[#?]|(?<![.0])0/u.test(tokens)) return codeDisplay(code);
+  // “星期三”：写出日期比写序列号有用。
+  if (/^\s*a{3,4}\s*(?:@\s*)?$/iu.test(tokens)) return DATE;
   const hasTime = /[hs]/iu.test(tokens);
   if (/[yd]/iu.test(tokens) || (/m/iu.test(tokens) && !hasTime)) return hasTime ? DATE_TIME : DATE;
   return hasTime ? TIME : null;
@@ -88,8 +135,15 @@ export function formatNumericCell(
   if (raw.trim() === "" || !Number.isFinite(value)) return raw;
   if (!display) return plainNumber(value);
   if (display.kind === "percent") return `${plainNumber(value * 100)}%`;
+  if (display.kind === "code") {
+    return Number.isSafeInteger(value) && value >= 0
+      ? formatCode(value, display.pattern)
+      : plainNumber(value);
+  }
   if (value < 0 || value >= MAX_SERIAL) return plainNumber(value);
-  if (display.kind === "date") return formatSerial(value, date1904, display.withTime);
+  // 不到一天的数只能是时间：内置格式 55、56 在中文版 Excel 里是“上午/下午”，在日文版里是日期。
+  if (display.kind === "date" && (value === 0 || value >= 1))
+    return formatSerial(value, date1904, display.withTime);
   const total = Math.round(value * DAY_SECONDS);
   const hours = Math.floor(total / 3600);
   const clock = `${pad(display.kind === "duration" ? hours : hours % 24)}:${pad(Math.floor(total / 60) % 60)}`;
