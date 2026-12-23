@@ -1,11 +1,14 @@
 import type { ConnectorSecrets } from "#src/connectors/driver.js";
 import type { FeishuBrand } from "./endpoints.js";
+import { requestedScopes } from "./scopes.js";
 
 /** 为这个人创建的应用。重新登录时继续用它，免得在飞书里越建越多。 */
 export interface AppCredentials {
   id: string;
   secret: string;
   brand: FeishuBrand;
+  /** 已经为应用申请过的权限；要用的不在里面时，先给应用补上再授权。 */
+  scopes: string[];
 }
 
 export interface UserTokens {
@@ -29,9 +32,11 @@ export function readSecrets(secrets: ConnectorSecrets | null): FeishuSecrets {
 
 function readApp(value: unknown): AppCredentials | null {
   if (!isObject(value)) return null;
-  const { id, secret, brand } = value;
+  const { id, secret, brand, scopes } = value;
   if (!isText(id) || !isText(secret) || (brand !== "feishu" && brand !== "lark")) return null;
-  return { id, secret, brand };
+  // 只有文档的旧版没有记下权限，应用是按文档这一项创建的。
+  const known = Array.isArray(scopes) ? scopes.filter(isText) : requestedScopes(["documents"]);
+  return { id, secret, brand, scopes: known };
 }
 
 function readTokens(value: unknown): UserTokens | null {

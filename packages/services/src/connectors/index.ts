@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { createServiceLogger, type ServiceLogger } from "#src/logger/serviceLogger.js";
 import type { LibraryRemote } from "#src/library/remote.js";
 import { getMcodeDataRootDir } from "#src/paths.js";
+import { AccountDirectories } from "./accountDirectories.js";
 import { AccountLogins } from "./accountLogins.js";
 import { AccountSessions } from "./accountSessions.js";
 import { ChangeNotifier } from "./changeNotifier.js";
@@ -11,6 +12,9 @@ import { type ConnectorCredentials, CredentialVault } from "./credentialVault.js
 import { ConnectorsDatabase } from "./database.js";
 import type { ConnectorDriver } from "./driver.js";
 import { failureFields } from "./failure.js";
+import { InboxLink } from "./inboxLink.js";
+import type { ConnectorMessaging } from "./messages.js";
+import { createConnectorMessaging } from "./messaging.js";
 import { createRemoteReader } from "./remoteReader.js";
 import { SyncCoordinator } from "./syncCoordinator.js";
 import { type ConnectorsTimings, DEFAULT_TIMINGS } from "./timings.js";
@@ -23,6 +27,8 @@ export interface ConnectorsDependencies {
   credentials: ConnectorCredentials;
   /** 走设置里的代理和证书。 */
   fetch: typeof fetch;
+  /** 启动官方命令行工具时要带的代理和证书环境变量，每次启动前重新取；不传表示没有设置。 */
+  proxyEnvironment?(): Promise<Record<string, string>>;
   appVersion: string;
   broadcast(channel: string): void;
   /** 默认 `{dataBaseDir}/.mcode/connectors`；用户可以更换数据目录，因此每次用到时再求值。 */
@@ -34,6 +40,8 @@ export interface ConnectorsDependencies {
 
 export interface ConnectorsRuntime {
   service: IConnectorsService;
+  /** 给收件箱用。要收消息就在 start 之前 attach。 */
+  messaging: ConnectorMessaging;
   /** 开始后台同步。不等待：没有连接过账号时什么都不做。 */
   start(): void;
   /** 停止登录和同步，交还租约，关闭数据库。 */
@@ -47,7 +55,12 @@ export function createConnectors(deps: ConnectorsDependencies): ConnectorsRuntim
   const { library } = deps;
   const dataDir = () => deps.dataDir ?? join(getMcodeDataRootDir(), "connectors");
   const drivers = new Map(deps.drivers.map((driver) => [driver.descriptor.id, driver]));
-  const context = { fetch: deps.fetch, now: Date.now, appVersion: deps.appVersion };
+  const context = {
+    fetch: deps.fetch,
+    now: Date.now,
+    appVersion: deps.appVersion,
+    proxyEnvironment: async () => (await deps.proxyEnvironment?.()) ?? {},
+  };
   const notifier = new ChangeNotifier(deps.broadcast, logger);
   const onChanged = () => notifier.changed();
 
@@ -58,7 +71,20 @@ export function createConnectors(deps: ConnectorsDependencies): ConnectorsRuntim
     logger,
   );
   const usage = new UsageMeter(database, logger);
-  const shared = { drivers, database, library, vault, usage, logger, timings, onChanged };
+  const directories = new AccountDirectories(dataDir, logger);
+  const inbox = new InboxLink(drivers, logger);
+  const shared = {
+    drivers,
+    database,
+    library,
+    vault,
+    usage,
+    directories,
+    inbox,
+    logger,
+    timings,
+    onChanged,
+  };
   // 资料库暂时写不了时，那些文档还会按自己的间隔再试。
   const retryDenied = (account: { connector: string; accountId: string }) =>
     library
@@ -66,12 +92,14 @@ export function createConnectors(deps: ConnectorsDependencies): ConnectorsRuntim
       .catch((error: unknown) =>
         logger.warn(undefined, "connector denied documents not retried", failureFields(error)),
       );
-  const sessions = new AccountSessions({ ...shared, context, onGrantRestored: retryDenied });
+  const sessions = new AccountSessions({ ...shared, context, onDocumentsRestored: retryDenied });
   const coordinator: SyncCoordinator = new SyncCoordinator({ ...shared, sessions });
   const logins = new AccountLogins({
     ...shared,
+    sessions,
     context,
     stepMs: timings.loginStepMs,
+    minuteMs: timings.minuteMs,
     onSignedIn: async (account) => {
       await sessions.close(account.accountId);
       await retryDenied(account);
@@ -86,15 +114,16 @@ export function createConnectors(deps: ConnectorsDependencies): ConnectorsRuntim
 
   return {
     service: createConnectorsService({ ...shared, sessions, logins, coordinator }),
+    messaging: createConnectorMessaging({ ...shared, sessions, wake: () => coordinator.wake() }),
     start: () => coordinator.start(),
     async disposeAllAndWait() {
       for (const release of unbind) release();
-      logins.close();
+      const loginsClosed = logins.close();
       // 租约先交还，别的进程或重启后的自己才能马上接手。
       await coordinator.close();
       // 会话可能要等刷新中的令牌落盘，次数先写好。
       await usage.flush();
-      await sessions.closeAll();
+      await Promise.all([sessions.closeAll(), loginsClosed]);
       await usage.flush();
       notifier.close();
       await database.close();

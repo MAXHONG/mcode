@@ -16,6 +16,7 @@ import {
 import { requestSettingsSection } from "@/lib/settingsNavigation.js";
 import type { ConnectorsSummary } from "./contract.js";
 import { isConnectorsUnavailable, reportConnectorFailure } from "./connectorErrors.js";
+import { usesDocuments } from "./connectorGrants.js";
 import { useConnectorText } from "./connectorText.js";
 import { useConnectorServices } from "./useConnectorServices.js";
 
@@ -84,8 +85,14 @@ export function useConnectorsSummary(): ConnectorsSummary {
   const text = useConnectorText();
   const { status, overview } = state;
   return useMemo(() => {
-    const accounts = overview?.accounts ?? [];
-    const products = (overview?.connectors ?? []).map((connector) => {
+    const connectors = overview?.connectors ?? [];
+    const connectorOf = (id: string) => connectors.find((connector) => connector.id === id) ?? null;
+    // 只用来收消息的账号没有文档可以同步，资料库不该催着它选知识库。
+    const accounts = (overview?.accounts ?? []).filter((account) =>
+      usesDocuments(connectorOf(account.connectorId), account),
+    );
+    const withDocuments = connectors.filter(({ capabilities }) => capabilities.documents !== null);
+    const products = withDocuments.map((connector) => {
       const own = accounts.filter((account) => account.connectorId === connector.id);
       return {
         id: connector.id,
@@ -97,8 +104,10 @@ export function useConnectorsSummary(): ConnectorsSummary {
     });
     return {
       available: status === "ready" || status === "failed",
-      nameOf: (connectorId) =>
-        products.find((product) => product.id === connectorId)?.name ?? connectorId,
+      nameOf: (connectorId) => {
+        const connector = connectorOf(connectorId);
+        return connector ? text(connector.title) : connectorId;
+      },
       accounts: accounts.length,
       products,
     };

@@ -8,6 +8,9 @@ import {
 } from "./documentSync.js";
 import { failureFields, toConnectorError } from "./failure.js";
 import { type LeaseHold, releaseLease, renewLease } from "./leaseStore.js";
+import { MessageReceiver } from "./messageReceiver.js";
+import type { MessageSink } from "./messages.js";
+import { startMessages, stopMessages } from "./messageStore.js";
 import { budgetIssue, nextSyncAt, trustedRetryAt } from "./schedule.js";
 import { finishSync, interruptSync, setSyncSource, startSync } from "./syncStore.js";
 import type { UsageMeter } from "./usageMeter.js";
@@ -20,16 +23,17 @@ export interface AccountWorkerDependencies extends DocumentSyncDependencies {
   intervalMs: number;
   leaseStaleMs: number;
   onChanged(): void;
-  /** 一次同步结束，不管结果如何。 */
-  onIdle(): void;
+  /** 一次同步或收取结束、收到推送：让协调者马上再看一次库。 */
+  wake(): void;
 }
 
-/** 持有一个账号的租约，负责它的定时同步。租约丢了就作废，由协调者另建。 */
+/** 持有一个账号的租约，负责它的定时同步和收消息。租约丢了就作废，由协调者另建。 */
 export class AccountWorker {
   private readonly controller = new AbortController();
   private running: Promise<void> | null = null;
+  private receiver: MessageReceiver | null = null;
   private renewedAt = Date.now();
-  /** 出错的结果没能写进库里时，在这之前不再开始，否则会一刻不停地重来。 */
+  /** 同步出错、结果又没能写进库里时，在这之前不再开始，否则会一刻不停地重来。单调时钟，改系统时间不影响。 */
   private restUntil = 0;
   private crashes = 0;
 
@@ -43,8 +47,9 @@ export class AccountWorker {
     return this.controller.signal.aborted;
   }
 
-  start(account: AccountRow): void {
-    if (this.running || this.lost || Date.now() < this.restUntil) return;
+  /** 该同步文档了。正在同步，或上次的结果没存下来、还在休息时，什么都不做。 */
+  beginSync(account: AccountRow): void {
+    if (this.running || this.lost || performance.now() < this.restUntil) return;
     this.running = this.sync(account)
       .then(() => {
         this.crashes = 0;
@@ -52,8 +57,33 @@ export class AccountWorker {
       .catch((error: unknown) => this.recordCrash(account, error))
       .finally(() => {
         this.running = null;
-        this.deps.onIdle();
+        this.deps.wake();
       });
+  }
+
+  /** 协调者每隔几秒来一次；什么时候收由 MessageReceiver 决定。 */
+  async receive(account: AccountRow, sink: MessageSink): Promise<void> {
+    const capability = this.descriptor.capabilities.messages;
+    if (this.lost || !capability) return;
+    if (!this.receiver) {
+      await this.deps.database.write((db) => startMessages(db, this.hold), undefined);
+      this.receiver = new MessageReceiver(this.hold, this.descriptor.id, capability, {
+        ...this.deps,
+        sink,
+        signal: this.controller.signal,
+        confirm: () => this.confirm(),
+      });
+    }
+    this.receiver.tend(account);
+  }
+
+  /** 消息的授权没有了，或收件箱解除了登记；文档同步照常。 */
+  async stopReceiving(): Promise<void> {
+    const { receiver } = this;
+    if (!receiver) return;
+    this.receiver = null;
+    await receiver.stop();
+    await this.deps.database.write((db) => stopMessages(db, this.hold), undefined);
   }
 
   /** 心跳。睡眠、卡住或写不进库太久时，别的进程可能已经接手，必须当作丢了。 */
@@ -75,9 +105,10 @@ export class AccountWorker {
   /** 停下并交还租约。返回后不再有这个账号的后台请求。 */
   async stop(): Promise<void> {
     this.controller.abort(new ConnectorError("interrupted"));
-    await this.running;
+    await Promise.all([this.running, this.receiver?.stop()]);
     await this.deps.database.write((db) => {
       interruptSync(db, this.hold);
+      stopMessages(db, this.hold);
       releaseLease(db, this.hold);
     }, undefined);
   }
@@ -112,7 +143,10 @@ export class AccountWorker {
       request,
       signal: this.controller.signal,
       confirm: () => this.confirm(),
-      assertWithinBudget: () => (requested ? Promise.resolve() : this.assertWithinBudget()),
+      assertWithinBudget: async () => {
+        // 用户点了“立即同步”就照做。
+        if (!requested) await usage.assertWithinBudget(account.id);
+      },
       onSource: async (sourceId) => {
         await database.write((db) => setSyncSource(db, this.hold, sourceId), undefined);
         onChanged();
@@ -185,20 +219,11 @@ export class AccountWorker {
         undefined,
       );
     } catch (writeError) {
-      this.restUntil = next;
+      this.restUntil = performance.now() + (next - now);
       logger.warn(undefined, "connector sync result not saved", {
         account: account.id,
         ...failureFields(writeError),
       });
     }
-  }
-
-  /** 每次都重新读上限：一次同步要好几分钟，用户可能就是看到快到上限才去调的。 */
-  private async assertWithinBudget(): Promise<void> {
-    const { database, usage } = this.deps;
-    const { accountId } = this.hold;
-    const row = await database.read((db) => getAccount(db, accountId), null);
-    const issue = row && budgetIssue(row, await usage.usedThisMonth(accountId), Date.now());
-    if (issue) throw new ConnectorError(issue.code, issue);
   }
 }

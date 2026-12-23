@@ -1,6 +1,7 @@
 import type { DraftPluginUiOpenRequest } from "@/plugin-ui/contract.js";
 import type { FavoriteEntry } from "@mcode/shared";
 import { FavoritesPage } from "@/favorites/index.js";
+import { InboxPage, useInboxEntry } from "@/inbox/index.js";
 import { LibraryPage } from "@/library/index.js";
 import { OpenLibraryProvider } from "@/v4/composer/V4ComposerModeControls.js";
 import { usePaneLayoutStore } from "@/v4/paneLayoutStore.js";
@@ -82,14 +83,17 @@ import { WebRemoteControlMobileShell } from "@/WebRemoteControlMobileShell.js";
 import { resolveTopOverlayLeadingPaddingClass, WorkspaceHeader } from "@/WorkspaceHeader.js";
 import { WorkspaceSidebar, type SidebarFileTreeOpenRequest } from "@/WorkspaceSidebar.js";
 import { AnimatedSidePanePanel } from "@/app-shell/AnimatedSidePanePanel.js";
-import { CompanySitesProvider, resolveLibraryCompanySiteTabId } from "@/company-sites/index.js";
+import { CompanySitesProvider, pickCompanySiteTabId } from "@/company-sites/index.js";
 import { WorkspaceSidePaneToggleButton } from "@/WorkspaceSidePaneToggleButton.js";
 import {
   findScreenshotSurfaceTabForRender,
   useBrowserScreenshotSurfaceRequest,
 } from "@/browser-use/useBrowserScreenshotSurfaceRequest.js";
 import { AnimatedTerminalPanel } from "@/app-shell/AnimatedTerminalPanel.js";
-import { SIDE_PANE_DEFAULT_EXPANDED_SIZE } from "@/app-shell/sidePaneLayout.js";
+import {
+  SIDE_PANE_DEFAULT_EXPANDED_SIZE,
+  showsOnlyCompanySites,
+} from "@/app-shell/sidePaneLayout.js";
 import { useAnimatedResizablePanel } from "@/app-shell/useAnimatedResizablePanel.js";
 import { ensureTaskNavigationWorkspace } from "@/app-shell/taskNavigationWorkspace.js";
 
@@ -331,6 +335,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
   handleOpenPluginStore,
   libraryTarget,
   handleOpenLibrary,
+  handleOpenInbox,
   onConnectRemote,
   onSelectRemoteProject,
   onCancelRemoteProject,
@@ -600,12 +605,12 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
 
   const workspaceSidebarPanelElementRef = useRef<HTMLDivElement | null>(null);
   const conversationPanelElementRef = useRef<HTMLDivElement | null>(null);
-  // 资料库里的右侧面板只显示公司网址；没有打开的公司网址时不显示面板，也不给开关。
-  const hasLibrarySidePane =
-    workspaceMainView === "library" && resolveLibraryCompanySiteTabId(sidePaneState) !== null;
+  // 资料库和收件箱里没有打开的公司网址时不显示面板，也不给开关。
+  const companySitesOnly = showsOnlyCompanySites(workspaceMainView);
+  const hasCompanySitePane = companySitesOnly && pickCompanySiteTabId(sidePaneState) !== null;
   // 收藏夹、自动化和插件市场不显示右侧面板。
-  const canShowSidePane = workspaceMainView === "chat" || workspaceMainView === "library";
-  const isSidePaneShown = isSidePaneOpen && (workspaceMainView === "chat" || hasLibrarySidePane);
+  const canShowSidePane = workspaceMainView === "chat" || companySitesOnly;
+  const isSidePaneShown = isSidePaneOpen && (workspaceMainView === "chat" || hasCompanySitePane);
   const collapsesWhenNarrow = workspaceMainView === "chat" || isSidePaneShown;
   const conversationAutoCollapseStateRef = useRef({
     handleToggleSidebar,
@@ -1307,31 +1312,36 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
   const primaryNavigationBack =
     workspaceMainView === "plugin-store" ||
     workspaceMainView === "favorites" ||
-    workspaceMainView === "library"
+    workspaceMainView === "library" ||
+    workspaceMainView === "inbox"
       ? showChatMainView
       : handleTaskNavBack;
   const canPrimaryNavigationBack =
     workspaceMainView === "plugin-store" ||
     workspaceMainView === "favorites" ||
     workspaceMainView === "library" ||
+    workspaceMainView === "inbox" ||
     canTaskNavBack;
   const handleOpenFavorites = useCallback(() => {
     if (isWebRemoteControlShell) return;
     onWorkspaceMainViewChange("favorites");
   }, [isWebRemoteControlShell, onWorkspaceMainViewChange]);
+  const inboxEntry = useInboxEntry();
   useEffect(() => {
     if (
       isWebRemoteControlShell &&
       (workspaceMainView === "automations" ||
         workspaceMainView === "plugin-store" ||
         workspaceMainView === "favorites" ||
-        workspaceMainView === "library")
+        workspaceMainView === "library" ||
+        (workspaceMainView === "inbox" && inboxEntry.state === "hidden"))
     ) {
       // 修复原因：手机远控复用桌面 shell 时可能保留上一次主视图状态；
       // 远控不承载 Automations/PluginStore/Favorites/Library，必须立即回落到聊天页。
+      // 收件箱在手机上可用；电脑没有收件箱（旧版本、没有授权消息的账号）时同样回落。
       onWorkspaceMainViewChange("chat");
     }
-  }, [isWebRemoteControlShell, onWorkspaceMainViewChange, workspaceMainView]);
+  }, [inboxEntry.state, isWebRemoteControlShell, onWorkspaceMainViewChange, workspaceMainView]);
   const handleCreateTaskInChat = useCallback(
     (request?: Parameters<typeof onCreateTask>[0]) => {
       // workspaceReadOnlyReason 判定的是活动 workspace；当 request 显式带 targetWorkspace 时
@@ -1346,6 +1356,14 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       onCreateTask(request);
     },
     [onCreateTask, showChatMainView, workspaceReadOnlyReason],
+  );
+  const handleUseTextInNewTask = useCallback(
+    (text: string) => handleCreateTaskInChat({ initialPrompt: text }),
+    [handleCreateTaskInChat],
+  );
+  const handleOpenLibraryDocument = useCallback(
+    (documentId: string) => handleOpenLibrary({ tab: "documents", documentId }),
+    [handleOpenLibrary],
   );
   const handleUseFavoriteInNewTask = useCallback(
     (entry: FavoriteEntry) => {
@@ -2057,24 +2075,23 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
     isMacFullscreen,
     hasUpdateReady: hasUpdateStatusButton,
   });
-  // 公司网址的登录框比较宽：对话里进完整视图；资料库没有完整视图，收起侧栏并把面板拉到最宽。
-  const expandCompanySite =
-    workspaceMainView === "library"
-      ? () => {
-          if (isSidebarVisible) handleToggleSidebar();
-          // 等侧栏收完、面板组量到最终宽度再拉宽；提前拉宽会按旧宽度给资料库留多余的空间。
-          window.requestAnimationFrame(() => {
-            const transitions = workspaceSidebarPanelElementRef.current?.getAnimations() ?? [];
-            void Promise.allSettled(transitions.map(({ finished }) => finished)).then(() =>
-              window.requestAnimationFrame(() =>
-                window.requestAnimationFrame(() => sidePanePanelRef.current?.resize("100%")),
-              ),
-            );
-          });
-        }
-      : isFullView
-        ? undefined
-        : fullViewController?.enter;
+  // 公司网址的登录框比较宽：对话里进完整视图；资料库和收件箱没有完整视图，收起侧栏并把面板拉到最宽。
+  const expandCompanySite = companySitesOnly
+    ? () => {
+        if (isSidebarVisible) handleToggleSidebar();
+        // 等侧栏收完、面板组量到最终宽度再拉宽；提前拉宽会按旧宽度给左边留多余的空间。
+        window.requestAnimationFrame(() => {
+          const transitions = workspaceSidebarPanelElementRef.current?.getAnimations() ?? [];
+          void Promise.allSettled(transitions.map(({ finished }) => finished)).then(() =>
+            window.requestAnimationFrame(() =>
+              window.requestAnimationFrame(() => sidePanePanelRef.current?.resize("100%")),
+            ),
+          );
+        });
+      }
+    : isFullView
+      ? undefined
+      : fullViewController?.enter;
   const revealCompanySite = (tabId: string) => {
     if (!canShowSidePane) onWorkspaceMainViewChange("chat");
     if (!isSidePaneOpen) handleToggleSidePane();
@@ -2123,7 +2140,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       }
       fullViewSlotRef={options.mobileOverlay ? undefined : setFullViewSlotElement}
       sidePaneState={sidePaneState}
-      companySitesOnly={workspaceMainView === "library"}
+      companySitesOnly={companySitesOnly}
       onCompanySitePageChange={handleCompanySitePageChange}
       onCompanySiteDownloadOnly={handleCompanySiteDownloadOnly}
       onRevealCompanySite={revealCompanySite}
@@ -2202,7 +2219,8 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
     workspaceMainView !== "automations" &&
     workspaceMainView !== "plugin-store" &&
     workspaceMainView !== "favorites" &&
-    workspaceMainView !== "library";
+    workspaceMainView !== "library" &&
+    workspaceMainView !== "inbox";
   const shouldRenderWorkspaceHeader =
     shouldRenderMainViewHeader && (activeTaskId !== null || isDesktop);
   // 修复原因：ErrorBoundary resetKeys 的数组如果每次 render 都重新创建，
@@ -2279,6 +2297,19 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       favoritesActive={workspaceMainView === "favorites"}
       onOpenLibrary={handleOpenLibrary}
       libraryActive={workspaceMainView === "library"}
+      onOpenInbox={
+        inboxEntry.state !== "shown"
+          ? undefined
+          : mobile
+            ? () => {
+                handleOpenInbox();
+                // 手机 Home 不挂载主内容区，打开收件箱要同时切到内容页。
+                mobile.navigateToChat();
+              }
+            : handleOpenInbox
+      }
+      inboxActive={workspaceMainView === "inbox"}
+      inboxUnreadCount={inboxEntry.unread}
       navPrimarySlot={navPrimarySlot}
       // 桌面没有 mobile 导航动作；内联包装曾让右侧开关穿透侧栏 memo，重复渲染全部项目。
       onWebRemoteTaskOpen={
@@ -2301,6 +2332,15 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
     />
   );
 
+  // 资料库和收件箱：收起了还有打开的公司网址时，给一个展开的按钮。
+  const companySitePaneToggle =
+    hasCompanySitePane && !isSidePaneVisible ? (
+      <WorkspaceSidePaneToggleButton
+        isSidePaneOpen={false}
+        onToggleSidePane={handleToggleSidePane}
+        shortcutLabel={toggleSidePaneShortcutLabel}
+      />
+    ) : null;
   // 与收藏夹共用同一外壳，保证桌面拖拽区、侧栏收起时的标题留白和自绘窗控都在。
   const libraryMainView =
     workspaceMainView === "library" && !isWebRemoteControlShell ? (
@@ -2310,15 +2350,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
           leadingInsetClassName={topOverlayLeadingInsetClassName}
           // 面板打开时窗控在面板的标签栏里，这里不能再放一组。
           showWindowControls={usesInlineWindowControls && !isSidePaneVisible}
-          actions={
-            hasLibrarySidePane && !isSidePaneVisible ? (
-              <WorkspaceSidePaneToggleButton
-                isSidePaneOpen={false}
-                onToggleSidePane={handleToggleSidePane}
-                shortcutLabel={toggleSidePaneShortcutLabel}
-              />
-            ) : null
-          }
+          actions={companySitePaneToggle}
           sectionLabel={intl.formatMessage({ id: "library.nav.title" })}
           ariaLabel={intl.formatMessage({ id: "settings.breadcrumbLabel" })}
         >
@@ -2333,6 +2365,41 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
         </AutomationsMainBreadcrumbFrame>
       </main>
     ) : null;
+
+  const inboxPage =
+    workspaceMainView === "inbox" ? (
+      <ScopedErrorBoundary
+        scope="inbox-main"
+        resetKeys={workspaceOnlyResetKeys}
+        variant="panel"
+        className="min-h-0 flex-1"
+      >
+        <InboxPage
+          isDesktop={Boolean(isDesktop)}
+          isWebRemoteControl={isWebRemoteControlShell}
+          // 手机不提供资料库，草稿的出处直接打开原文。
+          onOpenLibraryDocument={isWebRemoteControlShell ? undefined : handleOpenLibraryDocument}
+          onUseInNewTask={isWebRemoteControlShell ? undefined : handleUseTextInNewTask}
+        />
+      </ScopedErrorBoundary>
+    ) : null;
+  const inboxMainView = !inboxPage ? null : isWebRemoteControlMobileViewport ? (
+    // 手机外壳已经有标题栏、返回和 <main>，不再套一层。
+    <div className="flex h-full min-h-0 flex-1 flex-col bg-background">{inboxPage}</div>
+  ) : (
+    <main className="flex h-full min-h-0 flex-1 flex-col bg-background">
+      <AutomationsMainBreadcrumbFrame
+        isDesktop={Boolean(isDesktop)}
+        leadingInsetClassName={topOverlayLeadingInsetClassName}
+        showWindowControls={usesInlineWindowControls && !isSidePaneVisible}
+        actions={companySitePaneToggle}
+        sectionLabel={intl.formatMessage({ id: "inbox.nav.title" })}
+        ariaLabel={intl.formatMessage({ id: "settings.breadcrumbLabel" })}
+      >
+        {inboxPage}
+      </AutomationsMainBreadcrumbFrame>
+    </main>
+  );
 
   // 断点切换曾卸载查看 Reporter，伪造离开后返回并清掉手动未读。
   // 同一 Shell 持有查看与手机导航，只替换布局内容；真实 Home/后台仍立即撤销查看。
@@ -2351,6 +2418,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
         isSidePaneOpen={isSidePaneOpen}
         onCloseSidePane={isSidePaneOpen ? handleToggleSidePane : undefined}
         renderTaskHome={renderWorkspaceSidebar}
+        pageTitle={inboxPage ? intl.formatMessage({ id: "inbox.nav.title" }) : undefined}
         switcher={webRemoteControlWorkspaceSwitcher}
         renderChatHeader={() =>
           shouldRenderWorkspaceHeader ? (
@@ -2522,6 +2590,8 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
             </main>
           ) : libraryMainView ? (
             libraryMainView
+          ) : inboxMainView ? (
+            inboxMainView
           ) : (
             <div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col">
               {/* Bugfix: 手机远控聊天页中间层必须继续提供 flex 高度链。
@@ -2990,6 +3060,8 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                           </main>
                         ) : libraryMainView ? (
                           libraryMainView
+                        ) : inboxMainView ? (
+                          inboxMainView
                         ) : (
                           <main className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden">
                             {renderChatFindDialog()}
@@ -3089,7 +3161,8 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                   (workspaceMainView !== "automations" &&
                     workspaceMainView !== "plugin-store" &&
                     workspaceMainView !== "favorites" &&
-                    workspaceMainView !== "library") ? (
+                    workspaceMainView !== "library" &&
+                    workspaceMainView !== "inbox") ? (
                     <AnimatedTerminalPanel
                       frameClassName={cn(
                         isSidePaneVisible

@@ -2,6 +2,7 @@ import {
   ServiceChannels,
   type LibraryAskInput,
   type LibraryAskResult,
+  type LibraryCitation,
   type LibraryConversation,
   type LibraryConversationSummary,
 } from "@mcode/shared";
@@ -30,3 +31,19 @@ export interface ILibraryAnswerService {
 export const ILibraryAnswerService = createServiceDescriptor<ILibraryAnswerService>(
   ServiceChannels.LibraryAnswers,
 );
+
+/**
+ * 收件箱起草回复时查公司资料：和问答走同一套查找、核对和模型授权，但不保存成对话。
+ * 只在进程内使用，不注册给界面。没有指定模型时抛 model-not-selected。
+ */
+export interface LibraryLookup {
+  lookup(input: { question: string; signal: AbortSignal }): Promise<LibraryLookupResult>;
+}
+
+export interface LibraryLookupResult {
+  /** 带 [1] 这样的编号，编号对应 citations 的 index。 */
+  text: string;
+  citations: LibraryCitation[];
+  /** 资料里没有找到能回答的内容。 */
+  empty: boolean;
+}

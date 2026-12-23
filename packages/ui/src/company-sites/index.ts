@@ -12,7 +12,7 @@ export { addCompanySitePaneListener, requestCompanySitePane } from "./companySit
 export {
   getShownCompanySiteTabId,
   isCompanySiteTab,
-  resolveLibraryCompanySiteTabId,
+  pickCompanySiteTabId,
 } from "./companySiteTabs.js";
 export { useCompanySiteLinks, useOpenClickedLink } from "./links.js";
 export { useCompanySitePane } from "./useCompanySitePane.js";

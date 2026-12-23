@@ -4,7 +4,7 @@
  * 与桌面版共用同一个 WebRemoteControlManager：它负责 relay 设备注册、二维码、配对、
  * workspace bridge 与可靠传输。桌面版的 "host 进程" 由 Electron utility process 提供；
  * 这里直接在 server 进程内用 MessageChannel 把 bridge 接到本进程的 ServiceCollection，
- * 并按 `web-remote-replayable` 客户端模式暴露服务（除资料库外，与普通 `/ws` 浏览器客户端同权限）。
+ * 并按 `web-remote-replayable` 客户端模式暴露服务（除资料库、连接和收件箱外，与普通 `/ws` 浏览器客户端同权限）。
  */
 import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
@@ -17,8 +17,11 @@ import {
   type MessagePortPayload,
 } from "@mcode/rpc";
 import {
-  ICredentialService,
   IConnectorsService,
+  ICredentialService,
+  IInboxAgentsService,
+  IInboxService,
+  IInboxSettingsService,
   ILibraryAnswerService,
   ILibraryService,
   IMcodeAgentService,
@@ -27,6 +30,7 @@ import {
   ISettingService,
   createMcodeAgentConnectionScope,
   createMobileSettingService,
+  scopeInboxServiceForMobile,
   type ServiceCollection,
 } from "@mcode/services";
 import { ensureTelemetryDeviceMid } from "@mcode/services/node";
@@ -136,6 +140,27 @@ function toTaskTarget(task: McodeTaskMeta, workspaceLabel: string): WebRemoteCon
   };
 }
 
+/**
+ * 手机远控里要换掉的服务，其余和普通浏览器一样。资料库里是公司文档，连接里是公司账号，都不开放；
+ * 收件箱只能看、改草稿和确认发送。界面不显示入口，这里再拒绝直接调用。
+ */
+export function phoneServiceOverrides(services: ServiceCollection): Map<string, unknown> {
+  const closed = [
+    ILibraryService,
+    ILibraryAnswerService,
+    IConnectorsService,
+    IInboxSettingsService,
+    IInboxAgentsService,
+  ];
+  const overrides = new Map<string, unknown>(closed.map(({ channelName }) => [channelName, {}]));
+  const inbox = services.getOptional(IInboxService);
+  if (inbox) overrides.set(IInboxService.channelName, scopeInboxServiceForMobile(inbox));
+  // 保存的公司网址可能是内网地址，手机远控读不到也改不了。
+  const settings = services.getOptional(ISettingService);
+  if (settings) overrides.set(ISettingService.channelName, createMobileSettingService(settings));
+  return overrides;
+}
+
 export async function createServerWebRemoteControl(options: {
   services: ServiceCollection;
   workspacePath: string;
@@ -169,7 +194,7 @@ export async function createServerWebRemoteControl(options: {
           role: "terminal-client",
         })
       : undefined;
-    const overrides = new Map<string, unknown>();
+    const overrides = phoneServiceOverrides(services);
     if (connectionScope) overrides.set(IMcodeAgentService.channelName, connectionScope.service);
     if (services.getOptional(IProviderProvisioningTargetService)) {
       overrides.set(IProviderProvisioningTargetService.channelName, {
@@ -178,12 +203,6 @@ export async function createServerWebRemoteControl(options: {
         },
       });
     }
-    // 资料库里是公司文档，连接里是公司账号，手机远控都不开放；界面不显示入口，这里再拒绝直接调用。
-    overrides.set(ILibraryService.channelName, {});
-    overrides.set(ILibraryAnswerService.channelName, {});
-    overrides.set(IConnectorsService.channelName, {});
-    // 保存的公司网址可能是内网地址，手机远控读不到也改不了。
-    overrides.set(ISettingService.channelName, createMobileSettingService(settingService));
     services.exposeOnChannelServer(channelServer, overrides);
     attachments.set(attachmentId, {
       port: port2,

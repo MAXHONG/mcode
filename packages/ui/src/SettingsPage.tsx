@@ -59,6 +59,7 @@ import {
   consumePendingSettingsModelProviderTarget,
   consumePendingSettingsUsageTab,
   consumePendingSettingsWorktreesTarget,
+  requestInboxOpen,
   requestLibraryOpen,
   resolveSettingsSection,
   setPendingSettingsSectionIntent,
@@ -2141,7 +2142,7 @@ export function SettingsPage({
                               />
                             </ServiceProvider>
                           ) : activeSection === "connections" && !isWebRemoteControl ? (
-                            // 没有打开的工作区时回不去：资料库没有挂载，不给入口；公司网址改用系统浏览器。
+                            // 没有打开的工作区时回不去：资料库和收件箱没有挂载，不给入口；公司网址改用系统浏览器。
                             <CompanySitesProvider
                               isDesktop={Boolean(isDesktop)}
                               isWebRemoteControl={isWebRemoteControl}
@@ -2158,6 +2159,13 @@ export function SettingsPage({
                                   onBack &&
                                   ((attention) => {
                                     requestLibraryOpen(attention && { tab: "documents", attention });
+                                    onBack();
+                                  })
+                                }
+                                onOpenInbox={
+                                  onBack &&
+                                  (() => {
+                                    requestInboxOpen();
                                     onBack();
                                   })
                                 }

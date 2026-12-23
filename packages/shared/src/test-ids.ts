@@ -941,6 +941,115 @@ export const TID_LIBRARY_RULE_DIALOG = "library-rule-dialog";
 export const TID_LIBRARY_RULE_TEXT = "library-rule-text";
 export const TID_LIBRARY_RULE_SAVE = "library-rule-save";
 
+// 收件箱
+export const TID_INBOX_OPEN = "inbox-sidebar-open";
+/** 收件箱页面根容器 */
+export const TID_INBOX_PAGE = "inbox-page";
+/** 页内标签，动态后缀为 messages / digests / conversations / rules / agents / settings */
+export const TID_INBOX_TAB = "inbox-tab";
+export const TID_INBOX_ACCOUNTS_OPEN = "inbox-accounts-open";
+export const TID_INBOX_ACCOUNTS_DIALOG = "inbox-accounts-dialog";
+/** 账号的收取情况，动态后缀为账号 id */
+export const TID_INBOX_ACCOUNT = "inbox-account";
+export const TID_INBOX_MODEL_DIALOG = "inbox-model-dialog";
+export const TID_INBOX_MODEL_SELECT = "inbox-model-select";
+export const TID_INBOX_MODEL_SAVE = "inbox-model-save";
+export const TID_INBOX_MODEL_CLEAR = "inbox-model-clear";
+/** 列表 */
+export const TID_INBOX_LIST = "inbox-list";
+export const TID_INBOX_SEARCH = "inbox-search";
+export const TID_INBOX_FILTER_ACCOUNT = "inbox-filter-account";
+export const TID_INBOX_FILTER_VIEW = "inbox-filter-view";
+export const TID_INBOX_FILTER_CATEGORY = "inbox-filter-category";
+/** 一件事，动态后缀为事项 id */
+export const TID_INBOX_ITEM = "inbox-item";
+export const TID_INBOX_LOAD_MORE = "inbox-load-more";
+/** 详情 */
+export const TID_INBOX_DETAIL = "inbox-detail";
+export const TID_INBOX_ITEM_BACK = "inbox-item-back";
+export const TID_INBOX_ITEM_CATEGORY = "inbox-item-category";
+export const TID_INBOX_ITEM_SNOOZE = "inbox-item-snooze";
+export const TID_INBOX_ITEM_DONE = "inbox-item-done";
+export const TID_INBOX_ITEM_MENU = "inbox-item-menu";
+export const TID_INBOX_THREAD = "inbox-thread";
+export const TID_INBOX_BRIEF = "inbox-brief";
+export const TID_INBOX_EARLIER = "inbox-earlier";
+/** 一条消息，动态后缀为消息 id */
+export const TID_INBOX_MESSAGE = "inbox-message";
+/** 草稿 */
+export const TID_INBOX_COMPOSER = "inbox-composer";
+export const TID_INBOX_DRAFT_INPUT = "inbox-draft-input";
+/** 【】里要填的一处 */
+export const TID_INBOX_BLANK = "inbox-blank";
+export const TID_INBOX_CITATION = "inbox-citation";
+export const TID_INBOX_DRAFT_COPY = "inbox-draft-copy";
+export const TID_INBOX_DRAFT_UNDO = "inbox-draft-undo";
+export const TID_INBOX_REWRITE_OPEN = "inbox-rewrite-open";
+export const TID_INBOX_REWRITE_INPUT = "inbox-rewrite-input";
+export const TID_INBOX_REWRITE = "inbox-rewrite";
+/** 打开确认框，不是直接发送 */
+export const TID_INBOX_SEND = "inbox-send";
+/** 发送确认框，`data-phase` 是 ready / sending / checking；提问也用它 */
+export const TID_INBOX_SEND_DIALOG = "inbox-send-dialog";
+export const TID_INBOX_SEND_CONFIRM = "inbox-send-confirm";
+/** 正在发送或不确定，`data-status` 是 sending / unknown */
+export const TID_INBOX_SEND_STATUS = "inbox-send-status";
+export const TID_INBOX_SEND_DELIVERED = "inbox-send-delivered";
+export const TID_INBOX_SEND_NOT_DELIVERED = "inbox-send-not-delivered";
+/** 每日摘要，动态后缀为摘要 id */
+export const TID_INBOX_DIGEST = "inbox-digest";
+export const TID_INBOX_DIGEST_POINT = "inbox-digest-point";
+export const TID_INBOX_DIGEST_REMOVE = "inbox-digest-remove";
+export const TID_INBOX_DIGEST_CREATE = "inbox-digest-create";
+export const TID_INBOX_DIGEST_DIALOG = "inbox-digest-dialog";
+export const TID_INBOX_DIGEST_RANGE = "inbox-digest-range";
+export const TID_INBOX_DIGEST_SAVE = "inbox-digest-save";
+/** 会话，动态后缀为会话 id */
+export const TID_INBOX_CONVERSATION = "inbox-conversation";
+export const TID_INBOX_CONVERSATION_SEARCH = "inbox-conversation-search";
+export const TID_INBOX_CONVERSATION_FILTER = "inbox-conversation-filter";
+export const TID_INBOX_CONVERSATION_MODE = "inbox-conversation-mode";
+/** 弹窗里选会话 */
+export const TID_INBOX_PICKER_SEARCH = "inbox-picker-search";
+export const TID_INBOX_PICKER_ITEM = "inbox-picker-item";
+/** 固定自动回复，动态后缀为规则 id */
+export const TID_INBOX_RULE = "inbox-rule";
+export const TID_INBOX_RULE_CREATE = "inbox-rule-create";
+export const TID_INBOX_RULE_EDIT = "inbox-rule-edit";
+export const TID_INBOX_RULE_REMOVE = "inbox-rule-remove";
+export const TID_INBOX_RULE_SWITCH = "inbox-rule-switch";
+export const TID_INBOX_RULE_ENABLE_DIALOG = "inbox-rule-enable-dialog";
+export const TID_INBOX_RULE_ENABLE_CONFIRM = "inbox-rule-enable-confirm";
+export const TID_INBOX_RULE_DIALOG = "inbox-rule-dialog";
+export const TID_INBOX_RULE_NAME = "inbox-rule-name";
+export const TID_INBOX_RULE_TEXT = "inbox-rule-text";
+export const TID_INBOX_RULE_ACCOUNT = "inbox-rule-account";
+export const TID_INBOX_RULE_SCOPE = "inbox-rule-scope";
+export const TID_INBOX_RULE_SCHEDULE = "inbox-rule-schedule";
+export const TID_INBOX_RULE_DAY = "inbox-rule-day";
+export const TID_INBOX_RULE_KEYWORDS = "inbox-rule-keywords";
+export const TID_INBOX_RULE_INTERVAL = "inbox-rule-interval";
+export const TID_INBOX_RULE_SAVE = "inbox-rule-save";
+/** 问智能体，动态后缀为选定的智能体 id */
+export const TID_INBOX_AGENT_CONTACT = "inbox-agent-contact";
+export const TID_INBOX_AGENT_ADD = "inbox-agent-add";
+export const TID_INBOX_AGENT_REMOVE = "inbox-agent-remove";
+export const TID_INBOX_AGENT_BACK = "inbox-agent-back";
+export const TID_INBOX_AGENT_SEARCH_DIALOG = "inbox-agent-search-dialog";
+export const TID_INBOX_AGENT_SEARCH = "inbox-agent-search";
+export const TID_INBOX_AGENT_CANDIDATE = "inbox-agent-candidate";
+export const TID_INBOX_AGENT_THREAD = "inbox-agent-thread";
+/** 一个问题，动态后缀为问题 id，`data-state` 是回答状态 */
+export const TID_INBOX_AGENT_QUESTION = "inbox-agent-question";
+export const TID_INBOX_AGENT_REPLY = "inbox-agent-reply";
+export const TID_INBOX_AGENT_INPUT = "inbox-agent-input";
+export const TID_INBOX_AGENT_ASK = "inbox-agent-ask";
+/** 设置里的开关，动态后缀为设置名 */
+export const TID_INBOX_SETTING = "inbox-setting";
+export const TID_INBOX_SETTING_MODEL = "inbox-setting-model";
+export const TID_INBOX_SETTING_LIMIT = "inbox-setting-limit";
+export const TID_INBOX_SETTING_RETENTION = "inbox-setting-retention";
+
 // 公司网址标签页（docs/browser-use/2026-12-23-company-sites-spec.md）
 /** 右侧面板里的页面；`data-company-site-tab-id` 是标签页 id */
 export const TID_COMPANY_SITE_VIEW = "company-site-view";
@@ -966,13 +1075,16 @@ export const TID_CONNECTIONS_ACCOUNT = "connections-account";
 export const TID_CONNECTIONS_ACCOUNT_SYNC = "connections-account-sync";
 export const TID_CONNECTIONS_ACCOUNT_MENU = "connections-account-menu";
 export const TID_CONNECTIONS_ADD_SOURCE = "connections-add-source";
+export const TID_CONNECTIONS_ACCOUNT_MESSAGES = "connections-account-messages";
+export const TID_CONNECTIONS_OPEN_INBOX = "connections-open-inbox";
 /** 正在同步的来源，动态后缀为来源 id */
 export const TID_CONNECTIONS_SOURCE = "connections-source";
 export const TID_CONNECTIONS_SOURCE_MENU = "connections-source-menu";
 /** 说明、登录、选择来源等共用的弹窗，`data-kind` 是当前内容 */
 export const TID_CONNECTIONS_DIALOG = "connections-dialog";
-/** 登录前的说明；GRANT 的动态后缀为授权 id */
+/** 登录前的说明；GRANT 的动态后缀为授权 id，GRANT_FEATURE 的为 documents、messages 或 send */
 export const TID_CONNECTIONS_GRANT = "connections-grant";
+export const TID_CONNECTIONS_GRANT_FEATURE = "connections-grant-feature";
 export const TID_CONNECTIONS_LOGIN_BEGIN = "connections-login-begin";
 /** 登录步骤，`data-step` 是 ConnectorLoginStep 的 kind；FIELD 的动态后缀为字段 key */
 export const TID_CONNECTIONS_LOGIN = "connections-login";
@@ -1002,6 +1114,8 @@ export const TID_CONNECTIONS_SETTINGS_SEARCH = "connections-settings-search";
 export const TID_CONNECTIONS_SETTINGS_BUDGET = "connections-settings-budget";
 export const TID_CONNECTIONS_SETTINGS_SAVE = "connections-settings-save";
 export const TID_CONNECTIONS_EXCLUDED_RESTORE = "connections-excluded-restore";
+/** 复制转发给管理员的话 */
+export const TID_CONNECTIONS_ADMIN_COPY = "connections-admin-copy";
 
 // Automations / 定时任务
 export const TID_AUTOMATIONS_OPEN = "automations-open";

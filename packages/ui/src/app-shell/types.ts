@@ -211,7 +211,13 @@ export interface GitChangeSummary {
   removed: number;
 }
 
-export type WorkspaceMainView = "chat" | "automations" | "plugin-store" | "favorites" | "library";
+export type WorkspaceMainView =
+  | "chat"
+  | "automations"
+  | "plugin-store"
+  | "favorites"
+  | "library"
+  | "inbox";
 
 export interface WorkspaceShellLayoutProps extends Omit<AppProps, "baseFeedbackService"> {
   workspaceReadOnlyReason?: string;
@@ -234,6 +240,7 @@ export interface WorkspaceShellLayoutProps extends Omit<AppProps, "baseFeedbackS
   /** 最近一次打开资料库时要停在哪里；从侧栏打开时为 null，由页面自己决定。 */
   libraryTarget: LibraryNavigationTarget | null;
   handleOpenLibrary: OpenLibrary;
+  handleOpenInbox: () => void;
   workspaceShellZCodeState: WorkspaceShellMcodeState;
   theme: Theme;
   isMacFullscreen: boolean;

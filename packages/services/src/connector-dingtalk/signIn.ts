@@ -1,223 +1,87 @@
-import { ConnectorError, type ConnectorText } from "@mcode/shared";
+import { ConnectorError } from "@mcode/shared";
 import type {
   ConnectorContext,
-  ConnectorIdentity,
   ConnectorPrompter,
   ConnectorSecrets,
   ConnectorSignInRequest,
   ConnectorSignInResult,
 } from "../connectors/driver.js";
-import { createRequestPacer } from "../connectors/driverKit.js";
-import { beginAuthorization, type ServiceCredential } from "./authorization.js";
-import { grantStates, readCredential, readEntry, type ServiceEntry } from "./credentials.js";
-import { grantTitle } from "./descriptor.js";
-import { ToolFailure } from "./failures.js";
-import { optionalText, requireList, requireObject } from "./shape.js";
-import { DINGTALK_PACE } from "./toolCaller.js";
-import { type CallOptions, ToolClient } from "./toolClient.js";
-import { readToolResult } from "./toolResult.js";
+import type { DingtalkDriverOptions } from "./contract.js";
 import {
-  type DingtalkService,
-  GRANT_SERVICES,
-  type GrantService,
-  READ_ONLY_TOOLS,
-} from "./tools.js";
+  grantStates,
+  MESSAGES_GRANT,
+  readCredential,
+  readMessagesEntry,
+  SEND_GRANT,
+  type SendEntry,
+} from "./credentials.js";
+import { type DocumentsSignInResult, DocumentsSignIn } from "./documentsSignIn.js";
+import { type MessagesSignInResult, signInToMessages } from "./messagesSignIn.js";
+import { isGrantService } from "./tools.js";
 
 /**
- * 一次登录。先授权 doc，再试它的令牌能不能直接用于其他服务；不能用的才逐项打开浏览器。
- * 已经连接、只补其他授权时不动原来的 doc。
+ * 一次登录。文档和消息是钉钉的两套授权，各登录一次：先文档，再消息。只勾选一种时只走那一种；
+ * 少了几项不影响其余的，原因写在 issue 里，缺的以后可以再补。已经能收消息、只补发送时，不用再扫码。
  */
-export class SignIn {
-  private readonly pacer = createRequestPacer(DINGTALK_PACE);
-  private readonly current: ConnectorSecrets;
-  /** 用户这次勾选的，按固定顺序；doc 在最前面。 */
-  private readonly requested: GrantService[];
-  private readonly secrets: ConnectorSecrets = {};
-  private identity: ConnectorIdentity = { key: null, name: null, organization: null };
+export async function signIn(
+  options: DingtalkDriverOptions & { mcpOrigin: string },
+  request: ConnectorSignInRequest,
+  prompter: ConnectorPrompter,
+  context: ConnectorContext,
+): Promise<ConnectorSignInResult> {
+  const current = request.current ?? {};
+  const documentsSignIn = new DocumentsSignIn(options.mcpOrigin, request, prompter, context);
+  const documents = request.grants.some(isGrantService) ? await documentsSignIn.run() : null;
 
-  constructor(
-    private readonly mcpOrigin: string,
-    request: ConnectorSignInRequest,
-    private readonly prompter: ConnectorPrompter,
-    private readonly context: ConnectorContext,
-  ) {
-    this.current = request.current ?? {};
-    this.requested = GRANT_SERVICES.filter((service) => request.grants.includes(service));
-  }
-
-  async run(): Promise<ConnectorSignInResult> {
-    const existing = readCredential(this.current, "doc")?.credential;
-    const supplementing = existing !== undefined && !this.requested.includes("doc");
-    this.prompter.working();
-    const doc = supplementing ? existing : await this.signInToDocuments();
-    this.identity = await this.identify(doc);
-    const separate: GrantService[] = [];
-    for (const service of this.requested) {
-      if (service === "doc") continue;
-      if (await this.accepts(service, doc.accessToken)) this.secrets[service] = { kind: "shared" };
-      else separate.push(service);
-    }
-    const failure = await this.authorizeEach(separate);
-    // 只是补授权却一项也没补上，就是失败；doc 刚登录成功时，少几项照常完成。
-    if (failure && supplementing && Object.keys(this.secrets).length === 0) throw failure;
-    return {
-      identity: this.identity,
-      grants: grantStates({ ...this.current, ...this.secrets }),
-      secrets: this.secrets,
-      note: null,
-      ...(failure ? { issue: failure.toIssue() } : {}),
-    };
-  }
-
-  private async signInToDocuments(): Promise<ServiceCredential> {
-    const credential = await this.authorize("doc", {
-      "zh-CN": `第 1 项：${grantTitle("doc")["zh-CN"]}`,
-      "en-US": `Step 1: ${grantTitle("doc")["en-US"]}`,
-    });
-    await this.confirmDocuments(credential.accessToken);
-    this.secrets.doc = own(credential);
-    // 重新登录的可能是另一个人：别的服务单独存的旧令牌不能留下来混用。
-    for (const service of GRANT_SERVICES) {
-      if (service === "doc") continue;
-      const entry = readEntry(this.current, service);
-      this.secrets[service] = entry?.kind === "own" ? null : entry;
-    }
-    return credential;
-  }
-
-  /** 真的调用一次：管理员关掉这种连接时，授权页可能照常通过，到调用时才拒绝。 */
-  private async confirmDocuments(token: string): Promise<void> {
+  let messages: MessagesSignInResult | null = null;
+  let failure = documents?.failure ?? null;
+  let unverified = false;
+  const wantsSend = request.grants.includes(SEND_GRANT);
+  const needsLogin = wantsSend && readMessagesEntry(current) === null;
+  if (request.grants.includes(MESSAGES_GRANT) || needsLogin) {
+    const person = documents?.identity ?? (await documentsSignIn.currentIdentity());
     try {
-      await this.withClient("doc", token, async (client, call) =>
-        readToolResult(await client.callTool("list_nodes", { pageSize: 1 }, call), false),
-      );
+      messages = await signInToMessages(options, prompter, context, person?.key ?? null);
+      // 文档的令牌问不出“我是谁”时，没有办法核对两边是不是同一个人。
+      const separate = documents !== null || readCredential(current, "doc") !== null;
+      unverified = separate && !person?.key;
     } catch (error) {
-      this.context.signal.throwIfAborted();
-      if (!(error instanceof ToolFailure)) throw error;
-      if (error.kind === "unauthorized") throw new ConnectorError("login-failed");
-      if (error.kind === "final") throw error;
-      // 断网、限流和平台故障不说明授权有问题，登录照常完成，之后同步时再试。
-      this.context.logger.warn("dingtalk-sign-in-unconfirmed", { code: error.code });
+      context.signal.throwIfAborted();
+      if (!(error instanceof ConnectorError)) throw error;
+      context.logger.warn("dingtalk-grant-skipped", { service: MESSAGES_GRANT, code: error.code });
+      failure = error;
     }
   }
-
-  /** doc 的令牌能不能直接用于这个服务。试不出来就当作不能，让用户单独同意一次。 */
-  private async accepts(service: GrantService, token: string): Promise<boolean> {
-    // 上次试过能列工具，真正调用时却被拒绝。
-    if (readEntry(this.current, service)?.kind === "separate") return false;
-    try {
-      const names = await this.withClient(service, token, (client, call) =>
-        client.listToolNames(call),
-      );
-      return READ_ONLY_TOOLS[service].every((tool) => names.has(tool));
-    } catch (error) {
-      this.context.signal.throwIfAborted();
-      this.context.logger.info("dingtalk-token-not-shared", {
-        service,
-        code: error instanceof ConnectorError ? error.code : "internal",
-      });
-      return false;
-    }
-  }
-
-  /** 逐项打开浏览器。用户拒绝或某一项失败时继续下一项，缺的以后可以再补。 */
-  private async authorizeEach(services: readonly GrantService[]): Promise<ConnectorError | null> {
-    let failure: ConnectorError | null = null;
-    const total = this.requested.length;
-    const before = total - services.length;
-    for (const [index, service] of services.entries()) {
-      const position = before + index + 1;
-      const title = grantTitle(service);
-      try {
-        const credential = await this.authorize(service, {
-          "zh-CN": `第 ${position} 项，共 ${total} 项：${title["zh-CN"]}`,
-          "en-US": `Step ${position} of ${total}: ${title["en-US"]}`,
-        });
-        await this.confirmSamePerson(credential);
-        this.secrets[service] = own(credential);
-      } catch (error) {
-        this.context.signal.throwIfAborted();
-        if (!(error instanceof ConnectorError)) throw error;
-        failure = error;
-        this.context.logger.warn("dingtalk-grant-skipped", { service, code: error.code });
-      }
-    }
-    return failure;
-  }
-
-  /**
-   * 每一项都会重新打开登录页，用户可能换了人或选了另一个组织。混在一起的话，这一类内容会用
-   * 别的身份去读，所以不保存。
-   */
-  private async confirmSamePerson(credential: ServiceCredential): Promise<void> {
-    const identity = await this.identify(credential);
-    if (!identity.key) return;
-    if (!this.identity.key) this.identity = identity;
-    else if (identity.key !== this.identity.key) throw new ConnectorError("account-mismatch");
-  }
-
-  private async authorize(service: GrantService, title: ConnectorText): Promise<ServiceCredential> {
-    const { fetch, signal } = this.context;
-    const callback = await this.prompter.prepareCallback();
-    const pending = await beginAuthorization(
-      { mcpOrigin: this.mcpOrigin, fetch, now: () => this.context.now(), signal },
-      service,
-      callback,
-    );
-    const { code } = await this.prompter.browser({
-      title,
-      description: {
-        "zh-CN": `在钉钉官方页面登录，选择${service === "doc" ? "要连接的组织" : "同一个组织"}，然后点同意。完成后会自动回到 Mcode。`,
-        "en-US": `Sign in on DingTalk's official page, choose ${service === "doc" ? "the organization to connect" : "the same organization"} and approve. You will return to Mcode automatically.`,
-      },
-      url: pending.url,
-    });
-    return pending.complete(code);
-  }
-
-  /** 令牌不能用于通讯录时拿不到姓名和组织，不为此多要一次授权。 */
-  private async identify({ accessToken }: ServiceCredential): Promise<ConnectorIdentity> {
-    try {
-      const body = await this.withClient("contact", accessToken, async (client, call) =>
-        readToolResult(await client.callTool("get_current_user_profile", {}, call), false),
-      );
-      const [profile] = requireList(body, "result");
-      const person = requireObject(requireObject(profile).orgEmployeeModel);
-      const corpId = optionalText(person, "corpId");
-      const userId = optionalText(person, "userId");
-      return {
-        key: corpId && userId ? `${corpId}:${userId}` : null,
-        name: optionalText(person, "orgUserName"),
-        organization: optionalText(person, "orgName"),
-      };
-    } catch {
-      this.context.signal.throwIfAborted();
-      return { key: null, name: null, organization: null };
-    }
-  }
-
-  private async withClient<T>(
-    service: DingtalkService,
-    token: string,
-    task: (client: ToolClient, call: CallOptions) => Promise<T>,
-  ): Promise<T> {
-    const { appVersion, fetch, signal } = this.context;
-    const client = new ToolClient({
-      mcpOrigin: this.mcpOrigin,
-      service,
-      appVersion,
-      fetch,
-      pacer: this.pacer,
-      token: async () => token,
-    });
-    try {
-      return await task(client, { priority: "interactive", signal });
-    } finally {
-      await client.close();
-    }
-  }
+  const secrets: ConnectorSecrets = {
+    ...documents?.secrets,
+    ...(messages ? { [MESSAGES_GRANT]: messages.entry } : keepMessages(current, documents)),
+  };
+  const entry = readMessagesEntry({ ...current, ...secrets });
+  if (wantsSend && entry) secrets[SEND_GRANT] = { agreedAt: context.now() } satisfies SendEntry;
+  // 这次一项也没连上，就是失败。
+  if (failure && Object.values(secrets).every((value) => value === null)) throw failure;
+  return {
+    identity: {
+      // 只补发送时没有重新登录，用已有的登录说明是谁。
+      key: (messages ?? documents)?.identity.key ?? (documents ? null : (entry?.profile ?? null)),
+      name: messages?.identity.name ?? documents?.identity.name ?? null,
+      organization: messages?.identity.organization ?? documents?.identity.organization ?? null,
+    },
+    grants: grantStates({ ...current, ...secrets }),
+    secrets,
+    note: null,
+    ...(failure ? { issue: failure.toIssue() } : {}),
+    ...(unverified ? { unverified } : {}),
+  };
 }
 
-function own(credential: ServiceCredential): ServiceEntry {
-  return { kind: "own", credential };
+/** 重新登录文档的确定是另一个人时，原来那个人的消息登录不能留下来混用。 */
+function keepMessages(
+  current: ConnectorSecrets,
+  documents: DocumentsSignInResult | null,
+): ConnectorSecrets {
+  const profile = readMessagesEntry(current)?.profile;
+  const key = documents?.identity.key ?? null;
+  const other = profile !== undefined && key !== null && key !== profile;
+  return other ? { [MESSAGES_GRANT]: null, [SEND_GRANT]: null } : {};
 }

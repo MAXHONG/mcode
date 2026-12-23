@@ -1,7 +1,12 @@
 import { ConnectorError } from "@mcode/shared";
 import type { ConnectorSecrets, ConnectorSessionContext } from "../connectors/driver.js";
 import { refreshCredential, type ServiceCredential } from "./authorization.js";
-import { type HeldCredential, readCredential, readEntry } from "./credentials.js";
+import {
+  type HeldCredential,
+  readCredential,
+  readEntry,
+  readMessagesEntry,
+} from "./credentials.js";
 import type { GrantService } from "./tools.js";
 
 /** 离到期不到这么久就先换新的，避免请求发到一半过期。 */
@@ -28,8 +33,9 @@ export class ServiceAccess {
   }
 
   async token(): Promise<string> {
-    const held = readCredential(await this.context.secrets.read(), this.service);
-    if (!held) throw this.unavailable(this.service, "missing");
+    const secrets = await this.context.secrets.read();
+    const held = readCredential(secrets, this.service);
+    if (!held) throw this.unavailable(secrets, this.service, "missing");
     const { expiresAt, generation } = held.credential;
     const expiring = expiresAt !== null && expiresAt - this.context.now() < REFRESH_AHEAD_MS;
     const credential = expiring ? await this.refresh(held.holder, generation) : held.credential;
@@ -40,8 +46,9 @@ export class ServiceAccess {
   /** 平台不接受令牌：换一组新的。since 是发出那次请求之前的 renewals。 */
   async renew(since: number): Promise<void> {
     if (this.renewed !== since) return;
-    const held = readCredential(await this.context.secrets.read(), this.service);
-    if (!held) throw this.unavailable(this.service, "missing");
+    const secrets = await this.context.secrets.read();
+    const held = readCredential(secrets, this.service);
+    if (!held) throw this.unavailable(secrets, this.service, "missing");
     if (held.credential.generation === this.lastUsed) {
       await this.refresh(held.holder, held.credential.generation);
     }
@@ -51,13 +58,13 @@ export class ServiceAccess {
   async reject(): Promise<ConnectorError> {
     const secrets = await this.context.secrets.read();
     if (readEntry(secrets, this.service)?.kind !== "shared") {
-      return this.unavailable(this.service, "expired");
+      return this.unavailable(secrets, this.service, "expired");
     }
     await this.context.secrets.update((current) => ({
       ...current,
       [this.service]: { kind: "separate" },
     }));
-    return this.unavailable(this.service, "missing");
+    return this.unavailable(secrets, this.service, "missing");
   }
 
   /** 在跨进程锁里刷新：先看别的进程是不是已经换过，新令牌落盘之后才使用。 */
@@ -77,7 +84,7 @@ export class ServiceAccess {
       }
     });
     const held = readCredential(secrets, holder);
-    if (!held) throw this.unavailable(holder, revoked ? "expired" : "missing");
+    if (!held) throw this.unavailable(secrets, holder, revoked ? "expired" : "missing");
     this.renewed++;
     return held.credential;
   }
@@ -96,10 +103,18 @@ export class ServiceAccess {
     return { ...current, [holder]: { kind: "own", credential: renewed } };
   }
 
-  /** doc 是整个连接的登录；其他服务失效只是少一部分内容。 */
-  private unavailable(service: GrantService, state: "missing" | "expired"): ConnectorError {
-    this.report(service, state);
-    if (service === "doc") return new ConnectorError("signed-out");
-    return new ConnectorError("permission-missing", { detail: service });
+  /**
+   * doc 是读文档的登录，没有它其他服务也用不了；只缺其他服务是少一部分内容。
+   * 消息有自己的登录，还连着时，文档失效不能让整个账号退出。
+   */
+  private unavailable(
+    secrets: ConnectorSecrets,
+    service: GrantService,
+    state: "missing" | "expired",
+  ): ConnectorError {
+    const lacking = readCredential(secrets, "doc") ? service : "doc";
+    this.report(lacking, state);
+    if (lacking === "doc" && !readMessagesEntry(secrets)) return new ConnectorError("signed-out");
+    return new ConnectorError("permission-missing", { detail: lacking });
   }
 }

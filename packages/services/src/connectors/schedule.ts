@@ -9,8 +9,8 @@ const DAY_MS = 24 * 60 * 60_000;
 /** 平台返回的时间更离谱时按这个算：限流最多等一天，额度最长按月恢复。 */
 const MAX_LIMITED_MS = DAY_MS;
 const MAX_QUOTA_MS = 32 * DAY_MS;
-/** 安排的时间会随机错开一点，核对“是不是远得不合理”时留出余地。 */
-const LONGEST_WAIT_MS = 36 * DAY_MS;
+/** 额度用完时最远会安排到什么时候；时间会随机错开一点，核对“是不是远得不合理”时留出余地。 */
+export const LONGEST_WAIT_MS = 36 * DAY_MS;
 
 /** 正常情况下多久列一次目录；说明卡和安排同步用同一个数。 */
 export function syncIntervalMinutes(descriptor: ConnectorDescriptor): number {
@@ -25,9 +25,8 @@ export function trustedRetryAt(
   return Number.isFinite(retryAt) ? Math.min(Math.max(retryAt, now), now + longest) : now;
 }
 
-/** 平台限流、要求等到的时间。这之前用户点“立即同步”也不提前，再请求只会等得更久。 */
-export function rateLimitedUntil(row: Pick<AccountRow, "issue">, now: number): number | null {
-  const issue = readIssue(row);
+/** 平台限流、要求等到的时间。这之前用户点“立即同步”、打开收件箱都不提前，再请求只会等得更久。 */
+export function rateLimitedUntil(issue: ConnectorIssue | null, now: number): number | null {
   if (issue?.code !== "rate-limited" || issue.retryAt === undefined) return null;
   return issue.retryAt > now && issue.retryAt <= now + MAX_LIMITED_MS ? issue.retryAt : null;
 }
@@ -37,7 +36,7 @@ export function isSyncRequested(
   row: Pick<AccountRow, "issue" | "sync_requested_at">,
   now: number,
 ): boolean {
-  return row.sync_requested_at !== null && rateLimitedUntil(row, now) === null;
+  return row.sync_requested_at !== null && rateLimitedUntil(readIssue(row), now) === null;
 }
 
 /**
@@ -45,17 +44,20 @@ export function isSyncRequested(
  * 安排的时间会远在将来，超出合理范围的当作到期，不能一直等下去。
  */
 export function isSyncDue(row: AccountRow, now: number, intervalMs: number): boolean {
-  if (rateLimitedUntil(row, now) !== null) return false;
+  const issue = readIssue(row);
+  if (rateLimitedUntil(issue, now) !== null) return false;
   // 额度用完时，用户点了就试一次：可能刚加了额度，恢复时间也可能是我们估的。
   if (row.sync_requested_at !== null || row.next_sync_at === null) return true;
-  const issue = readIssue(row);
   // 限流、额度和用户设的上限都会把间隔拉长，最长到下个月。
   const stretched = row.monthly_budget !== null || (issue !== null && isThrottled(issue));
   const longest = stretched ? LONGEST_WAIT_MS : 2 * intervalMs;
   return row.next_sync_at <= now || row.next_sync_at > now + longest;
 }
 
-/** 用户给后台设的本月上限用完了：不再定时同步和自动整理，打开原文、回答问题和用户点名的不受影响。 */
+/**
+ * 用户给后台设的本月上限用完了：不再定时同步、定时收消息和自动整理；打开原文、回答问题、
+ * 用户点名的和用户正在看的收件箱不受影响。
+ */
 export function budgetIssue(
   row: Pick<AccountRow, "monthly_budget">,
   used: number,
@@ -78,16 +80,33 @@ export interface NextSyncInput {
 }
 
 export function nextSyncAt(input: NextSyncInput): number {
-  const { now, minuteMs, intervalMs: interval, issue, failures } = input;
-  if (issue && isThrottled(issue)) {
-    const at = issue.retryAt ?? now + QUOTA_RETRY_MINUTES * minuteMs;
-    if (issue.retryAt || issue.code === "quota-exceeded") return at + Math.random() * minuteMs;
-  }
-  if (failures > 0) {
-    const backoff = Math.min(MAX_BACKOFF_MINUTES, 2 ** Math.min(failures - 1, 10)) * minuteMs;
-    return now + Math.min(backoff, interval) * jitter();
-  }
+  const { now, minuteMs, intervalMs: interval, failures } = input;
+  const allowedAt = throttledUntil(input);
+  if (allowedAt !== null) return allowedAt;
+  if (failures > 0) return now + Math.min(backoffMinutes(failures) * minuteMs, interval) * jitter();
   return now + Math.max(interval, budgetInterval(input)) * jitter();
+}
+
+/** 收消息平时一两分钟就有一次，失败后的等待因此可以比正常间隔长。 */
+export function nextMessagesAt(
+  input: Pick<NextSyncInput, "now" | "minuteMs" | "issue" | "failures"> & { intervalMs: number },
+): number {
+  const { now, minuteMs, failures } = input;
+  const wait = failures > 0 ? backoffMinutes(failures) * minuteMs : input.intervalMs;
+  return throttledUntil(input) ?? now + wait * jitter();
+}
+
+/** 平台说了等多久，或额度用完时，什么时候可以再试。 */
+function throttledUntil(input: Pick<NextSyncInput, "now" | "minuteMs" | "issue">): number | null {
+  const { now, minuteMs, issue } = input;
+  if (!issue || !isThrottled(issue)) return null;
+  if (!issue.retryAt && issue.code !== "quota-exceeded") return null;
+  return (issue.retryAt ?? now + QUOTA_RETRY_MINUTES * minuteMs) + Math.random() * minuteMs;
+}
+
+/** 连续失败第几次就等多少分钟：1、2、4……最长 30。 */
+export function backoffMinutes(failures: number): number {
+  return Math.min(MAX_BACKOFF_MINUTES, 2 ** Math.min(failures - 1, 10));
 }
 
 /** 剩下的次数平摊到本月剩余时间，够不着正常间隔时就放慢。 */

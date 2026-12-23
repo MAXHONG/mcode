@@ -54,8 +54,9 @@ export async function listSources(
     const { items, nextCursor } = await listLibraries(call, null, options);
     return { items: [mine, ...items], nextCursor };
   } catch (error) {
+    // 没有授权知识库列表时，“我的文档”仍然能选；再往下翻才提示缺少授权。只授权了消息的账号什么都不能选。
     if (!(error instanceof ConnectorError) || error.code !== "permission-missing") throw error;
-    // 没有授权知识库列表时，“我的文档”仍然能选；再往下翻才提示缺少授权。
+    if (error.detail === "doc") throw error;
     return { items: [mine], nextCursor: SPACES_CURSOR };
   }
 }

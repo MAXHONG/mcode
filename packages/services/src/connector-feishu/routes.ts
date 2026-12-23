@@ -3,33 +3,54 @@ import {
   type RequestPacer,
   type RequestPriority,
 } from "#src/connectors/driverKit.js";
+import type { GrantId } from "./scopes.js";
 
-/**
- * 每分钟最多几次。平台按“每个接口 × 每个应用”分别计算，每个人用的是自己的应用，
- * 所以在一个账号的会话里排队就够了。
- */
-const PER_MINUTE = {
-  "wiki-spaces": 100,
-  "wiki-node": 100,
-  "wiki-children": 100,
-  "drive-root": 100,
-  "drive-children": 1200,
-  "document-facts": 1000,
-  "permission-check": 100,
-  "document-search": 100,
-  "file-download": 300,
-  "docx-blocks": 300,
-  "sheet-list": 1000,
-  "sheet-values": 6000,
-  "bitable-app": 1200,
-  "bitable-tables": 1200,
-  "bitable-fields": 1200,
-  "bitable-records": 1200,
-  "user-names": 300,
-  "user-info": 1000,
-} as const;
+interface RouteRule {
+  /**
+   * 每分钟最多几次。平台按“每个接口 × 每个应用”分别计算，每个人用的是自己的应用，
+   * 所以在一个账号的会话里排队就够了。
+   */
+  perMinute: number;
+  /** 本人没有同意时算哪一项授权缺失；用不了只是少一点内容的为 null。 */
+  grant: GrantId | null;
+}
 
-export type FeishuRoute = keyof typeof PER_MINUTE;
+const ROUTES = {
+  "wiki-spaces": { perMinute: 100, grant: "documents" },
+  "wiki-node": { perMinute: 100, grant: "documents" },
+  "wiki-children": { perMinute: 100, grant: "documents" },
+  "drive-root": { perMinute: 100, grant: "documents" },
+  "drive-children": { perMinute: 1200, grant: "documents" },
+  "document-facts": { perMinute: 1000, grant: "documents" },
+  "permission-check": { perMinute: 100, grant: null },
+  "document-search": { perMinute: 100, grant: null },
+  "file-download": { perMinute: 300, grant: "documents" },
+  "docx-blocks": { perMinute: 300, grant: "documents" },
+  "sheet-list": { perMinute: 1000, grant: "documents" },
+  "sheet-values": { perMinute: 6000, grant: "documents" },
+  "bitable-app": { perMinute: 1200, grant: "documents" },
+  "bitable-tables": { perMinute: 1200, grant: "documents" },
+  "bitable-fields": { perMinute: 1200, grant: "documents" },
+  "bitable-records": { perMinute: 1200, grant: "documents" },
+  "user-names": { perMinute: 300, grant: null },
+  "user-info": { perMinute: 1000, grant: null },
+  "chat-list": { perMinute: 1000, grant: "messages" },
+  "chat-info": { perMinute: 1000, grant: "messages" },
+  "chat-mute": { perMinute: 1000, grant: null },
+  "message-search": { perMinute: 100, grant: "messages" },
+  "message-list": { perMinute: 1000, grant: "messages" },
+  "message-batch": { perMinute: 1000, grant: "messages" },
+  "message-get": { perMinute: 1000, grant: "messages" },
+  "message-read": { perMinute: 1000, grant: null },
+  // 平台另外限制同一个会话每秒 5 条。
+  "message-send": { perMinute: 240, grant: "send" },
+} as const satisfies Record<string, RouteRule>;
+
+export type FeishuRoute = keyof typeof ROUTES;
+
+export function grantOfRoute(route: FeishuRoute): GrantId | null {
+  return ROUTES[route].grant;
+}
 
 const CONCURRENCY = 4;
 /** 比上限慢一点，给同一个应用的别的进程留余地。 */
@@ -52,7 +73,7 @@ export function createRoutePacers(): RoutePacers {
   const pacers = new Map<string, RequestPacer>();
   return {
     run(route, priority, signal, task) {
-      const scarce = PER_MINUTE[route] <= SCARCE;
+      const scarce = ROUTES[route].perMinute <= SCARCE;
       const key = scarce ? `${route}:${priority}` : route;
       const pacer = pacers.get(key) ?? createRequestPacer(pace(route, priority));
       pacers.set(key, pacer);
@@ -62,7 +83,7 @@ export function createRoutePacers(): RoutePacers {
 }
 
 function pace(route: FeishuRoute, priority: RequestPriority) {
-  const limit = PER_MINUTE[route];
+  const limit = ROUTES[route].perMinute;
   if (limit > SCARCE) {
     return { concurrency: CONCURRENCY, intervalMs: Math.ceil((60_000 / limit) * HEADROOM) };
   }

@@ -17,6 +17,7 @@
 - 答案引用到只登记了标题的、或整理后又有更新的在线文档时，保存答案之后请求整理，不等结果，失败也不影响答案；
 - 提示词和工具结果只说“在线文档”，不写产品名；产品名由界面按连接器 id 显示；
 - 更早的记录没有在线文档的几项，读取时按 0 和空列表补上。4.4.0 只认识出处的三种原文状态，`no-access`、`detached` 存成意思最接近的一种，真正的状态另存在 `remoteState`；
+- `LibraryLookup` 供收件箱起草回复时查资料：和问答走同一套查找、核对和模型授权，最长 90 秒，不保存，也不触发整理。没有引用到任何来源时 `empty` 为 true，这时的文字不能当作资料；
 - 日志不记问题、答案和文档标题。
 
 存储：`<资料库目录>/answers.sqlite`，第一次使用时创建，只有本模块读写。没有指定模型时提问直接失败，不建库。
@@ -34,4 +35,4 @@ ask ─ 写入 running（owner、心跳） ─ 后台查资料循环 ─ 核对�
 - 所有结束状态都用“仍为 running”作条件写入，只有第一个生效；其余的不写库也不广播；
 - 别的进程取消、删除一轮后，正在回答的进程在下一次心跳（20 秒内）停止。
 
-阅读入口：`answerService.ts`（提问、取消、归属）→ `answerLoop.ts`（查资料循环）→ `answerTools.ts`（工具执行）；来源编号在 `sourceRegistry.ts`，答案里的出处在 `citations.ts` 和 `citationCheck.ts`。
+阅读入口：`answerService.ts`（提问、取消、归属）→ `answerLoop.ts`（查资料循环）→ `answerTools.ts`（工具执行）；不保存的查询在 `lookup.ts`；来源编号在 `sourceRegistry.ts`，答案里的出处在 `citations.ts` 和 `citationCheck.ts`。

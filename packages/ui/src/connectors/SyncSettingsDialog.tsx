@@ -16,15 +16,17 @@ import { Input } from "@/components/ui/input.js";
 import { Switch } from "@/components/ui/switch.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { useConnections, usePending } from "./connectionsController.js";
+import { usesDocuments } from "./connectorGrants.js";
 import { useConnectorFormats } from "./connectorText.js";
 import { DialogScroll } from "./DialogScroll.js";
 
 const MAX_BUDGET_DIGITS = 9;
 
-/** 提问时用不用平台自己的搜索，以及后台同步每月最多用多少次接口。 */
+/** 提问时用不用平台自己的搜索（只用消息的账号没有这一项），以及后台每月最多用多少次接口。 */
 export function SyncSettingsDialog({ account }: { account: ConnectorAccount }) {
   const { intl } = useMcodeIntl();
-  const { close, run } = useConnections();
+  const { overview, close, run } = useConnections();
+  const connector = overview.connectors.find((item) => item.id === account.connectorId) ?? null;
   const formats = useConnectorFormats();
   const [pending, track] = usePending();
   const id = useId();
@@ -56,25 +58,27 @@ export function SyncSettingsDialog({ account }: { account: ConnectorAccount }) {
         <DialogDescription>{text("description")}</DialogDescription>
       </DialogHeader>
       <DialogScroll>
-        <div className="flex items-start gap-4">
-          <div className="min-w-0 flex-1">
-            <label htmlFor={`${id}-search`} className="text-ui-base font-medium text-foreground">
-              {text("search")}
-            </label>
-            <p id={`${id}-search-hint`} className="mt-0.5 text-ui-sm text-foreground-subtle">
-              {text("searchDescription")}
-            </p>
+        {usesDocuments(connector, account) ? (
+          <div className="flex items-start gap-4">
+            <div className="min-w-0 flex-1">
+              <label htmlFor={`${id}-search`} className="text-ui-base font-medium text-foreground">
+                {text("search")}
+              </label>
+              <p id={`${id}-search-hint`} className="mt-0.5 text-ui-sm text-foreground-subtle">
+                {text("searchDescription")}
+              </p>
+            </div>
+            <Switch
+              id={`${id}-search`}
+              className="mt-0.5"
+              checked={search}
+              disabled={pending}
+              aria-describedby={`${id}-search-hint`}
+              data-testid={TID_CONNECTIONS_SETTINGS_SEARCH}
+              onCheckedChange={setSearch}
+            />
           </div>
-          <Switch
-            id={`${id}-search`}
-            className="mt-0.5"
-            checked={search}
-            disabled={pending}
-            aria-describedby={`${id}-search-hint`}
-            data-testid={TID_CONNECTIONS_SETTINGS_SEARCH}
-            onCheckedChange={setSearch}
-          />
-        </div>
+        ) : null}
         <div className="flex flex-col gap-1.5">
           <label htmlFor={`${id}-calls`} className="text-ui-base font-medium text-foreground">
             {text("budget")}

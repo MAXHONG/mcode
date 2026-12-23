@@ -4,7 +4,14 @@
  */
 export const libraryAnswersModule = {
   id: "library-answers",
-  requires: ["library-shared", "library-service", "services", "shared", "sqlite-migrations"],
+  requires: [
+    "library-shared",
+    "library-service",
+    "private-model",
+    "services",
+    "shared",
+    "sqlite-migrations",
+  ],
   provides: ["library-answers"],
   publicEntrypoints: ["index.ts", "contract.ts"],
 } as const;

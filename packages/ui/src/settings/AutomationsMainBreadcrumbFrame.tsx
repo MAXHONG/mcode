@@ -21,7 +21,7 @@ export function AutomationsMainBreadcrumbFrame({
   sectionLabel,
   showWindowControls,
 }: {
-  /** 帮助和窗控之间的按钮，目前只有资料库的右侧面板开关。 */
+  /** 帮助和窗控之间的按钮，目前只有资料库和收件箱的右侧面板开关。 */
   actions?: ReactNode;
   ariaLabel: string;
   children: ReactNode;

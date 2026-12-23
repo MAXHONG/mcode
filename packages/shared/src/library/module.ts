@@ -4,7 +4,7 @@
  */
 export const librarySharedModule = {
   id: "library-shared",
-  requires: [],
+  requires: ["private-model-request"],
   provides: ["library-shared"],
   publicEntrypoints: ["index.ts", "contract.ts"],
 } as const;

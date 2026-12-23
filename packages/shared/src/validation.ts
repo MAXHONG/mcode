@@ -675,6 +675,12 @@ export const taskNotificationPayloadSchema = z.object({
   body: z.string(),
 });
 
+export const inboxNotificationPayloadSchema = z.strictObject({
+  count: z.number().int().positive(),
+  title: z.string().trim().min(1).max(200),
+  body: z.string().trim().min(1).max(240),
+});
+
 export const telemetryRendererContextSchema = z.object({
   uiMode: telemetryUiModeSchema.optional(),
   clientTimezone: nonEmptyStringSchema,

@@ -56,6 +56,9 @@ import {
   ISubagentsService,
   ICommandsService,
   IConnectorsService,
+  IInboxAgentsService,
+  IInboxService,
+  IInboxSettingsService,
   IHooksService,
   IMemoryService,
   IFavoritesService,
@@ -148,6 +151,9 @@ export class RemoteServiceAccess implements IServiceAccessor {
   readonly libraryService: ILibraryService;
   readonly libraryAnswerService: ILibraryAnswerService;
   readonly connectorsService: IConnectorsService;
+  readonly inboxService: IInboxService;
+  readonly inboxSettingsService: IInboxSettingsService;
+  readonly inboxAgentsService: IInboxAgentsService;
   readonly outputStyleService: IOutputStyleService;
   readonly settingsSyncService: ISettingsSyncService;
   readonly feedbackService: IFeedbackService;
@@ -395,6 +401,15 @@ export class RemoteServiceAccess implements IServiceAccessor {
     );
     this.connectorsService = ProxyChannel.toService<IConnectorsService>(
       channelClient.getChannel(IConnectorsService.channelName),
+    );
+    this.inboxService = ProxyChannel.toService<IInboxService>(
+      channelClient.getChannel(IInboxService.channelName),
+    );
+    this.inboxSettingsService = ProxyChannel.toService<IInboxSettingsService>(
+      channelClient.getChannel(IInboxSettingsService.channelName),
+    );
+    this.inboxAgentsService = ProxyChannel.toService<IInboxAgentsService>(
+      channelClient.getChannel(IInboxAgentsService.channelName),
     );
     this.outputStyleService = ProxyChannel.toService<IOutputStyleService>(
       channelClient.getChannel(IOutputStyleService.channelName),

@@ -80,6 +80,7 @@ import type {
   FileApplicationTarget,
   RemoteTarget,
   TaskNotificationPayload,
+  InboxNotificationPayload,
   TelemetryRendererContext,
   RendererActionTraceBatchV1,
   RendererActionTraceConfigV1,
@@ -787,6 +788,12 @@ contextBridge.exposeInMainWorld("zcode", {
     ipcRenderer.on(PlatformChannels.ExtensionNotificationClick, handler);
     return () => ipcRenderer.removeListener(PlatformChannels.ExtensionNotificationClick, handler);
   },
+  /** 用户点了收件箱通知：Main 已聚焦窗口。返回 disposer。 */
+  onInboxNotificationClick: (callback: () => void): (() => void) => {
+    const handler = () => callback();
+    ipcRenderer.on(PlatformChannels.InboxNotificationClick, handler);
+    return () => ipcRenderer.removeListener(PlatformChannels.InboxNotificationClick, handler);
+  },
   /** 注册用户点击系统通知后跳转到对应任务的回调，返回 disposer */
   onTaskNotificationClick: (callback: (taskId: string) => void): (() => void) => {
     const handler = (_event: unknown, taskId: string) => callback(taskId);
@@ -908,6 +915,8 @@ contextBridge.exposeInMainWorld("zcode", {
     payload: ExtensionNotificationPayload,
   ): Promise<NotificationsShowResult> =>
     ipcRenderer.invoke(PlatformChannels.ShowExtensionNotification, payload),
+  showInboxNotification: (payload: InboxNotificationPayload): Promise<NotificationsShowResult> =>
+    ipcRenderer.invoke(PlatformChannels.ShowInboxNotification, payload),
   /** 导出日志：打包 ~/.mcode/v2 及外部 agent 日志为 zip 并在 Finder 中显示 */
   exportLogs: (): Promise<{
     success: boolean;

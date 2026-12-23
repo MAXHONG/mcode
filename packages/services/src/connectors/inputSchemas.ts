@@ -61,6 +61,7 @@ export const submissionSchema: z.ZodType<ConnectorLoginSubmission> = z.discrimin
       values: z.record(id, z.string().max(MAX_FIELD_CHARS)),
     })
     .strict(),
+  z.object({ loginId: id, kind: z.literal("confirm") }).strict(),
 ]);
 
 export const browseSchema: z.ZodType<ConnectorBrowseInput> = z.discriminatedUnion("kind", [

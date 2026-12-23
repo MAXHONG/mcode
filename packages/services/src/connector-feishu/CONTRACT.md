@@ -1,19 +1,36 @@
 # connector-feishu
 
-飞书和 Lark 的连接器，只实现 `connectors/driver.ts` 的格式，由 `connectors-service` 调用。目前只有文档，不申请任何消息权限。没有用真实账号验证过，`descriptor.verified` 为 `false`。
+飞书和 Lark 的连接器，只实现 `connectors/driver.ts` 和 `connectors/messages.ts` 的格式，由 `connectors-service` 调用。文档、收消息、发消息分开授权。没有用真实账号验证过，`descriptor.verified` 为 `false`。
 
 不变量：
 
 - 每个人用自己创建的应用，以本人身份读取；应用信息和令牌分成 `app`、`tokens` 两个顶层键。授权失效只清掉 `tokens`，重新登录时继续用原来的应用，只有平台说应用不存在或密钥无效才重新创建；
+- 三项授权 `documents`、`messages`、`send` 只申请用户勾选的。补授权时先给原来的应用增加权限（`app.scopes` 记着已经申请过的），再授权新增的几项，以前的保留；换成新应用时才全部重来。判断“等管理员审核”要有平台的明确说法，拿不准算没有授权；
+- 只有某一项的授权有问题时报告那一项并抛 `permission-missing`，不影响其他项；没有授权的消息能力一次请求都不发；
 - 刷新令牌只能用一次：只在 `secrets.update` 里刷新，先看别的进程有没有换过，新令牌落盘之后才使用；断网和平台故障不清凭证；
 - 请求只发往所属的飞书或 Lark 域名，按平台公布的频率排队；后台遇到限流会等待，用户正在等的请求直接报 `rate-limited` 和重试时间；
-- 平台返回的字段缺失或类型不对时抛 `platform-changed`，不当成空内容；`list` 正常结束就表示列完整了一遍，某个下级文件夹没有权限或刚被删除时跳过它，里面的文档由 `verify` 逐篇核实；目录里有、却查不到元数据的页面登记不了，日志按原因记数量；
+- 平台返回的字段缺失或类型不对时抛 `platform-changed`，不当成空内容；日志只有接口名、错误码和平台追踪号，没有标题、正文、姓名、会话名、网址、检索词和令牌。
+
+文档：
+
+- `list` 正常结束就表示列完整了一遍，某个下级文件夹没有权限或刚被删除时跳过它，里面的文档由 `verify` 逐篇核实；目录里有、却查不到元数据的页面登记不了，日志按原因记数量；
 - `remoteId` 是 `<类型>:<token>`，同一篇文档从知识库、云空间、快捷方式或链接进来都一样；版本是元数据接口的编辑时间，列目录和打开正文用同一个接口；
 - 所有者禁止复制或下载的文档不读正文。检查权限的接口不可用时继续读；
 - 没读出来的都要如实说明：图片、附件、画板、读不到的嵌入表格，以及电子表格单元格里的图片和附件，计入 `unreadParts`；超出上限、数量对不上或开了高级权限的表标为 `truncated`。嵌在文档里的表没读全时，在表后面写一行说明；
 - 电子表格里跨表引用和数组公式的结果，平台的读取接口不提供，读出来是空的或公式本身，也没有标记可以认出来，只在说明卡里写明；
 - 没有点过的勾选框平台不返回，读表时补成“否”；整行都空的是占位行，不补；
-- 旧版文档、思维笔记、幻灯片没有读取接口，只登记标题和链接（`unreadable`）；“与我共享”平台不提供完整清单，只能粘贴链接加入；
-- 日志只有接口名、错误码和平台追踪号，没有标题、正文、姓名、网址、检索词和令牌。
+- 旧版文档、思维笔记、幻灯片没有读取接口，只登记标题和链接（`unreadable`）；“与我共享”平台不提供完整清单，只能粘贴链接加入。
 
-目录：`index.ts` 装配；`signIn.ts`、`oauthClient.ts`、`userTokens.ts` 登录和令牌；`apiClient.ts`、`apiRequest.ts`、`apiErrors.ts`、`routes.ts` 请求、错误码和限速；`sources.ts`、`listing.ts`、`documentFacts.ts` 来源、目录和元数据；`openDocument.ts` 打开正文，`docx*.ts`、`spreadsheet.ts`、`bitable*.ts` 三种内容。
+消息：
+
+- 平台没有给个人用的推送，`poll` 用一次搜索查出所有会话的新消息，再批量取正文。没有新消息时恰好一次请求：和上次重叠的部分从内存里再给一遍，已读状态、姓名、引用的原文也都不重复问；
+- 搜索只精确到秒，两端各放宽一秒，取到正文后按毫秒筛，因此相邻的两段不漏不重。平台说没有搜全时对半拆开再搜，最短拆到一分钟。还是不全就先交出找到的，再抛 `platform-failed` / `INCOMPLETE_SEARCH_DETAIL`，不能当成读完了；
+- 搜得到却取不到正文的：平台说了原因、这个会话近来又一条都没读到，整个会话放进 `gaps`；否则只给这一条占位，写明到飞书里看。没说原因的不记住，下次收取再取，取到后换掉占位的；
+- `mentionedDirectly` 只在正文里真的 @ 了本人时为 true；@所有人、回复本人的为 false，后者仍算 `mentionsMe`；
+- 第一次见到的群先问一次名称，再交出它的消息，发送前确认时要写明是哪个群；问不到就留空；
+- 搜索不会提到保密群，所以 `listConversations` 逐个试群能不能读，每次最多试 100 个，结果记半天；
+- 没有公开文档的接口（列单聊、批量取、已读、免打扰）只用来省请求或多一点信息。用不了时换成公开的接口，或者把那一项留空，一天内不再试；
+- 话题里的回复、合并转发的内容、各种类型的消息都转成文字；正文读不懂只影响那一条；
+- `send` 只在确定没有发出时抛错。结果不明时用同一个去重标识最多再发一次，仍然不明就返回 `unknown`；发出后核对发送人是本人。文本消息会把 `<at>`、`**粗体**`、`<i>`、`<u>`、`<s>` 和 `[文字](链接)` 当成格式，发送前在这些标记中间插一个零宽空格，对方看到的就是写的字，也不会 @ 到人。
+
+目录：`index.ts` 装配；`signIn.ts`、`signInText.ts`、`grantStates.ts`、`scopes.ts`、`oauthClient.ts`、`userTokens.ts` 登录、授权和令牌；`apiClient.ts`、`apiRequest.ts`、`apiErrors.ts`、`routes.ts`、`undocumentedRoutes.ts` 请求、错误码和限速；`sources.ts`、`listing.ts`、`documentFacts.ts` 来源、目录和元数据；`openDocument.ts` 打开正文，`docx*.ts`、`spreadsheet.ts`、`bitable*.ts` 三种内容；`messages.ts` 装配消息能力，`messageApi.ts` 接口，`conversationList.ts`、`messagePoll.ts`、`sendMessage.ts` 列会话、收取和发送，`delivery.ts` 判断有没有发出，`messageAssembly.ts` 补全一条消息，`messageBody.ts`、`richText.ts`、`forwardedText.ts` 转成文字。

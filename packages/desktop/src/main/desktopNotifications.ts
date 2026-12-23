@@ -6,10 +6,17 @@ import {
   type ExtensionNotificationClick,
   type NotificationsShowResult,
 } from "@mcode/shared/extension-host";
-import { formatZodError, PlatformChannels, taskNotificationPayloadSchema } from "@mcode/shared";
+import {
+  formatZodError,
+  inboxNotificationPayloadSchema,
+  PlatformChannels,
+  taskNotificationPayloadSchema,
+  type InboxNotificationPayload,
+} from "@mcode/shared";
 
 const TASK_NOTIFICATION_DEDUPE_WINDOW_MS = 3000;
 const MAX_ACTIVE_TASK_NOTIFICATIONS = 100;
+const INBOX_NOTIFICATION_INTERVAL_MS = 10_000;
 const recentTaskNotificationTimestamps = new Map<string, number>();
 const activeTaskNotifications = new Set<Notification>();
 
@@ -226,5 +233,83 @@ export function dispatchExtensionNotification(options: {
   notification.once("close", () => releaseTaskNotification(notification));
   notification.show();
   options.logger.info("[show-extension-notification] shown", { pluginId, view: Boolean(viewId) });
+  return { shown: true };
+}
+
+interface InboxNotificationRequest {
+  payload: InboxNotificationPayload;
+  window: BrowserWindow | null;
+  logger: { info: (...args: unknown[]) => void; warn: (...args: unknown[]) => void };
+}
+
+/** 系统里只留最新的一条收件箱通知。 */
+let shownInboxNotification: Notification | null = null;
+let inboxNotificationCooldown: NodeJS.Timeout | null = null;
+/** 间隔内最后一次请求；数量以它为准。 */
+let deferredInboxNotification: InboxNotificationRequest | null = null;
+
+/**
+ * 收件箱的系统通知（docs/inbox/2026-12-23-inbox-spec.md §7）。每个窗口都会来要同一条，几条消息也常常
+ * 接连整理完，因此弹出后隔一段时间才弹下一条，期间只记最后一次，数量没变就不再弹。
+ * 点击时恢复并聚焦发出请求的窗口，由它打开收件箱。日志只记结果。
+ */
+export function dispatchInboxNotification(options: {
+  event: IpcMainInvokeEvent;
+  payload: unknown;
+  logger: InboxNotificationRequest["logger"];
+}): NotificationsShowResult {
+  const parsed = inboxNotificationPayloadSchema.safeParse(options.payload);
+  if (!parsed.success) {
+    options.logger.warn("[show-inbox-notification] invalid payload:", formatZodError(parsed.error));
+    return { shown: false, reason: "unsupported" };
+  }
+  const result = showInboxNotification({
+    payload: parsed.data,
+    window: BrowserWindow.fromWebContents(options.event.sender),
+    logger: options.logger,
+  });
+  if (!result.shown) {
+    options.logger.info("[show-inbox-notification] skipped", { reason: result.reason });
+  }
+  return result;
+}
+
+function showInboxNotification(request: InboxNotificationRequest): NotificationsShowResult {
+  const { payload, window, logger } = request;
+  if (!Notification.isSupported()) return { shown: false, reason: "unsupported" };
+  if (isAnyAppWindowFocused()) return { shown: false, reason: "focused" };
+  if (inboxNotificationCooldown) {
+    deferredInboxNotification = request;
+    return { shown: false, reason: "rate-limited" };
+  }
+
+  const notification = new Notification({
+    title: payload.title,
+    body: payload.body,
+    silent: true,
+  });
+  notification.once("click", () => {
+    if (shownInboxNotification === notification) shownInboxNotification = null;
+    if (!window || window.isDestroyed()) {
+      logger.warn("[show-inbox-notification] click ignored: window is gone");
+      return;
+    }
+    focusTaskNotificationWindow(window);
+    window.webContents.send(PlatformChannels.InboxNotificationClick);
+    logger.info("[show-inbox-notification] click handled");
+  });
+  shownInboxNotification?.close();
+  // 与任务通知相同：显式持有对象，避免用户点击前被回收、click 监听丢失。
+  shownInboxNotification = notification;
+  notification.show();
+  logger.info("[show-inbox-notification] shown");
+
+  inboxNotificationCooldown = setTimeout(() => {
+    inboxNotificationCooldown = null;
+    const next = deferredInboxNotification;
+    deferredInboxNotification = null;
+    if (next && next.payload.count !== payload.count) showInboxNotification(next);
+  }, INBOX_NOTIFICATION_INTERVAL_MS);
+  inboxNotificationCooldown.unref();
   return { shown: true };
 }

@@ -57,6 +57,7 @@ import type {
   RendererHeapSample,
   TelemetryRendererContext,
   TaskNotificationPayload,
+  InboxNotificationPayload,
   WindowScreenshotResult,
   EmbeddedBrowserDataClearResult,
   WSLDistro,
@@ -272,6 +273,12 @@ declare global {
       onDesktopZoomLevelChanged?(handler: (state: DesktopZoomState) => void): () => void;
       /** 注册用户点击系统通知后跳转到对应任务的回调，返回 disposer */
       onTaskNotificationClick(handler: (taskId: string) => void): () => void;
+      /** 弹收件箱的系统通知，返回有没有弹出和原因 */
+      showInboxNotification(
+        payload: InboxNotificationPayload,
+      ): Promise<import("@mcode/shared/extension-host").NotificationsShowResult>;
+      /** 用户点了收件箱通知，返回 disposer */
+      onInboxNotificationClick(handler: () => void): () => void;
       /** 打开外部 URL */
       openExternal(url: string): void;
       /** 查询当前语言下是否存在可用的用户社群入口 */

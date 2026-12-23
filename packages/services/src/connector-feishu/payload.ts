@@ -47,6 +47,20 @@ export function secondsOf(value: unknown): number {
   throw platformChanged();
 }
 
+/** 消息的时间是毫秒，写成字符串。 */
+export function millisecondsOf(value: unknown): number {
+  const text = typeof value === "number" ? String(value) : value;
+  if (typeof text === "string" && /^\d{1,15}$/u.test(text)) return Number(text);
+  throw platformChanged();
+}
+
+/** 搜索消息的时间是带时区的 ISO 8601，只精确到秒。 */
+export function isoTimeOf(value: unknown): number {
+  const time = Date.parse(textOf(value));
+  if (Number.isNaN(time)) throw platformChanged();
+  return time;
+}
+
 export interface Page {
   items: unknown[];
   /** 没有下一页时为 null。 */

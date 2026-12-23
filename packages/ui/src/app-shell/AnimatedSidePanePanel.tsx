@@ -416,7 +416,7 @@ export function AnimatedSidePanePanel({
   isMacDesktop?: boolean;
   isVisible: boolean;
   sidePaneState: WorkspaceSidePaneState | null;
-  /** 资料库里只显示公司网址标签页，其他标签属于对话。 */
+  /** 资料库和收件箱里只显示公司网址标签页，其他标签属于对话。 */
   companySitesOnly?: boolean;
   onCompanySitePageChange: (tabId: string, change: CompanySitePageChange) => void;
   onCompanySiteDownloadOnly: (tabId: string) => void;
@@ -568,7 +568,7 @@ export function AnimatedSidePanePanel({
     fullView?.onSelectSurface("side-pane");
     onActivateTab(tabId);
   };
-  // 资料库里“关闭其他 / 全部”只管看得见的公司网址，不动藏在后面的对话标签。
+  // 这时“关闭其他 / 全部”只管看得见的公司网址，不动藏在后面的对话标签。
   const closeOtherTabs = companySitesOnly
     ? (tabId: string) =>
         visibleTabs.filter((tab) => tab.id !== tabId).forEach((tab) => onCloseTab(tab.id))

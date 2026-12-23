@@ -57,9 +57,7 @@ export function createLibrary(deps: LibraryDependencies): LibraryRuntime {
     agent: deps.agent,
     models: deps.models,
     readSettings: () => database.read(readSettings),
-    get workspaceDir() {
-      return join(dataDir(), "workspace");
-    },
+    workspaceDir: () => join(dataDir(), "workspace"),
     logger,
   });
   const monitor: SourceMonitor = new SourceMonitor(

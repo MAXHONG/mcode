@@ -11,7 +11,7 @@ export interface ConnectorsTimings {
   loginStepMs: number;
   /** 退出登录时等平台撤销授权的时间。 */
   revokeMs: number;
-  /** 一分钟有多长；同步间隔和退避都按分钟计算。 */
+  /** 一分钟有多长；同步和收消息的间隔、退避、发送后的查询都由它换算。 */
   minuteMs: number;
 }
 

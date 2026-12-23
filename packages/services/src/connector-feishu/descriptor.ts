@@ -1,7 +1,7 @@
-import type { ConnectorDescriptor } from "@mcode/shared";
+import type { ConnectorDescriptor, ConnectorGrant } from "@mcode/shared";
 import type { FeishuDriverOptions } from "./contract.js";
 import { loginHostsOf } from "./endpoints.js";
-import { DOCUMENTS_GRANT } from "./scopes.js";
+import type { GrantId } from "./scopes.js";
 
 export function feishuDescriptor(options: FeishuDriverOptions): ConnectorDescriptor {
   return {
@@ -10,7 +10,19 @@ export function feishuDescriptor(options: FeishuDriverOptions): ConnectorDescrip
     icon: "feishu",
     capabilities: {
       documents: { listing: "complete", changes: "poll", search: true },
-      messages: null,
+      messages: {
+        receive: "poll",
+        pollSeconds: { active: 60, idle: 300 },
+        send: {
+          notice: {
+            "zh-CN":
+              "发出后不能从 Mcode 撤回，要到飞书里撤回。飞书可能会注明是通过你的应用发送的。",
+            "en-US":
+              "Once sent, a message cannot be recalled from Mcode, only in Feishu. Feishu may note that it was sent through your app.",
+          },
+        },
+        agents: false,
+      },
     },
     identity: "user",
     approval: {
@@ -26,14 +38,31 @@ export function feishuDescriptor(options: FeishuDriverOptions): ConnectorDescrip
     notices: [
       {
         "zh-CN":
-          "第一次连接要扫两次码：先在飞书创建一个只属于你的应用，再授权它读取你能看到的文档。",
+          "第一次连接要扫两次码：先在飞书创建一个只属于你的应用，再授权它做你勾选的事。以后增加勾选的项目也一样。",
         "en-US":
-          "The first connection takes two scans: one creates a Feishu app that belongs only to you, the other lets it read the documents you can see.",
+          "The first connection takes two scans: one creates a Feishu app that belongs only to you, the other lets it do what you ticked. Adding more later works the same way.",
       },
       {
-        "zh-CN": "只申请读取文档的权限，不读取消息，也不会修改飞书里的内容。",
+        "zh-CN":
+          "只申请你勾选的权限。没有勾选“消息”就不读取消息；没有勾选“发送消息”就不能发。飞书里的文档不会被修改。",
         "en-US":
-          "Only read access to documents is requested. Messages are not read and nothing in Feishu is changed.",
+          "Only the permissions you tick are requested. Messages are not read unless you tick Messages, and nothing can be sent unless you tick Send messages. Documents in Feishu are never changed.",
+      },
+      {
+        "zh-CN":
+          "飞书不提供个人消息的实时推送，新消息要隔 1 到 5 分钟查一次，会用掉一部分接口次数。",
+        "en-US":
+          "Feishu offers no live delivery of personal messages, so new ones are checked every 1 to 5 minutes, which uses part of the API quota.",
+      },
+      {
+        "zh-CN": "保密群和禁止应用读取的群读不到消息，会在会话列表里注明原因。",
+        "en-US":
+          "Messages in restricted groups, and in groups that do not let apps read them, cannot be received. The conversation list says why.",
+      },
+      {
+        "zh-CN": "有的企业要管理员审核后才能以本人名义发消息；审核通过之前，其他功能照常使用。",
+        "en-US":
+          "Some organizations require an administrator to approve sending messages as you. Everything else works in the meantime.",
       },
       {
         "zh-CN":
@@ -61,20 +90,42 @@ export function feishuDescriptor(options: FeishuDriverOptions): ConnectorDescrip
       },
     ],
     verified: false,
-    grants: [
-      {
-        id: DOCUMENTS_GRANT,
-        title: { "zh-CN": "文档", "en-US": "Documents" },
-        description: {
-          "zh-CN": "读取你有权限查看的知识库、云文档、电子表格、多维表格和文件。",
-          "en-US":
-            "Read the knowledge bases, docs, sheets, bases and files that you already have permission to view.",
-        },
-        feature: "documents",
-        required: true,
-      },
-    ],
+    grants: GRANTS,
     loginHosts: loginHostsOf(options),
     syncIntervalMinutes: 120,
   };
 }
+
+const GRANTS: Array<ConnectorGrant & { id: GrantId }> = [
+  {
+    id: "documents",
+    title: { "zh-CN": "文档", "en-US": "Documents" },
+    description: {
+      "zh-CN": "读取你有权限查看的知识库、云文档、电子表格、多维表格和文件。",
+      "en-US":
+        "Read the knowledge bases, docs, sheets, bases and files that you already have permission to view.",
+    },
+    feature: "documents",
+    required: true,
+  },
+  {
+    id: "messages",
+    title: { "zh-CN": "消息", "en-US": "Messages" },
+    description: {
+      "zh-CN": "读取你的单聊和群聊消息，放进收件箱。",
+      "en-US": "Read your direct and group messages and put them in the inbox.",
+    },
+    feature: "messages",
+    required: true,
+  },
+  {
+    id: "send",
+    title: { "zh-CN": "发送消息", "en-US": "Send messages" },
+    description: {
+      "zh-CN": "以你的名义在飞书的单聊和群里发送、回复文字消息。",
+      "en-US": "Send and reply with text messages as you in Feishu direct and group chats.",
+    },
+    feature: "send",
+    required: true,
+  },
+];

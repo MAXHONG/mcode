@@ -16,4 +16,4 @@ export {
   libraryFormatOf,
 } from "./limits.js";
 export { plainLabel } from "./plainLabel.js";
-export { isLibraryQuerySource, LIBRARY_QUERY_SOURCES } from "./querySource.js";
+export { LIBRARY_QUERY_SOURCES } from "./querySource.js";

@@ -2146,7 +2146,8 @@ modules:
     roots:
       - packages/shared/src/library
     managed: true
-    requires: []
+    requires:
+      - private-model-request
     publicEntrypoints:
       - packages/shared/src/library/index.ts
       - packages/shared/src/library/contract.ts
@@ -2174,6 +2175,7 @@ modules:
     requires:
       - library-shared
       - library-parse
+      - private-model
       - services
       - shared
       - sqlite-migrations
@@ -2192,6 +2194,7 @@ modules:
     requires:
       - library-shared
       - library-service
+      - private-model
       - services
       - shared
       - sqlite-migrations
@@ -2305,6 +2308,7 @@ modules:
       - packages/services/src/connectors/contract.ts
       - packages/services/src/connectors/driver.ts
       - packages/services/src/connectors/driverKit.ts
+      - packages/services/src/connectors/messages.ts
     layers:
       adapters: .
     owner: connectors
@@ -2360,6 +2364,90 @@ modules:
     layers:
       adapters: .
     owner: connectors
+  - id: private-model-request
+    roots:
+      - packages/shared/src/private-model-request
+    managed: true
+    requires: []
+    publicEntrypoints:
+      - packages/shared/src/private-model-request/index.ts
+      - packages/shared/src/private-model-request/contract.ts
+    layers:
+      contract: .
+    owner: shared
+  - id: private-model
+    roots:
+      - packages/services/src/private-model
+    managed: true
+    requires:
+      - private-model-request
+      - services
+      - shared
+    publicEntrypoints:
+      - packages/services/src/private-model/index.ts
+      - packages/services/src/private-model/contract.ts
+    layers:
+      adapters: .
+    owner: services
+  - id: inbox-shared
+    roots:
+      - packages/shared/src/inbox
+    managed: true
+    requires:
+      - connectors-shared
+      - library-shared
+    publicEntrypoints:
+      - packages/shared/src/inbox/index.ts
+      - packages/shared/src/inbox/contract.ts
+    layers:
+      contract: .
+    owner: inbox
+  - id: inbox-service
+    roots:
+      - packages/services/src/inbox
+    managed: true
+    requires:
+      - inbox-shared
+      - connectors-shared
+      - connectors-service
+      - library-shared
+      - library-answers
+      - private-model
+      - private-model-request
+      - services
+      - shared
+      - sqlite-migrations
+    publicEntrypoints:
+      - packages/services/src/inbox/index.ts
+      - packages/services/src/inbox/contract.ts
+      - packages/services/src/inbox/settingsContract.ts
+      - packages/services/src/inbox/agentsContract.ts
+      - packages/services/src/inbox/mobileScope.ts
+    layers:
+      adapters: .
+    owner: inbox
+  - id: inbox-ui
+    roots:
+      - packages/ui/src/inbox
+    managed: true
+    requires:
+      - inbox-shared
+      - inbox-service
+      - company-sites-ui
+      - connectors-shared
+      - connectors-ui
+      - library-shared
+      - library-ui
+      - panel-kit
+      - services
+      - shared
+      - ui
+    publicEntrypoints:
+      - packages/ui/src/inbox/index.ts
+      - packages/ui/src/inbox/contract.ts
+    layers:
+      adapters: .
+    owner: inbox
   # web-self-update：Linux Web 在线升级（/api/web-update/*），规则与 scripts/mcode-distribution/self-update.mjs 一致
   - id: web-self-update
     roots:

@@ -48,7 +48,8 @@ const SETTINGS_HOOK_WORKSPACE_PATH_INTENT_KEY = "mcode-settings-hook-workspace-p
 const SETTINGS_SECTION_INTENT_EVENT = "mcode:settings-section-intent",
   SETTINGS_LAST_SECTION_STORAGE_KEY = "mcode-settings-last-section",
   OPEN_SETTINGS_EVENT = "mcode:open-settings",
-  OPEN_LIBRARY_EVENT = "mcode:open-library";
+  OPEN_LIBRARY_EVENT = "mcode:open-library",
+  OPEN_INBOX_EVENT = "mcode:open-inbox";
 const HIDDEN_SETTINGS_SECTIONS = new Set<SettingsSectionId>([
   // 产品语义：定时任务是 workspace 主视图，不能再作为设置页分区出现。
   // 注意：hooks 已是正式设置页分区，不在此列。
@@ -388,6 +389,18 @@ export function addOpenLibraryListener(listener: (target?: LibraryOpenTarget) =>
     listener((event as CustomEvent<LibraryOpenTarget | undefined>).detail ?? undefined);
   window.addEventListener(OPEN_LIBRARY_EVENT, handleOpen);
   return () => window.removeEventListener(OPEN_LIBRARY_EVENT, handleOpen);
+}
+
+/** 从设置页去收件箱。和 requestLibraryOpen 一样，调用方还要自己关闭设置页。 */
+export function requestInboxOpen(): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new Event(OPEN_INBOX_EVENT));
+}
+
+export function addOpenInboxListener(listener: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener(OPEN_INBOX_EVENT, listener);
+  return () => window.removeEventListener(OPEN_INBOX_EVENT, listener);
 }
 
 function clearPendingSettingsSectionIntent(): void {

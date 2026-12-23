@@ -3,13 +3,9 @@ import { Button } from "@/components/ui/button.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PanelNotice } from "@/panel-kit/index.js";
 import { useConnections, usePending } from "./connectionsController.js";
+import { grantStateOf, neededGrants, reloginGrants } from "./connectorGrants.js";
 import { useGrantNames } from "./connectorText.js";
-import {
-  grantStateOf,
-  isSignedOutByUser,
-  reloginGrants,
-  requestableGrants,
-} from "./connectorView.js";
+import { isSignedOutByUser } from "./connectorView.js";
 import { IssueText } from "./IssueText.js";
 
 /** 需要用户处理或知道的事：登录失效、同步出错、缺授权、已停用、由另一个 Mcode 同步。 */
@@ -21,9 +17,16 @@ export function AccountNotices({
   account: ConnectorAccount;
 }) {
   const { intl } = useMcodeIntl();
-  const { run, beginLogin } = useConnections();
+  const { run, show, beginLogin } = useConnections();
   const [pending, track] = usePending();
   const text = (id: string) => intl.formatMessage({ id: `connections.${id}` });
+
+  const relogin = async (target: ConnectorDescriptor) => {
+    const grants = reloginGrants(target, account);
+    // 没有记下原来有哪些授权，请用户重新选。
+    if (grants.length === 0) return show({ kind: "connect", connector: target, account });
+    await beginLogin(target, { connectorId: target.id, accountId: account.id, grants });
+  };
 
   if (!account.signedIn) {
     const byUser = isSignedOutByUser(account);
@@ -36,15 +39,7 @@ export function AccountNotices({
               type="button"
               variant={byUser ? "outline" : "default"}
               disabled={pending}
-              onClick={() =>
-                void track(() =>
-                  beginLogin(connector, {
-                    connectorId: connector.id,
-                    accountId: account.id,
-                    grants: reloginGrants(connector, account),
-                  }),
-                )
-              }
+              onClick={() => void track(() => relogin(connector))}
             >
               {text("account.relogin")}
             </Button>
@@ -103,10 +98,7 @@ function GrantNotices({
   const { intl } = useMcodeIntl();
   const { show } = useConnections();
   const names = useGrantNames(connector);
-  // 可选的授权没给是用户自己选的，不当成问题；给过又过期的要说。
-  const needed = requestableGrants(connector, account).filter(
-    (grant) => grant.required || grantStateOf(account, grant.id) === "expired",
-  );
+  const needed = neededGrants(connector, account);
   const reviewing = connector.grants.filter(
     (grant) => grantStateOf(account, grant.id) === "pending-review",
   );

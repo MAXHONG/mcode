@@ -7,6 +7,7 @@ import type {
   ConnectorText,
 } from "@mcode/shared";
 import type { RemoteContent, RemoteItem, RemoteOpenOptions } from "#src/library/remote.js";
+import type { ConnectorMessages } from "./messages.js";
 
 /**
  * 连接器格式。钉钉、飞书和以后接入的产品都实现同一个 ConnectorDriver；账号、凭证存放、
@@ -42,6 +43,16 @@ export interface ConnectorContext {
   now(): number;
   appVersion: string;
   signal: AbortSignal;
+  /**
+   * 只属于这个账号的本机目录，给要自己保存文件的官方工具用；用到时由驱动创建，权限 0700。
+   * 登录时是临时目录，登录成功后如果它存在，就整个改名成账号的目录，因此里面不能记绝对路径。
+   * 退出登录后由核心删除。
+   */
+  directory: string;
+  /** 所有账号共用的官方工具，按写死的校验值核对过才放进来；不放用户资料。 */
+  toolsDirectory: string;
+  /** 启动官方工具时要带的代理和证书设置；没有设置时为空。 */
+  proxyEnvironment(): Promise<Record<string, string>>;
 }
 
 /** 一个账号的全部凭证，由驱动决定结构；顶层键互相独立（例如每项授权一个键）。 */
@@ -90,6 +101,8 @@ export interface ConnectorSignInResult {
   note: string | null;
   /** 登录成了、但有一项授权没成时的原因；整次都没成就直接抛错。 */
   issue?: ConnectorIssue;
+  /** 分几步授权、又没有办法核对是不是同一个人时写上，提醒用户自己确认。 */
+  unverified?: boolean;
 }
 
 /** 登录过程中让用户做的事。每次调用都会替换界面上的上一步。 */
@@ -115,12 +128,20 @@ export interface ConnectorPrompter {
     description: ConnectorText;
     fields: ConnectorFormField[];
   }): Promise<Record<string, string>>;
+  /** 继续之前要用户同意的事；用户同意后返回，取消时抛错。 */
+  confirm(step: {
+    title: ConnectorText;
+    description: ConnectorText;
+    action: ConnectorText;
+  }): Promise<void>;
   /** 用户这边已经做完，正在和平台确认。 */
   working(): void;
 }
 
 export interface ConnectorSession {
   readonly documents: ConnectorDocuments | null;
+  /** 没有消息能力时不提供。没有授权消息时也要提供，用到时抛 permission-missing。 */
+  readonly messages?: ConnectorMessages;
   /** 在平台撤销授权。平台不支持时返回 false。能不能撤销要写进说明卡，界面不会当场再提醒。 */
   revoke(): Promise<boolean>;
   close(): Promise<void>;

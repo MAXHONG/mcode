@@ -17,8 +17,11 @@ export interface ApiRequest {
   method?: "GET" | "POST";
   /** 从 /open-apis 之后开始；里面的 id 要先编码。 */
   path: string;
-  query?: Readonly<Record<string, string | number | null>>;
+  /** 数组表示同一个参数名写多次。 */
+  query?: Readonly<Record<string, string | number | readonly string[] | null>>;
   body?: unknown;
+  /** 默认 30 秒。 */
+  timeoutMs?: number;
 }
 
 const JSON_TIMEOUT_MS = 30_000;
@@ -38,7 +41,8 @@ export async function requestData(
   request: ApiRequest,
   signal: AbortSignal,
 ): Promise<Fields> {
-  const response = await send(target, request, signal, JSON_TIMEOUT_MS, MAX_JSON_BYTES);
+  const timeoutMs = request.timeoutMs ?? JSON_TIMEOUT_MS;
+  const response = await send(target, request, signal, timeoutMs, MAX_JSON_BYTES);
   const payload = readJson(response);
   // 先看 code，不看状态码：同一种失败在不同接口里有的是 200，有的是 400。
   if (payload.code !== 0) throw failureOf(payload, response, target.now());
@@ -66,7 +70,9 @@ function send(
 ): Promise<FeishuResponse> {
   const url = new URL(`${target.open}/open-apis${request.path}`);
   for (const [key, value] of Object.entries(request.query ?? {})) {
-    if (value !== null) url.searchParams.set(key, String(value));
+    for (const item of Array.isArray(value) ? value : [value]) {
+      if (item !== null) url.searchParams.append(key, String(item));
+    }
   }
   return requestBytes(target.fetch, url.href, {
     method: request.method ?? "GET",
@@ -89,6 +95,9 @@ function failureOf(payload: Fields, response: FeishuResponse, now: number): Feis
   // 平台的失败都带 code；没有的话，除了限流和网关故障，就是返回的形状变了。
   const recognizable = code !== 0 || status === 429 || status >= 500;
   const kind = recognizable ? failureKind(code, status) : "platform-changed";
+  const needed = code === MESSAGE_FORBIDDEN ? neededMessageScope(payload.msg) : null;
+  if (needed)
+    return new FeishuApiError("permission-missing", code, false, { ...extra, detail: needed });
   switch (kind) {
     case "token-invalid":
       return new FeishuApiError("signed-out", code, false, extra);
@@ -106,6 +115,14 @@ function failureOf(payload: Fields, response: FeishuResponse, now: number): Feis
     default:
       return new FeishuApiError(kind, code, false, { ...extra, ...codeDetail(kind, code) });
   }
+}
+
+/** 消息接口用同一个错误码表示“看不到这个会话”和“缺权限”，只有后一种在说明里带权限名。 */
+const MESSAGE_FORBIDDEN = 230027;
+
+function neededMessageScope(message: unknown): string | null {
+  if (typeof message !== "string") return null;
+  return /need scope:\s*([\w:.-]{1,80})/u.exec(message)?.[1] ?? null;
 }
 
 /** 还要等多久；平台没说时为 null。 */

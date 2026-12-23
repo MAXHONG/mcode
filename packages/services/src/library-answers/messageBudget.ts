@@ -1,5 +1,6 @@
 import type { McodeWorkspaceModelMessage, McodeWorkspaceModelTool } from "@mcode/shared";
 import type { LibraryModelInfo } from "#src/library/catalog.js";
+import { estimateTokens } from "#src/private-model/index.js";
 
 const OMITTED_RESULT = "结果已省略，需要时重新查询";
 
@@ -11,13 +12,6 @@ const MAX_ANSWER_TOKENS = 16_000;
 const MIN_INPUT_TOKENS = 4_000;
 const MAX_RESULT_CHARS = 12_000;
 const MIN_RESULT_CHARS = 1_500;
-
-/** 粗略估算：中文按一字一个，其他按三个字符一个，宁可偏大。 */
-export function estimateTokens(text: string): number {
-  let wide = 0;
-  for (let index = 0; index < text.length; index += 1) if (text.charCodeAt(index) > 0x7f) wide += 1;
-  return Math.ceil(wide + (text.length - wide) / 3);
-}
 
 function messageTokens(message: McodeWorkspaceModelMessage): number {
   const extra =

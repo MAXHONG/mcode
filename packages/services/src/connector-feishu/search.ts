@@ -1,6 +1,5 @@
-import { ConnectorError } from "@mcode/shared";
 import type { CallScope, FeishuApi } from "./apiClient.js";
-import { ACCOUNT_ISSUES } from "./documentFacts.js";
+import { isLocalFailure } from "./apiErrors.js";
 import { eachPage, fieldsOf, pageOf, textOf } from "./payload.js";
 import { encodeDocument, isReadable, tokenOf } from "./remoteIds.js";
 import { SEARCH_SCOPE } from "./scopes.js";
@@ -78,7 +77,7 @@ async function documentOfNode(
     return isReadable(type) ? encodeDocument({ type, token: documentToken }) : null;
   } catch (error) {
     // 搜索索引比知识库慢，结果里可能有刚删除的节点。
-    if (!(error instanceof ConnectorError) || ACCOUNT_ISSUES.has(error.code)) throw error;
+    if (!isLocalFailure(error)) throw error;
     return null;
   }
 }

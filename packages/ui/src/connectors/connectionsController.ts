@@ -11,31 +11,33 @@ import type { IConnectorsService } from "@mcode/services";
 import type {
   ConnectorAccount,
   ConnectorDescriptor,
+  ConnectorFeature,
   ConnectorLogin,
   ConnectorLoginInput,
-  ConnectorLoginStep,
   ConnectorSource,
   ConnectorsOverview,
 } from "@mcode/shared";
 import { captureFocusOrigin, returnFocus, type FocusOrigin } from "@/panel-kit/index.js";
 import type { ConnectionsSettingsProps } from "./contract.js";
 import { useConnectorErrorToast } from "./connectorErrors.js";
+import type { LoginOutcome } from "./connectorGrants.js";
 
 type OpenLibrary = NonNullable<ConnectionsSettingsProps["onOpenLibrary"]>;
 
-/** 登录刚成功时要在选择知识库的弹窗里一并说明的事。 */
-export type LoginOutcome = Omit<
-  Extract<ConnectorLoginStep, { kind: "succeeded" }>,
-  "kind" | "accountId"
->;
-
 export type ConnectionsDialog =
-  | { kind: "connect"; connector: ConnectorDescriptor; account: ConnectorAccount | null }
+  | {
+      kind: "connect";
+      connector: ConnectorDescriptor;
+      account: ConnectorAccount | null;
+      /** 补授权时先勾上哪几类；不填时只勾上缺的。 */
+      features?: readonly ConnectorFeature[];
+    }
   | { kind: "login"; connector: ConnectorDescriptor; login: ConnectorLogin }
   | {
       kind: "sources";
       connector: ConnectorDescriptor;
       accountId: string;
+      /** 登录刚成功时一并说明结果。 */
       outcome: LoginOutcome | null;
     }
   | { kind: "stop-source"; account: ConnectorAccount; source: ConnectorSource }
@@ -59,6 +61,7 @@ export interface ConnectionsController {
   /** 正在收起的登录，界面立即不再显示，不等下一次读取。 */
   dismissing: ReadonlySet<string>;
   onOpenLibrary: OpenLibrary | null;
+  onOpenInbox: (() => void) | null;
 }
 
 export const ConnectionsContext = createContext<ConnectionsController | null>(null);
@@ -74,11 +77,13 @@ export function useConnectionsController({
   overview,
   refresh,
   onOpenLibrary,
+  onOpenInbox,
 }: {
   service: IConnectorsService;
   overview: ConnectorsOverview;
   refresh(): Promise<void>;
   onOpenLibrary: OpenLibrary | null;
+  onOpenInbox: (() => void) | null;
 }): ConnectionsController {
   const showError = useConnectorErrorToast();
   const [dialog, setDialog] = useState<ConnectionsDialog | null>(null);
@@ -152,6 +157,7 @@ export function useConnectionsController({
       dismissLogin,
       dismissing,
       onOpenLibrary,
+      onOpenInbox,
     }),
     [
       beginLogin,
@@ -159,6 +165,7 @@ export function useConnectionsController({
       dialog,
       dismissLogin,
       dismissing,
+      onOpenInbox,
       onOpenLibrary,
       overview,
       returnDialogFocus,

@@ -40,6 +40,10 @@ import {
   IFavoritesService,
   CONNECTORS_BROADCAST_CHANNEL,
   IConnectorsService,
+  IInboxAgentsService,
+  IInboxService,
+  IInboxSettingsService,
+  INBOX_BROADCAST_CHANNEL,
   ILibraryAnswerService,
   ILibraryService,
   LIBRARY_ANSWERS_BROADCAST_CHANNEL,
@@ -116,12 +120,22 @@ export const REMOTE_WORKSPACE_RPC_REGISTRATIONS = [
 
 const conversationShareLog = createServiceLogger("conversation-share");
 
+const LOCAL_ONLY_SERVICES: readonly ServiceDescriptor<unknown>[] = [
+  ILibraryService,
+  ILibraryAnswerService,
+  IConnectorsService,
+  IInboxService,
+  IInboxSettingsService,
+  IInboxAgentsService,
+];
+
 /** 状态归本机 Host 所有的广播；远程工作区也从本机收发，其余频道仍走远端。 */
 const CONTROLLER_BROADCAST_CHANNELS: ReadonlySet<string> = new Set([
   "state:task-groups",
   LIBRARY_BROADCAST_CHANNEL,
   LIBRARY_ANSWERS_BROADCAST_CHANNEL,
   CONNECTORS_BROADCAST_CHANNEL,
+  INBOX_BROADCAST_CHANNEL,
 ]);
 
 function createUnsupportedRemoteConversationShareService(): IConversationShareService {
@@ -290,13 +304,11 @@ export function createServerRemoteWorkspaceServiceCollection(params: {
       }),
     );
   }
-  // 资料库和连接只在用户自己的电脑上，远程工作区沿用同一个实例，不能再建第二份队列和数据库连接。
-  const library = params.sourceServices?.getOptional(ILibraryService);
-  const libraryAnswers = params.sourceServices?.getOptional(ILibraryAnswerService);
-  if (library) services.register(ILibraryService, library);
-  if (libraryAnswers) services.register(ILibraryAnswerService, libraryAnswers);
-  const connectors = params.sourceServices?.getOptional(IConnectorsService);
-  if (connectors) services.register(IConnectorsService, connectors);
+  // 资料库、连接和收件箱只在用户自己的电脑上，远程工作区沿用同一个实例，不能再建第二份队列和数据库连接。
+  for (const descriptor of LOCAL_ONLY_SERVICES) {
+    const local = params.sourceServices?.getOptional<unknown>(descriptor);
+    if (local) services.register<unknown>(descriptor, local);
+  }
   const controllerGroups = params.sourceServices?.getOptional(ITaskGroupService);
   const controllerBroadcast = params.sourceServices?.getOptional(IBroadcastService);
   if (controllerGroups) services.register(ITaskGroupService, controllerGroups);

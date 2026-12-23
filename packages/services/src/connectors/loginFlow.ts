@@ -29,6 +29,7 @@ export class LoginFlow {
     fields: readonly ConnectorFormField[];
     submit(values: Record<string, string>): void;
   } | null = null;
+  private consent: (() => void) | null = null;
 
   constructor(private readonly options: LoginFlowOptions) {}
 
@@ -90,6 +91,11 @@ export class LoginFlow {
     if (fields.some((field) => field.required && !filled[field.key]))
       throw new ConnectorError("invalid-request");
     submit(filled);
+  }
+
+  submitConsent(): void {
+    if (!this.consent) throw new ConnectorError("conflict");
+    this.consent();
   }
 
   private prompter(): ConnectorPrompter {
@@ -159,6 +165,22 @@ export class LoginFlow {
           this.form = null;
         }
       },
+      confirm: async (step) => {
+        const answer = Promise.withResolvers<void>();
+        this.consent = answer.resolve;
+        this.show({
+          kind: "confirm",
+          title: step.title,
+          description: step.description,
+          action: step.action,
+        });
+        try {
+          await untilAborted(answer.promise, this.signal);
+          this.show({ kind: "working" });
+        } finally {
+          this.consent = null;
+        }
+      },
       working: () => this.show({ kind: "working" }),
     };
   }
@@ -186,6 +208,7 @@ export class LoginFlow {
     this.callback?.close();
     this.callback = null;
     this.form = null;
+    this.consent = null;
   }
 
   /** 登录地址可能来自平台返回，只有官方域名的 https 页面才交给用户打开。 */

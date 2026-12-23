@@ -13,5 +13,5 @@ export const connectorsServiceModule = {
     "sqlite-migrations",
   ],
   provides: ["connectors-service"],
-  publicEntrypoints: ["index.ts", "contract.ts", "driver.ts", "driverKit.ts"],
+  publicEntrypoints: ["index.ts", "contract.ts", "driver.ts", "driverKit.ts", "messages.ts"],
 } as const;

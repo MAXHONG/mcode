@@ -5,21 +5,11 @@ import { eachUntilAborted, untilAborted } from "./abort.js";
 import type { AccountSessions } from "./accountSessions.js";
 import type { AccountRow, SyncRequest } from "./accountStore.js";
 import type { ConnectorDocumentCheck } from "./driver.js";
-import { failureFields, toConnectorError } from "./failure.js";
+import { ACCOUNT_ISSUES, failureFields, toConnectorError } from "./failure.js";
 import { toSourceIssue } from "./libraryIssues.js";
 
 const MAX_BATCH = 200;
 
-/** 这些问题换一个来源也一样，整个账号停下来等。 */
-const ACCOUNT_ISSUES: ReadonlySet<ConnectorError["code"]> = new Set([
-  "signed-out",
-  "offline",
-  "rate-limited",
-  "quota-exceeded",
-  "credential-unavailable",
-  "interrupted",
-  "internal",
-]);
 /** 只影响这个来源，但过一会儿可能就好了。 */
 const TRANSIENT_ISSUES: ReadonlySet<ConnectorError["code"]> = new Set(["platform-failed"]);
 /** 整个来源被删除或收回了权限：一篇也列不到时，里面的文档同样要逐篇核实。 */

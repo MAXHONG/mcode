@@ -15,10 +15,12 @@ import {
 import { toast } from "@/components/ui/toast.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PanelNotice } from "@/panel-kit/index.js";
-import { useConnections, usePending, type LoginOutcome } from "./connectionsController.js";
+import { useConnections, usePending } from "./connectionsController.js";
+import type { LoginOutcome } from "./connectorGrants.js";
 import { ConnectorIcon } from "./ConnectorIcon.js";
 import { DialogScroll } from "./DialogScroll.js";
 import { LoginOutcomeText } from "./LoginOutcomeText.js";
+import { OpenInboxButton } from "./OpenInboxButton.js";
 import { ReadPolicyChoice } from "./ReadPolicyChoice.js";
 import { SourceCandidateList } from "./SourceCandidateList.js";
 import { SourceLinkInput } from "./SourceLinkInput.js";
@@ -88,9 +90,12 @@ export function SourcePicker({
                 ? "warning"
                 : "neutral"
             }
+            action={
+              outcome.openInbox ? <OpenInboxButton variant="outline" onBeforeOpen={close} /> : null
+            }
           >
             {text("login.succeeded")}
-            <LoginOutcomeText connector={connector} accountId={accountId} outcome={outcome} />
+            <LoginOutcomeText connector={connector} outcome={outcome} />
           </PanelNotice>
         ) : null}
         <SourceLinkInput

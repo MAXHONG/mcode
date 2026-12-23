@@ -49,7 +49,13 @@ export function ConnectionsDialogs() {
 function DialogBody({ dialog }: { dialog: ConnectionsDialog }) {
   switch (dialog.kind) {
     case "connect":
-      return <ConnectDialog connector={dialog.connector} account={dialog.account} />;
+      return (
+        <ConnectDialog
+          connector={dialog.connector}
+          account={dialog.account}
+          features={dialog.features ?? []}
+        />
+      );
     case "login":
       return (
         <LoginDialog

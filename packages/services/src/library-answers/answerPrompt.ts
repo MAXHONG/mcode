@@ -5,8 +5,9 @@ import type {
   McodeWorkspaceModelMessage,
 } from "@mcode/shared";
 import type { LibraryCatalog, LibraryCoverageDetail, LibraryFacets } from "#src/library/catalog.js";
+import { estimateTokens } from "#src/private-model/index.js";
 import { restoreCitations } from "./citations.js";
-import { estimateTokens, isOmittedResult } from "./messageBudget.js";
+import { isOmittedResult } from "./messageBudget.js";
 import { clipText, localDate, oneLine } from "./resultText.js";
 import type { SourceRegistry } from "./sourceRegistry.js";
 

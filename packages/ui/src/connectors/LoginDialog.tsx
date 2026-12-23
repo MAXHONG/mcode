@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { CircleAlertIcon, CircleCheckIcon } from "lucide-react";
 import type { ConnectorDescriptor, ConnectorLogin } from "@mcode/shared";
 import {
@@ -17,13 +17,16 @@ import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { useConnections, usePending } from "./connectionsController.js";
 import { ConnectorIcon } from "./ConnectorIcon.js";
 import { useConnectorText } from "./connectorText.js";
-import { isLoginOngoing } from "./connectorView.js";
+import { loginOutcome, type LoginOutcome } from "./connectorGrants.js";
+import { canRetryLogin, isLoginOngoing } from "./connectorView.js";
 import { DialogScroll } from "./DialogScroll.js";
 import { IssueText } from "./IssueText.js";
 import { LoginBrowserStep } from "./LoginBrowserStep.js";
+import { LoginConfirmStep } from "./LoginConfirmStep.js";
 import { LoginFormStep } from "./LoginFormStep.js";
 import { LoginOutcomeText } from "./LoginOutcomeText.js";
 import { LoginScanStep } from "./LoginScanStep.js";
+import { OpenInboxButton } from "./OpenInboxButton.js";
 import { WaitingText } from "./WaitingText.js";
 
 /** 一次登录当前要做的事。步骤由服务推进，这里只显示，关掉窗口登录照常继续。 */
@@ -39,12 +42,20 @@ export function LoginDialog({
   const { overview, close } = useConnections();
   const current = overview.logins.find((login) => login.id === initialLogin.id);
   const login = current ?? initialLogin;
+  const outcome = useMemo(
+    () => loginOutcome(connector, login, overview.accounts),
+    [connector, login, overview.accounts],
+  );
   useCloseWhenGone(current, close);
-  useContinueToSources(connector, login);
+  useContinueToSources(connector, login, outcome);
 
   const { step } = login;
   const name = text(connector.title);
-  const titled = step.kind === "scan" || step.kind === "browser" || step.kind === "form";
+  const titled =
+    step.kind === "scan" ||
+    step.kind === "browser" ||
+    step.kind === "form" ||
+    step.kind === "confirm";
 
   return (
     <>
@@ -74,19 +85,21 @@ export function LoginDialog({
               loginId={login.id}
               step={step}
             />
+          ) : step.kind === "confirm" ? (
+            <LoginConfirmStep key={step.description["en-US"]} loginId={login.id} step={step} />
           ) : step.kind === "working" ? (
             <WaitingText className="justify-center py-10">
               {intl.formatMessage({ id: "connections.login.working" })}
             </WaitingText>
-          ) : step.kind === "succeeded" ? (
+          ) : outcome ? (
             <div className="flex items-start gap-2">
               <CircleCheckIcon className="mt-1 size-4 shrink-0 text-success" aria-hidden="true" />
               <div className="min-w-0 break-words">
                 {intl.formatMessage({ id: "connections.login.succeeded" })}
-                <LoginOutcomeText connector={connector} accountId={step.accountId} outcome={step} />
+                <LoginOutcomeText connector={connector} outcome={outcome} />
               </div>
             </div>
-          ) : (
+          ) : step.kind === "failed" ? (
             <div className="flex items-start gap-2" role="alert">
               <CircleAlertIcon
                 className="mt-1 size-4 shrink-0 text-destructive"
@@ -96,10 +109,10 @@ export function LoginDialog({
                 <IssueText issue={step.issue} />
               </div>
             </div>
-          )}
+          ) : null}
         </div>
       </DialogScroll>
-      <LoginFooter connector={connector} login={login} />
+      <LoginFooter connector={connector} login={login} outcome={outcome} />
     </>
   );
 }
@@ -107,12 +120,14 @@ export function LoginDialog({
 function LoginFooter({
   connector,
   login,
+  outcome,
 }: {
   connector: ConnectorDescriptor;
   login: ConnectorLogin;
+  outcome: LoginOutcome | null;
 }) {
   const { intl } = useMcodeIntl();
-  const { close, beginLogin, dismissLogin } = useConnections();
+  const { close, beginLogin, dismissLogin, onOpenInbox } = useConnections();
   const [pending, track] = usePending();
   const dismiss = () => {
     close();
@@ -137,37 +152,48 @@ function LoginFooter({
       </DialogFooter>
     );
   }
-  if (login.step.kind === "succeeded") {
+  if (outcome) {
+    const toInbox = onOpenInbox !== null && outcome.openInbox;
     return (
       <DialogFooter>
-        <Button type="button" size="lg" onClick={dismiss}>
+        <Button type="button" variant={toInbox ? "outline" : "default"} size="lg" onClick={dismiss}>
           {intl.formatMessage({ id: "common.gotIt" })}
         </Button>
+        {toInbox ? <OpenInboxButton size="lg" onBeforeOpen={dismiss} /> : null}
       </DialogFooter>
     );
   }
+  const retryable = canRetryLogin(login);
   return (
     <DialogFooter>
-      <Button type="button" variant="outline" size="lg" disabled={pending} onClick={dismiss}>
-        {intl.formatMessage({ id: "common.close" })}
-      </Button>
       <Button
         type="button"
+        variant={retryable ? "outline" : "default"}
         size="lg"
         disabled={pending}
-        data-testid={TID_CONNECTIONS_LOGIN_RETRY}
-        onClick={() =>
-          void track(() =>
-            beginLogin(connector, {
-              connectorId: login.connectorId,
-              accountId: login.accountId,
-              grants: login.grants,
-            }),
-          )
-        }
+        onClick={dismiss}
       >
-        {intl.formatMessage({ id: "connections.login.restart" })}
+        {intl.formatMessage({ id: "common.close" })}
       </Button>
+      {retryable ? (
+        <Button
+          type="button"
+          size="lg"
+          disabled={pending}
+          data-testid={TID_CONNECTIONS_LOGIN_RETRY}
+          onClick={() =>
+            void track(() =>
+              beginLogin(connector, {
+                connectorId: login.connectorId,
+                accountId: login.accountId,
+                grants: login.grants,
+              }),
+            )
+          }
+        >
+          {intl.formatMessage({ id: "connections.login.restart" })}
+        </Button>
+      ) : null}
     </DialogFooter>
   );
 }
@@ -181,22 +207,19 @@ function useCloseWhenGone(current: ConnectorLogin | undefined, close: () => void
   }, [close, current]);
 }
 
-/** 第一次连接成功后直接去选知识库；重新登录的账号已经选过，留在结果上。 */
-function useContinueToSources(connector: ConnectorDescriptor, login: ConnectorLogin): void {
-  const { overview, show, dismissLogin } = useConnections();
+/** 授权了文档、还没有选过知识库时，登录成功后直接去选；其他情况留在结果上。 */
+function useContinueToSources(
+  connector: ConnectorDescriptor,
+  login: ConnectorLogin,
+  outcome: LoginOutcome | null,
+): void {
+  const { show, dismissLogin } = useConnections();
   const continued = useRef(false);
-  const { step } = login;
+  const accountId = login.step.kind === "succeeded" ? login.step.accountId : null;
   useEffect(() => {
-    if (step.kind !== "succeeded" || continued.current) return;
-    const account = overview.accounts.find((item) => item.id === step.accountId);
-    if (!connector.capabilities.documents || (account && account.sources.length > 0)) return;
+    if (!accountId || !outcome?.chooseSources || continued.current) return;
     continued.current = true;
-    show({
-      kind: "sources",
-      connector,
-      accountId: step.accountId,
-      outcome: step,
-    });
+    show({ kind: "sources", connector, accountId, outcome });
     void dismissLogin(login.id);
-  }, [connector, dismissLogin, login.id, overview.accounts, show, step]);
+  }, [accountId, connector, dismissLogin, login.id, outcome, show]);
 }

@@ -6,6 +6,7 @@
 
 - 标签页是单独一种类型 `company-site`，不是带标记的 `browser`。AI 接管、最近访问、缩略图、最近关闭都只处理 `browser`，不要为了复用把两种合并；
 - 页面的 `partition` 只能是 `COMPANY_SITES_PARTITION`。不调用 `browserViewAttachGuest`、`browserViewReportResidency` 和截图；导航用 `browserViewLoadUrl`；
+- 资料库和收件箱里的右侧面板只显示公司网址（`app-shell/sidePaneLayout.ts` 的 `showsOnlyCompanySites`），显示哪一个由 `pickCompanySiteTabId` 决定；其他标签属于对话，不能在这两处显示或关掉；
 - 标签页状态归 `useAppPanels`，这里只提供打开、查找和更新。标签页挂载后不能卸载重建，换位置也不行，否则正在编辑的内容会丢；
 - 只有用户自己的点击和在地址栏里输入的网址走 `useCompanySiteLinks`。AI、插件和终端触发的打开走原来的入口。“是公司网址就走这里，否则走原来的入口”用 `useOpenClickedLink`，不要各写一遍；
 - 从没显示过页面的标签页内容变成下载时，由 `useCompanySitePane` 关掉它、回到打开它的标签页并提示。下载通知比加载结果晚到，加载中止时先显示“没有可以显示的页面”，不能等也不能一直转圈；
@@ -15,4 +16,4 @@
 - 小窗口（弹窗登录）请求权限时，询问只显示在所属标签页上，由 `usePopupPermissionPrompts` 收下并让标签页显示出来。后台标签页自己的请求不抢前台；
 - 保存的网址只在应用设置里。日志只写动作、数量和标签页 id，不写网址、标题和校验错误原文；
 - 不加载网站图标：图标会由应用自己的页面去请求，绕开单独的登录分区；
-- `links.ts` 单独作为入口，只有 context 和 hook，消息正文、资料库和连接页都从这里取，避免循环依赖。
+- `links.ts` 单独作为入口，只有 context 和 hook，消息正文、资料库、收件箱和连接页都从这里取，避免循环依赖。

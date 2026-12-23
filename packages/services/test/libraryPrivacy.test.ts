@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  isLibraryQuerySource,
+  isPrivateQuerySource,
   type LibraryModelRef,
   type McodeWorkspaceGenerateTextResult,
 } from "@mcode/shared";
@@ -140,7 +140,7 @@ describe("library privacy boundary", () => {
     expect(requests.some((request) => request.tools?.length)).toBe(true);
     for (const request of requests) {
       expect(request.selection).toMatchObject(ALLOWED);
-      expect(isLibraryQuerySource(request.querySource)).toBe(true);
+      expect(isPrivateQuerySource(request.querySource)).toBe(true);
       // 用用户的项目目录会借用正在进行的会话，把文档写进那段对话。
       expect(request.workspacePath.startsWith(join(root, "library"))).toBe(true);
       expect(request.workspaceIdentity).toBeUndefined();

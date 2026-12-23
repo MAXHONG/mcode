@@ -13,8 +13,10 @@ import {
   IFeedbackService,
   IGenUiService,
   IHighspeedCardService,
+  IInboxService,
   createMobileSettingService,
   createWindowProjectChangesService,
+  scopeInboxServiceForMobile,
   type ServiceExposurePolicy,
   type McodeAgentV4ClientMode,
 } from "@mcode/services";
@@ -77,6 +79,9 @@ const WEB_REMOTE_REPLAYABLE_ALLOWED_CHANNELS = new Set<string>([
   ServiceChannels.Feedback,
   ServiceChannels.PromptAttachmentTransfer,
   ServiceChannels.OffPeakTask,
+  // 收件箱按方法放行，见 scopeInboxServiceForMobile；连接账号、收件箱设置、自动回复规则和问智能体
+  // 是另外的频道（Connectors、InboxSettings、InboxAgents），一律不进手机 allowlist。
+  ServiceChannels.Inbox,
 ]);
 
 const WEB_REMOTE_REPLAYABLE_EXPOSURE_POLICY: ServiceExposurePolicy = {
@@ -124,16 +129,17 @@ function resolveAttachmentOverrides(
   overrides: ReadonlyMap<string, unknown> | undefined,
 ): ReadonlyMap<string, unknown> | undefined {
   if (clientMode !== "web-remote-replayable") return overrides;
+  const scoped = new Map(overrides);
   const mcpSync =
     (overrides?.get(IMcpSyncService.channelName) as IMcpSyncService | undefined) ??
     services.getOptional(IMcpSyncService);
+  if (mcpSync) scoped.set(IMcpSyncService.channelName, scopeMcpSyncServiceForMobile(mcpSync));
   const settings =
     (overrides?.get(ISettingService.channelName) as ISettingService | undefined) ??
     services.getOptional(ISettingService);
-  if (!mcpSync && !settings) return overrides;
-  const scoped = new Map(overrides);
-  if (mcpSync) scoped.set(IMcpSyncService.channelName, scopeMcpSyncServiceForMobile(mcpSync));
   if (settings) scoped.set(ISettingService.channelName, createMobileSettingService(settings));
+  const inbox = services.getOptional(IInboxService);
+  if (inbox) scoped.set(IInboxService.channelName, scopeInboxServiceForMobile(inbox));
   return scoped;
 }
 
