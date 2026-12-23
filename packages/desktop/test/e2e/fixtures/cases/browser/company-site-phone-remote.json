@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "caseName": "company-site-phone-remote",
+  "spec": "./test/e2e/browser/company-sites/company-site-phone-remote.test.ts",
+  "providerFixtures": [
+    "./test/e2e/fixtures/upstream/common.json",
+    "./test/e2e/fixtures/upstream/browser/company-site-phone-remote.json"
+  ],
+  "fileFixtures": [],
+  "requests": [
+    {
+      "id": "company-site-phone-remote-reply",
+      "kind": "main",
+      "source": "synthetic",
+      "timingPolicy": "fast-text",
+      "syntheticReason": "公司文档链接只需出现在固定正文里，验证手机上点开它的去向，不评估模型回答质量。"
+    },
+    {
+      "id": "company-site-phone-remote-title",
+      "kind": "common",
+      "source": "synthetic",
+      "timingPolicy": "fast-text",
+      "syntheticReason": "标题不属于链接打开语义，只需避免标题请求误命中业务 fixture。"
+    }
+  ]
+}

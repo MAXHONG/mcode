@@ -513,6 +513,8 @@ export const PlatformChannels = {
   ImportChromeBrowserData: "mcode:import-chrome-browser-data",
   /** Renderer → Main：清理内置浏览器缓存或全部站点数据。 */
   ClearEmbeddedBrowserData: "mcode:clear-embedded-browser-data",
+  /** Renderer → Main：退出公司网址的登录，只清公司网址分区。 */
+  ClearCompanySites: "mcode:clear-company-sites",
   /** Renderer → Main：读取浏览器扩展连接器状态（设置页「浏览器控制 → 默认浏览器」）。 */
   GetChromeExtensionBridgeStatus: "mcode:get-chrome-extension-bridge-status",
   /** Main → Renderer：Chrome 扩展连接或断开后推送最新状态。 */

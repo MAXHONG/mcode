@@ -11,6 +11,7 @@ import {
 } from "@mcode/shared";
 import { ARMS_BROWSER_COLLECTORS, parseArmsViewName } from "../shared/armsRumShared.js";
 import { redactArmsEventBatch } from "./armsEventRedaction.js";
+import { keepCompanySitesOutOfTelemetry } from "./company-sites/index.js";
 import { ensureDesktopDeviceMidSync } from "./desktopDeviceMid.js";
 import { ingestArmsApiEventsFromBatch } from "./desktopNetworkTelemetry.js";
 import { desktopRuntimeEnv, runtimeApplicationName } from "./desktopRuntimeEnv.js";
@@ -236,8 +237,8 @@ armsRum.client.useReporter = (reporter) => {
   });
   useReporter(reporter);
 };
-export const armsInitPromise = armsRum
-  .init({
+export const armsInitPromise = keepCompanySitesOutOfTelemetry(() =>
+  armsRum.init({
     enable: MCODE_ARMS_RUM_ENDPOINT !== "",
     version: MCODE_VERSION,
     endpoint: MCODE_ARMS_RUM_ENDPOINT,
@@ -316,7 +317,8 @@ export const armsInitPromise = armsRum
       }
       return payload;
     },
-  })
+  }),
+)
   .then(() => {
     logger.info(`[arms] electron initialized env=${armsRumEnv} version=${MCODE_VERSION}`);
   })

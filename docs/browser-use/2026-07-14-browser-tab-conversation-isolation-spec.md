@@ -40,6 +40,10 @@ IAB tab 的可观察/可认领边界继续使用完整 browser scope；human tab
 - 缺少 `sessionId` 的旧 renderer attach 只能保留可见 UI，不得成为任一新 session 可认领的 tab。
 - 相同 workspacePath 的不同远程 workspace 仍以既有 `workspaceKey = workspaceIdentity?.trim() ||
 workspacePath` 隔离；不得退化成只比较路径。
+- 例外（2026-12-23）：[公司网址标签页](./2026-12-23-company-sites-spec.md)不属于某个对话，也不属于某个工作区，
+  切换对话、草稿和工作区时都在。它不调用
+  `BrowserViewAttachGuest`，调用了也会被 main 以 `private-session` 拒绝，所以不会出现在任何对话的
+  `openTabs()` 里，也不能被认领。
 
 ### 2.2 空白/未加载 tab 不属于 `BrowserUser.openTabs`
 

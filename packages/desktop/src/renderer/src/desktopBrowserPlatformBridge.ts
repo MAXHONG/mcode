@@ -23,6 +23,7 @@ type DesktopBrowserPlatformBridge = Pick<
   | "browserViewUpdateViewport"
   | "importChromeBrowserData"
   | "clearEmbeddedBrowserData"
+  | "clearCompanySites"
   | "getChromeExtensionBridgeStatus"
   | "onChromeExtensionBridgeStatusChanged"
   | "openChromeExtensionDirectory"
@@ -106,6 +107,10 @@ export const desktopBrowserPlatformBridge = {
   clearEmbeddedBrowserData: (mode) =>
     window.zcode.clearEmbeddedBrowserData?.(mode) ??
     Promise.resolve({ success: false, error: "unsupported" }),
+  // 界面靠它是否存在判断能不能打开公司网址标签页，旧 preload 下必须保持 undefined。
+  clearCompanySites: window.zcode.clearCompanySites
+    ? () => window.zcode.clearCompanySites!()
+    : undefined,
   // 与 printPageToPdf 相同：按 preload 是否提供决定能力是否存在，设置页据此决定是否渲染 Chrome 扩展分区。
   getChromeExtensionBridgeStatus: window.zcode.getChromeExtensionBridgeStatus
     ? () => window.zcode.getChromeExtensionBridgeStatus!()

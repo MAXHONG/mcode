@@ -86,6 +86,11 @@ import { getActiveSidePaneTab } from "@/lib/workspaceSidePane.js";
 import { logger } from "@/logger.js";
 import { taskListE2EActions } from "@/lib/taskListE2EActions.js";
 import {
+  addCompanySitePaneListener,
+  getShownCompanySiteTabId,
+  resolveLibraryCompanySiteTabId,
+} from "@/company-sites/index.js";
+import {
   CLOSE_ACTIVE_CONTEXT_REQUEST_EVENT,
   getCloseActiveContextSidePaneTab,
 } from "@/lib/closeActiveContext.js";
@@ -241,6 +246,9 @@ export function App({
     handleOpenCodeViewer,
     handleOpenCodeViewers,
     handleOpenBrowserUrl,
+    handleOpenCompanySite,
+    handleCompanySitePageChange,
+    handleCompanySiteDownloadOnly,
     handleToggleBrowser,
     handleOpenBrowserTab,
     handleOpenBrowserPermissionSettings,
@@ -350,6 +358,8 @@ export function App({
 
     // 新建任务只会把 activeTaskId 切到 draft，不会触发 side pane 的 workspace 级内存切换。
     // 因此用 startDraft 递增的版本号统一收起右侧面板，覆盖按钮、菜单、快捷键和远控入口。
+    // 正在看的公司网址不属于某个对话，新建草稿时留着。
+    if (getShownCompanySiteTabId(sidePaneState, isSidePaneCollapsed)) return;
     const sidePaneTabCount = sidePaneState?.tabs.length ?? 0;
     if (!isSidePaneCollapsed) {
       logger.info(
@@ -366,6 +376,7 @@ export function App({
     workspaceAbsPath,
     workspaceKey,
   ]);
+  const [workspaceMainView, setWorkspaceMainView] = useState<WorkspaceMainView>("chat");
   const [testMessages, setTestMessages] = useState<TestChatMessage[] | null>(null);
   const [isQuickPickOpen, setIsQuickPickOpen] = useState(false);
   const [isTaskFindOpen, setIsTaskFindOpen] = useState(false);
@@ -554,6 +565,10 @@ export function App({
         isWorkspaceVisible,
         isSidePaneCollapsed,
         sidePaneState,
+        displayedTabId:
+          workspaceMainView === "library"
+            ? resolveLibraryCompanySiteTabId(sidePaneState)
+            : (sidePaneState?.activeTabId ?? null),
       });
       if (!activeTab) {
         return;
@@ -573,7 +588,13 @@ export function App({
         handleCloseActiveContextRequest,
       );
     };
-  }, [handleCloseSidePaneTab, isSidePaneCollapsed, isWorkspaceVisible, sidePaneState]);
+  }, [
+    handleCloseSidePaneTab,
+    isSidePaneCollapsed,
+    isWorkspaceVisible,
+    sidePaneState,
+    workspaceMainView,
+  ]);
   const handleToggleSidePane = useCallback(() => {
     // 交互说明：toggle panel 只改变右侧容器显隐，不隐式创建或切换任何 tab。
     // 之前无 tab 时会按 diff/browser 兜底自动开内容，导致用户只是想打开 side pane
@@ -906,7 +927,6 @@ export function App({
     ],
   );
   useTestActions(testActions);
-  const [workspaceMainView, setWorkspaceMainView] = useState<WorkspaceMainView>("chat");
   const [openAutomationId, setOpenAutomationId] = useState<string | null>(null);
   const [openAutomationTab, setOpenAutomationTab] = useState<NonNullable<
     AutomationsNavigationTarget["automationTab"]
@@ -1025,6 +1045,8 @@ export function App({
       }),
     [handleOpenLibrary, preserveNextSettingsExit],
   );
+  // 设置页里的公司网址：退出设置后回到对话，在右侧面板打开。
+  useEffect(() => addCompanySitePaneListener(handleOpenCompanySite), [handleOpenCompanySite]);
   const handleSelectAdjacentConversation = useCallback(
     (direction: "previous" | "next") => {
       runVisibleWorkspaceCommand(() => {
@@ -1468,6 +1490,9 @@ export function App({
             handleToggleGit={handleToggleGitIfWritable}
             handleToggleSidePane={handleToggleSidePane}
             handleOpenBrowserUrl={handleOpenBrowserUrl}
+            handleOpenCompanySite={handleOpenCompanySite}
+            handleCompanySitePageChange={handleCompanySitePageChange}
+            handleCompanySiteDownloadOnly={handleCompanySiteDownloadOnly}
             handleOpenCodeViewer={handleOpenCodeViewerIfWritable}
             handleAutoOpenAssistantPptx={handleAutoOpenAssistantPptx}
             handleOpenSubagentSession={handleOpenSubagentSession}

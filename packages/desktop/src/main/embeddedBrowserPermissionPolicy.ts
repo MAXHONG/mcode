@@ -1,10 +1,9 @@
-import type { Session, Streams } from "electron";
-import type { EmbeddedBrowserPermissionDeviceOption } from "@mcode/shared";
+import type { Session, Streams, WebContents } from "electron";
+import type { CompanySitePopupPrompt, EmbeddedBrowserPermissionDeviceOption } from "@mcode/shared";
 import { readDeviceOptions } from "./embeddedBrowserDeviceOptions.js";
 import {
-  getEmbeddedBrowserSitePermission,
   initEmbeddedBrowserSitePermissions,
-  writeEmbeddedBrowserSitePermission,
+  type EmbeddedBrowserSitePermissions,
 } from "./embeddedBrowserSitePermissions.js";
 
 /**
@@ -54,7 +53,7 @@ export type EmbeddedBrowserPermissionPromptAction =
   | "block-always"
   | "dismiss";
 
-export interface EmbeddedBrowserPermissionPromptRequest {
+export interface EmbeddedBrowserPermissionPromptRequest extends Partial<CompanySitePopupPrompt> {
   origin: string;
   permission: string;
   mediaTypes?: readonly string[];
@@ -87,12 +86,15 @@ export interface EmbeddedBrowserDevicePickerSession {
 
 export interface EmbeddedBrowserPermissionPolicyOptions {
   logger: EmbeddedBrowserPermissionLogger;
-  /** 弹窗层（Step 2）注入；缺省时敏感权限一律拒绝。 */
+  /** 弹窗层（Step 2）注入；缺省时敏感权限一律拒绝。contents 是发起请求的页面。 */
   prompt?: (
     request: EmbeddedBrowserPermissionPromptRequest,
+    contents: WebContents,
   ) => Promise<EmbeddedBrowserPermissionPromptAction>;
   /** 持久站点同意记录（Step 2/3）；缺省时决策只依赖内存。 */
   store?: EmbeddedBrowserSitePermissionStore;
+  /** 该分区自己的同意记录；传入后不再使用 store 和通用内置浏览器的记录。 */
+  sitePermissions?: EmbeddedBrowserSitePermissions;
   /**
    * 设备选择器（Step 2）注入；返回 session 句柄：result 结算选中的 deviceId
    * （null 取消），updateDevices 在选择器打开期间热更新设备列表（蓝牙扫描 /
@@ -113,6 +115,11 @@ export interface EmbeddedBrowserPermissionPolicyOptions {
   onDisplayMediaRequest?: (input: { origin: string }, callback: (result: unknown) => void) => void;
 }
 
+export interface EmbeddedBrowserPermissionPolicy {
+  /** 忘掉「仅本次允许」的答复；持久记录由 sitePermissions 清除。 */
+  clearSessionAnswers(): void;
+}
+
 export const EMBEDDED_BROWSER_PERMISSION_LOG_TAG = "[embedded-browser-permission]";
 const LOG_TAG = EMBEDDED_BROWSER_PERMISSION_LOG_TAG;
 const UNKNOWN_ORIGIN = "unknown";
@@ -128,15 +135,17 @@ export function originFromUrl(url: string | undefined): string {
 export async function applyEmbeddedBrowserPermissionPolicy(
   targetSession: EmbeddedBrowserPermissionSession,
   options: EmbeddedBrowserPermissionPolicyOptions,
-): Promise<void> {
+): Promise<EmbeddedBrowserPermissionPolicy> {
   const { logger } = options;
 
   // 站点同意记录常驻内存（check handler 需同步读取），由独立管理器负责加载与落盘，
   // 设置页「网站权限」与「清除浏览器数据」也经同一管理器，保证决策口径一致。
-  await initEmbeddedBrowserSitePermissions({
-    ...(options.store ? { store: options.store } : {}),
-    logger,
-  });
+  const sitePermissions =
+    options.sitePermissions ??
+    (await initEmbeddedBrowserSitePermissions({
+      ...(options.store ? { store: options.store } : {}),
+      logger,
+    }));
 
   const sessionAllow = new Map<string, Set<string>>();
   const inflight = new Map<string, Promise<EmbeddedBrowserPermissionPromptAction>>();
@@ -168,7 +177,7 @@ export async function applyEmbeddedBrowserPermissionPolicy(
     }
 
     if (PROMPT_PERMISSIONS.has(permission)) {
-      const persisted = getEmbeddedBrowserSitePermission(origin, permission);
+      const persisted = sitePermissions.get(origin, permission);
       if (persisted === "allow" || persisted === "deny") {
         logDecision(persisted === "allow" ? "granted" : "denied", {
           permission,
@@ -193,13 +202,16 @@ export async function applyEmbeddedBrowserPermissionPolicy(
       let flight = inflight.get(key);
       if (!flight) {
         flight = options
-          .prompt({
-            origin,
-            permission,
-            hostWebContentsId,
-            guestWebContentsId,
-            ...(mediaTypes ? { mediaTypes } : {}),
-          })
+          .prompt(
+            {
+              origin,
+              permission,
+              hostWebContentsId,
+              guestWebContentsId,
+              ...(mediaTypes ? { mediaTypes } : {}),
+            },
+            webContents,
+          )
           .finally(() => {
             inflight.delete(key);
           });
@@ -215,13 +227,13 @@ export async function applyEmbeddedBrowserPermissionPolicy(
             action,
           });
           if (action === "allow-always") {
-            void writeEmbeddedBrowserSitePermission(origin, permission, "allow");
+            void sitePermissions.write(origin, permission, "allow");
           } else if (action === "allow-session") {
             const grantedSet = sessionAllow.get(origin) ?? new Set<string>();
             grantedSet.add(permission);
             sessionAllow.set(origin, grantedSet);
           } else if (action === "block-always") {
-            void writeEmbeddedBrowserSitePermission(origin, permission, "deny");
+            void sitePermissions.write(origin, permission, "deny");
           }
           callback(granted);
         },
@@ -250,7 +262,7 @@ export async function applyEmbeddedBrowserPermissionPolicy(
     if (!PROMPT_PERMISSIONS.has(permission)) return false;
     // Electron check 可能传入带尾部斜杠或路径的 URL；必须与 request 使用相同的 origin 键。
     const origin = originFromUrl(requestingOrigin);
-    if (getEmbeddedBrowserSitePermission(origin, permission) === "allow") return true;
+    if (sitePermissions.get(origin, permission) === "allow") return true;
     return sessionAllow.get(origin)?.has(permission) === true;
   });
 
@@ -393,4 +405,6 @@ export async function applyEmbeddedBrowserPermissionPolicy(
       );
     },
   );
+
+  return { clearSessionAnswers: () => sessionAllow.clear() };
 }

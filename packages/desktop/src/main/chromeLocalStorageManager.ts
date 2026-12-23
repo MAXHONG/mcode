@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, sep as pathSeparator } from "node:path";
 import { BrowserWindow } from "electron";
 import type { Session, WebContents } from "electron";
-import type { ChromeBrowserDataImportError } from "@mcode/shared";
+import type { ChromeBrowserDataImportError, CompanySiteHostRules } from "@mcode/shared";
 import { WebSocket, type RawData } from "ws";
 import { resolveChromeExecutablePath } from "./chromeProfileDiscovery.js";
 import type { LinuxChromePasswordStore } from "./chromeInstallationCandidates.js";
@@ -642,6 +642,7 @@ export async function importChromeLocalStorage(options: {
   logger: BrowserDataLogger;
   platform?: NodeJS.Platform;
   chromeExecutablePath?: string;
+  companySites: CompanySiteHostRules;
 }): Promise<ChromeLocalStorageImportStats> {
   const sourceLocalStoragePath = join(options.profilePath, "Local Storage");
   if (!(await pathExists(sourceLocalStoragePath))) {
@@ -660,11 +661,17 @@ export async function importChromeLocalStorage(options: {
       recursive: true,
       force: true,
     });
-    const origins = await discoverChromeLocalStorageOrigins(
+    const discovered = await discoverChromeLocalStorageOrigins(
       join(targetProfilePath, "Local Storage"),
     );
+    const origins = discovered.filter(
+      (origin) => !options.companySites.skipsImport(new URL(origin).hostname),
+    );
+    const companySiteOrigins = discovered.length - origins.length;
     originCount = origins.length;
-    if (origins.length === 0) return emptyChromeLocalStorageImportStats();
+    if (origins.length === 0) {
+      return { ...emptyChromeLocalStorageImportStats(), originsSkipped: companySiteOrigins };
+    }
 
     const executablePath =
       options.chromeExecutablePath ??
@@ -689,7 +696,7 @@ export async function importChromeLocalStorage(options: {
     const result: ChromeLocalStorageImportStats = {
       originsImported: target.importedOrigins,
       entriesImported: target.importedEntries,
-      originsSkipped: source.skipped,
+      originsSkipped: source.skipped + companySiteOrigins,
       originsFailed: source.failed + target.failedOrigins,
     };
     options.logger.info("[browser-data] Chrome LocalStorage 导入完成", result);

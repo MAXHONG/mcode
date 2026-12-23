@@ -4,6 +4,8 @@
 
 Desktop 内置 Browser 与 Browser Use 共用当前工作区的最近访问列表。每条记录的访问元数据为 `url`、`title`、`faviconUrl`、`lastVisitedAt`；可选的网页预览是独立本地缓存。列表由 renderer store 持有，并按 scope 存入当前 Desktop 窗口 origin 的 `localStorage`；关闭 tab、切换会话或卸载面板不清空，完整应用重启后仍保留最近访问记录，但不恢复 Browser 标签页。记录不进入任务快照或手机 replay。普通 Web 与手机不新增内置 Browser 能力。
 
+[公司网址标签页](./2026-12-23-company-sites-spec.md)不在范围内：不写最近访问，不存网页预览。
+
 每个 tab 使用创建时冻结的 workspaceKey（优先 workspaceIdentity 或 workspacePath）和 remoteSessionId 作为桶身份。同一工作区的任务、草稿、Human Browser 和 Browser Use 共用历史；不同工作区和远端连接隔离。无工作区身份不记录。旧三段 session scope 按工作区和远端连接合并，同 URL 保留最新访问，最多 20 条；成功写入新桶后才移除旧桶。
 
 ## 访问事实

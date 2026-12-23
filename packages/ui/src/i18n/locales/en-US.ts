@@ -4582,7 +4582,7 @@ const enUS: Record<string, string> = {
   "settings.browser.clear.failed": "Failed to clear built-in browser data.",
   "settings.browser.clearAll.confirmTitle": "Clear all built-in browser data?",
   "settings.browser.clearAll.confirmDescription":
-    "This signs you out of sites in the built-in browser and deletes cookies, site data, cache, and recent visits. This cannot be undone.",
+    "This signs you out of sites in the built-in browser and company sites, and deletes cookies, site data, cache, and recent visits. Open company sites reload and lose unsaved changes. This cannot be undone.",
   "settings.browser.clearAll.confirmAction": "Clear data",
   "settings.lightTheme": "Light code theme",
   "settings.lightThemeDescription":
@@ -10272,6 +10272,50 @@ const enUS: Record<string, string> = {
     "There's too much content, so only part of it was organized. Questions will still check the original.",
   "library.issue.online.parts-unread":
     "Some of this document is in images, attachments or embedded content, and that text wasn't read. You can open the link to see it.",
+  "companySites.title": "Company sites",
+  "companySites.searchHint":
+    "Addresses and sign-ins for DingTalk Docs, Feishu Docs, agents and other company pages",
+  "companySites.add": "Add site",
+  "companySites.addHint": "DingTalk Docs, agents and other company pages",
+  "companySites.addAction": "Add",
+  "companySites.hiddenFromAi": "AI can't see this page",
+  "companySites.openExternal": "Open in system browser",
+  "companySites.insecure": "Not secure",
+  "companySites.tooManyTabs":
+    "You can open up to {count} company sites at once. Close one you no longer need first.",
+  "companySites.windowBlocked":
+    "Your browser blocked the side window, so the page opened in a new tab.",
+  "companySites.narrow.hint": "The side panel is narrow. The sign-in form may be cut off.",
+  "companySites.narrow.expand": "Expand",
+  "companySites.failure.load": "Could not open this page",
+  "companySites.failure.certificate": "Not opened: this site has a certificate problem",
+  "companySites.failure.empty": "The site didn't return a page to show",
+  "companySites.failure.crashed": "The page stopped unexpectedly",
+  "companySites.form.url": "Address",
+  "companySites.form.urlPlaceholder": "https://",
+  "companySites.form.name": "Name",
+  "companySites.form.namePlaceholder": "Name (optional)",
+  "companySites.form.issue.invalid": "Only addresses that start with https can be added.",
+  "companySites.form.issue.duplicate": "This address is already in the list.",
+  "companySites.form.issue.full": "You can save up to {count} addresses.",
+  "companySites.form.issue.failed": "Could not save. Please try again.",
+  "companySites.settings.sites": "Saved sites",
+  "companySites.settings.inPane":
+    "Open in the side panel, next to your conversation. DingTalk Docs, DingTalk agents and Feishu Docs are recognized automatically. If your company signs in at a separate address, add it too, so the Chrome import skips it.",
+  "companySites.settings.inWindow":
+    "Open in a side window. DingTalk Docs, DingTalk agents and Feishu Docs are recognized automatically.",
+  "companySites.settings.edit": "Edit “{name}”",
+  "companySites.settings.remove": "Remove “{name}”",
+  "companySites.settings.removeFailed": "Could not remove it. Please try again.",
+  "companySites.signOut.title": "Site sign-ins",
+  "companySites.signOut.description":
+    "Sign-ins are stored only on this computer and are not encrypted. AI can't see these pages, but when it can run commands it can read the sign-in files, and Computer Use can capture what is on the screen. AI can see company pages you sign in to in the regular built-in browser, so open them as company sites instead.",
+  "companySites.signOut.action": "Sign out",
+  "companySites.signOut.confirmTitle": "Sign out of all company sites?",
+  "companySites.signOut.confirmDescription":
+    "Open pages will reload and unsaved content will be lost. Sign-ins to other sites in the built-in browser are not affected.",
+  "companySites.signOut.done": "Signed out of company sites.",
+  "companySites.signOut.failed": "Could not sign out. Please try again.",
   ...requestSecurityMessagesEnUS,
 };
 

@@ -15,6 +15,7 @@ import {
   formatLogPrefix,
   formatZodError,
   hasLegacyIncompatiblePersistedLocale,
+  omitCompanySites,
   toPersistedSettingsLocaleFields,
   USER_INSTRUCTIONS_MAX_BYTES,
   USER_INSTRUCTIONS_TOO_LARGE_ERROR_CODE,
@@ -222,7 +223,7 @@ async function writeSettingsAt(
   migration?: { selectionId?: string; runRename?: AtomicWriteTextOptions["runRename"] },
 ): Promise<void> {
   const settingsDir = dirname(settingsFile);
-  log("writing settings to:", settingsFile, JSON.stringify(settings));
+  log("writing settings to:", settingsFile, JSON.stringify(omitCompanySites(settings)));
   maybeThrowInjectedFsFault({ operation: "mkdir", path: settingsDir });
   await mkdir(settingsDir, { recursive: true });
   if (!shouldCommit()) return;

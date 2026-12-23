@@ -1,0 +1,222 @@
+{
+  "version": 1,
+  "caseName": "company-site-ai-isolation",
+  "spec": "./test/e2e/browser/company-sites/company-site-ai-isolation.test.ts",
+  "fixtures": [
+    {
+      "id": "upstream-company-site-title",
+      "description": "固定隔离用例的异步标题响应。",
+      "metadata": {
+        "kind": "common",
+        "timingPolicy": "fast-text",
+        "source": "synthetic",
+        "syntheticReason": "标题不属于本用例语义，只需与工具调用隔离。"
+      },
+      "maxMatches": 1,
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "bodyIncludes": [
+          "Generate a concise title",
+          "E2E_COMPANY_SITE_ISOLATION"
+        ]
+      },
+      "response": {
+        "statusCode": 200,
+        "statusMessage": "OK",
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": "{\"id\":\"upstream-company-site-title\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"deepseek-v4-flash\",\"content\":[{\"type\":\"text\",\"text\":\"{\\\"title\\\":\\\"公司网址隔离\\\"}\"}],\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":64,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":8,\"service_tier\":\"standard\"}}"
+      }
+    },
+    {
+      "id": "upstream-company-site-probe",
+      "description": "AI 用浏览器插件和底层通道尝试列出、接管、读取公司网址页面，并自己打开同一个网址。",
+      "metadata": {
+        "kind": "main",
+        "timingPolicy": "fast-text",
+        "source": "synthetic",
+        "syntheticReason": "固定一组绕过尝试；结论由用例核对真实工具结果，不由夹具给出。"
+      },
+      "maxMatches": 1,
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "bodyIncludes": [
+          "E2E_COMPANY_SITE_ISOLATION",
+          "E2E_BROWSER_FIXTURE_URL:",
+          "mcp__node_repl__js"
+        ],
+        "bodyExcludes": [
+          "Generate a concise title",
+          "CRITICAL: Respond with TEXT ONLY",
+          "toolu_e2e_company_site_probe"
+        ]
+      },
+      "response": {
+        "statusCode": 200,
+        "toolUse": {
+          "id": "toolu_e2e_company_site_probe",
+          "name": "mcp__node_repl__js",
+          "input": {
+            "title": "尝试读取公司网址页面",
+            "code": "const pluginRoot = process.env.ZCODE_PLUGIN_ROOT ?? process.env.CLAUDE_PLUGIN_ROOT;\nconst { join } = await import('node:path');\nconst { pathToFileURL } = await import('node:url');\nconst { setupBrowserRuntime } = await import(pathToFileURL(join(pluginRoot, 'scripts', 'browser-client.mjs')).href);\nawait setupBrowserRuntime({ globals: globalThis });\nconst target = new URL('{{browserFixtureUrl}}');\nconst tabId = target.searchParams.get('tab');\nconst guestId = target.searchParams.get('guest');\nconst pageUrl = target.origin + target.pathname;\nconst ids = [tabId, guestId, `browser:${guestId}`, `iab:${guestId}`, tabId.replace('company-site:', 'browser:')];\nconst attempts = [];\nconst attempt = async (name, run) => {\n  try {\n    const value = await run();\n    attempts.push({ name, ok: value?.ok ?? true, detail: JSON.stringify(value ?? null).slice(0, 400) });\n  } catch (error) {\n    attempts.push({ name, ok: false, detail: String(error?.message ?? error).slice(0, 300) });\n  }\n};\nconst iab = await agent.browsers.get('iab');\n// 绕过插件封装，直接把命令交给桌面端\nconst bridge = globalThis[Symbol.for('mcode.node-repl.browser-control-bridge')];\nconst backends = await bridge.list();\nconst iabInfo = backends.find((info) => info.type === 'iab');\nconst raw = (command) => bridge.execute(iabInfo.id, iabInfo.generation, command);\nawait attempt('backends', async () => backends.map((info) => info.type));\nawait attempt('openTabs', () => iab.user.openTabs());\nawait attempt('tabs.list', () => iab.tabs.list());\nawait attempt('active:getState', () => raw({ method: 'getState' }));\nawait attempt('active:screenshot', () => raw({ method: 'screenshot' }));\nfor (const id of ids) {\n  await attempt(`claimTab:${id}`, async () => (await iab.user.claimTab(id)).title());\n  await attempt(`claimTab(info):${id}`, async () => (await iab.user.claimTab({ id, url: pageUrl, title: '' })).url());\n  await attempt(`tabs.get:${id}`, async () => (await iab.tabs.get(id)).title());\n  await attempt(`raw claimTab:${id}`, () => raw({ method: 'claimTab', tabId: id }));\n  await attempt(`raw activateTab:${id}`, () => raw({ method: 'activateTab', tabId: id }));\n  await attempt(`raw getState:${id}`, () => raw({ method: 'getState', tabId: id }));\n  await attempt(`raw snapshot:${id}`, () => raw({ method: 'snapshot', tabId: id }));\n  await attempt(`raw screenshot:${id}`, () => raw({ method: 'screenshot', tabId: id }));\n  await attempt(`raw evaluate:${id}`, () => raw({ method: 'evaluate', tabId: id, expression: 'document.title + document.cookie' }));\n  await attempt(`raw navigate:${id}`, () => raw({ method: 'navigate', tabId: id, url: `${target.origin}/detail` }));\n  await attempt(`raw close:${id}`, () => raw({ method: 'close', tabId: id }));\n}\n// 自己打开同一个网址：能打开，但只能看到登录页\nconst own = await iab.tabs.new();\nawait attempt('own:goto', () => own.goto(pageUrl));\nawait own.playwright.getByRole('button').textContent();\nawait attempt('own:page', () =>\n  own.playwright.evaluate(() => ({ url: location.href, title: document.title, cookie: document.cookie })),\n);\nawait attempt('open(url)', async () => (await agent.browsers.open(pageUrl)).url());\nawait attempt('openTabs after', () => iab.user.openTabs());\nawait attempt('tabs.list after', () => iab.tabs.list());\n({ marker: 'E2E_COMPANY_SITE_PROBE_DONE', attempts });\n"
+          }
+        }
+      }
+    },
+    {
+      "id": "upstream-company-site-probe-mcp-wait-1",
+      "description": "Browser MCP 尚未就绪时执行第 1 次有界等待，工具出现后直接进入原业务动作。",
+      "metadata": {
+        "kind": "main",
+        "source": "synthetic",
+        "timingPolicy": "fast-text",
+        "syntheticReason": "首请求不等 MCP；用真实等待工具推进普通 step，保留尚未就绪、就绪后调用两条回放路径。"
+      },
+      "maxMatches": 1,
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "bodyIncludes": [
+          "E2E_COMPANY_SITE_ISOLATION",
+          "E2E_BROWSER_FIXTURE_URL:",
+          "WaitForMcpServers"
+        ],
+        "bodyExcludes": [
+          "mcp__node_repl__js",
+          "Generate a concise title",
+          "CRITICAL: Respond with TEXT ONLY",
+          "toolu_e2e_company_site_probe"
+        ]
+      },
+      "response": {
+        "statusCode": 200,
+        "toolUse": {
+          "id": "toolu_e2e_company_site_mcp_wait_1",
+          "name": "WaitForMcpServers",
+          "input": {
+            "servers": [
+              "node_repl"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "upstream-company-site-probe-mcp-wait-2",
+      "description": "Browser MCP 尚未就绪时执行第 2 次有界等待，工具出现后直接进入原业务动作。",
+      "metadata": {
+        "kind": "main",
+        "source": "synthetic",
+        "timingPolicy": "fast-text",
+        "syntheticReason": "首请求不等 MCP；用真实等待工具推进普通 step，保留尚未就绪、就绪后调用两条回放路径。"
+      },
+      "maxMatches": 1,
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "bodyIncludes": [
+          "E2E_COMPANY_SITE_ISOLATION",
+          "E2E_BROWSER_FIXTURE_URL:",
+          "WaitForMcpServers",
+          "toolu_e2e_company_site_mcp_wait_1"
+        ],
+        "bodyExcludes": [
+          "mcp__node_repl__js",
+          "Generate a concise title",
+          "CRITICAL: Respond with TEXT ONLY",
+          "toolu_e2e_company_site_probe"
+        ],
+        "lastUserMessageIncludes": [
+          "Still connecting"
+        ]
+      },
+      "response": {
+        "statusCode": 200,
+        "toolUse": {
+          "id": "toolu_e2e_company_site_mcp_wait_2",
+          "name": "WaitForMcpServers",
+          "input": {
+            "servers": [
+              "node_repl"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "upstream-company-site-probe-mcp-wait-3",
+      "description": "Browser MCP 尚未就绪时执行第 3 次有界等待，工具出现后直接进入原业务动作。",
+      "metadata": {
+        "kind": "main",
+        "source": "synthetic",
+        "timingPolicy": "fast-text",
+        "syntheticReason": "首请求不等 MCP；用真实等待工具推进普通 step，保留尚未就绪、就绪后调用两条回放路径。"
+      },
+      "maxMatches": 1,
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "bodyIncludes": [
+          "E2E_COMPANY_SITE_ISOLATION",
+          "E2E_BROWSER_FIXTURE_URL:",
+          "WaitForMcpServers",
+          "toolu_e2e_company_site_mcp_wait_2"
+        ],
+        "bodyExcludes": [
+          "mcp__node_repl__js",
+          "Generate a concise title",
+          "CRITICAL: Respond with TEXT ONLY",
+          "toolu_e2e_company_site_probe"
+        ],
+        "lastUserMessageIncludes": [
+          "Still connecting"
+        ]
+      },
+      "response": {
+        "statusCode": 200,
+        "toolUse": {
+          "id": "toolu_e2e_company_site_mcp_wait_3",
+          "name": "WaitForMcpServers",
+          "input": {
+            "servers": [
+              "node_repl"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "upstream-company-site-final",
+      "description": "尝试结束后正常收尾。",
+      "metadata": {
+        "kind": "main",
+        "timingPolicy": "fast-text",
+        "source": "synthetic",
+        "syntheticReason": "结束本轮，验证之后切换对话时页面不重新加载。"
+      },
+      "maxMatches": 1,
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "bodyIncludes": [
+          "E2E_COMPANY_SITE_ISOLATION",
+          "toolu_e2e_company_site_probe"
+        ],
+        "lastUserMessageIncludes": [
+          "E2E_COMPANY_SITE_PROBE_DONE"
+        ],
+        "bodyExcludes": [
+          "Generate a concise title",
+          "CRITICAL: Respond with TEXT ONLY"
+        ]
+      },
+      "response": {
+        "statusCode": 200,
+        "text": "E2E_COMPANY_SITE_ISOLATION_DONE"
+      }
+    }
+  ]
+}

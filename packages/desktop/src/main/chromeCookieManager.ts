@@ -6,7 +6,7 @@ import { copyFile, mkdtemp, rm, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import type { ChromeBrowserDataImportError } from "@mcode/shared";
+import type { ChromeBrowserDataImportError, CompanySiteHostRules } from "@mcode/shared";
 import { readChromeCookiesWithHelper } from "./chromeLocalStorageManager.js";
 import {
   toCookieDetails,
@@ -412,6 +412,7 @@ export async function importChromeCookies(options: {
   databaseBackup?: ChromeCookieDatabaseBackup;
   chromeExecutablePath?: string;
   chromePasswordStore?: LinuxChromePasswordStore;
+  companySites: CompanySiteHostRules;
   logger: BrowserDataLogger;
   macChromeSafeStorageSecretReader?: MacChromeSafeStorageSecretReader;
   platform: NodeJS.Platform;
@@ -457,9 +458,16 @@ export async function importChromeCookies(options: {
         windowsChromeAppBoundKeyReader:
           options.windowsChromeAppBoundKeyReader ?? readWindowsChromeAppBoundKey,
       });
-      const stats = { imported: 0, skipped: collected.skipped, failed: 0 };
-      for (let offset = 0; offset < collected.details.length; offset += COOKIE_IMPORT_CONCURRENCY) {
-        const batch = collected.details.slice(offset, offset + COOKIE_IMPORT_CONCURRENCY);
+      const importable = collected.details.filter(
+        ({ domain, url }) => !options.companySites.skipsImport(domain ?? new URL(url).hostname),
+      );
+      const stats = {
+        imported: 0,
+        skipped: collected.skipped + collected.details.length - importable.length,
+        failed: 0,
+      };
+      for (let offset = 0; offset < importable.length; offset += COOKIE_IMPORT_CONCURRENCY) {
+        const batch = importable.slice(offset, offset + COOKIE_IMPORT_CONCURRENCY);
         const statuses = await Promise.allSettled(
           batch.map((details) => options.targetSession.cookies.set(details)),
         );

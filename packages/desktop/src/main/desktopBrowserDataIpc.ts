@@ -1,13 +1,13 @@
 import { ipcMain } from "electron";
 import {
+  createCompanySiteHostRules,
   PlatformChannels,
   type ChromeBrowserDataImportOptions,
+  type CompanySite,
   type EmbeddedBrowserSitePermissionUpdateRequest,
 } from "@mcode/shared";
-import {
-  clearEmbeddedBrowserData,
-  importChromeBrowserData,
-} from "./browserDataManager.js";
+import { clearCompanySites } from "./company-sites/index.js";
+import { clearEmbeddedBrowserData, importChromeBrowserData } from "./browserDataManager.js";
 import {
   clearEmbeddedBrowserSitePermissions,
   getEmbeddedBrowserSitePermissionSnapshot,
@@ -16,22 +16,31 @@ import {
   writeEmbeddedBrowserSitePermission,
 } from "./embeddedBrowserSitePermissions.js";
 
-export function registerBrowserDataIpcHandlers(logger: {
-  info: (...args: unknown[]) => void;
-  warn: (...args: unknown[]) => void;
-}) {
-  ipcMain.handle(PlatformChannels.ImportChromeBrowserData, (_event, value: unknown) => {
+export function registerBrowserDataIpcHandlers(
+  logger: {
+    info: (...args: unknown[]) => void;
+    warn: (...args: unknown[]) => void;
+  },
+  loadCompanySites: () => Promise<readonly CompanySite[]>,
+) {
+  ipcMain.handle(PlatformChannels.ImportChromeBrowserData, async (_event, value: unknown) => {
     const requested = value as ChromeBrowserDataImportOptions | undefined;
     // renderer 只能为本次调用显式传 true；main 不接受或持久化其他授权形态。
     const allowElevatedChromeDecryption = requested?.allowElevatedChromeDecryption === true;
-    return importChromeBrowserData({ allowElevatedChromeDecryption, logger });
+    const companySites = createCompanySiteHostRules(await loadCompanySites());
+    return importChromeBrowserData({ allowElevatedChromeDecryption, companySites, logger });
   });
-  ipcMain.handle(PlatformChannels.ClearEmbeddedBrowserData, (_event, mode: unknown) => {
+  ipcMain.handle(PlatformChannels.ClearEmbeddedBrowserData, async (_event, mode: unknown) => {
     if (mode !== "cache" && mode !== "all") {
       return { success: false, error: "invalid_clear_mode" };
     }
-    return clearEmbeddedBrowserData({ logger, mode });
+    const cleared = await clearEmbeddedBrowserData({ logger, mode });
+    if (mode === "cache") return cleared;
+    // “清除全部”也退出公司网址；通用部分失败时仍然要清这一份。
+    const companySites = await clearCompanySites(logger);
+    return cleared.success ? companySites : cleared;
   });
+  ipcMain.handle(PlatformChannels.ClearCompanySites, () => clearCompanySites(logger));
   ipcMain.handle(PlatformChannels.GetEmbeddedBrowserSitePermissions, () =>
     getEmbeddedBrowserSitePermissionSnapshot(),
   );

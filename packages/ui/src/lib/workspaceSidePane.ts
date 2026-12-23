@@ -5,6 +5,7 @@ import {
   type BrowserViewRestoredTabShell,
 } from "@mcode/shared";
 import type { PluginUiSidePaneTab } from "@/plugin-ui/contract.js";
+import type { CompanySiteSidePaneTab } from "@/company-sites/contract.js";
 import type {
   ExtensionLogsSidePaneTab,
   ExtensionViewSidePaneTab,
@@ -636,6 +637,7 @@ export type WorkspaceSidePaneTab =
   | BackgroundBashSidePaneTab
   | BrowserSidePaneTab
   | BrowserPermissionsSidePaneTab
+  | CompanySiteSidePaneTab
   | GitSidePaneTab
   | CodeViewerSidePaneTab
   | TreemappingSidePaneTab
@@ -660,7 +662,7 @@ export type WorkspaceSidePaneTab =
   | AttachmentPreviewSidePaneTab;
 
 /**
- * Browser/browser-use 的页面与 CDP 生命周期依赖 `<webview>` 持续连接 DOM。
+ * Browser/browser-use 与公司网址的页面生命周期依赖 `<webview>` 持续连接 DOM。
  * 面板折叠或切到其它对话时仍必须后台挂载，只有显式关闭 tab 才能销毁页面状态。
  */
 export function shouldMountSidePaneContent(
@@ -670,7 +672,11 @@ export function shouldMountSidePaneContent(
   return (
     isVisible ||
     tabs.some(
-      (tab) => tab.type === "browser" || tab.type === "browser-use" || tab.type === "bash-output",
+      (tab) =>
+        tab.type === "browser" ||
+        tab.type === "browser-use" ||
+        tab.type === "company-site" ||
+        tab.type === "bash-output",
     )
   );
 }
@@ -1257,6 +1263,8 @@ export function isSidePaneTabVisibleInScope(
     case "extension-view":
     // 扩展日志同样是工作区级（§16.8）。
     case "extension-logs":
+    // 公司网址不属于某个对话：切换对话、草稿或资料库时都在。
+    case "company-site":
     case "plugin-market":
     case "treemapping":
       return true;
@@ -2044,23 +2052,27 @@ export function activateExtensionViewSidePane(
   return activateSidePaneTab(current, { ...tab, openedAt: tab.openedAt ?? Date.now() });
 }
 
-function isAppScopedExtensionViewTab(tab: WorkspaceSidePaneTab): tab is ExtensionViewSidePaneTab {
+/** 跟着当前工作区走的标签：app 作用域的扩展视图，和公司网址（留在旧工作区会卸载页面，丢掉正在编辑的内容）。 */
+function isWorkspaceFollowingTab(
+  tab: WorkspaceSidePaneTab,
+): tab is ExtensionViewSidePaneTab | CompanySiteSidePaneTab {
+  if (tab.type === "company-site") return true;
   return tab.type === "extension-view" && tab.appScoped === true && !tab.input;
 }
 
 /**
- * 切换工作区时移动 app 作用域的扩展视图标签（docs/plugins/extension-host.md §18.1 H5）。
+ * 切换工作区时移动跟随标签（docs/plugins/extension-host.md §18.1 H5、docs/ui/side-pane-tabs.md「公司网址标签」）。
  * 这些标签任一时刻只在当前工作区的侧栏记录里：从旧记录移走（previous），接到新记录末尾并改记归属（next）。
  * 只移动不复制，所以在任一工作区关掉它就是关掉了，回到旧工作区不会再出现。
  * 标签对象与 id 不变，内容不卸载，实例 id 不变。新记录原来的当前标签不变；新记录为空时移来的第一个标签是当前标签。
  * 没有要移动的标签时返回 null。
  */
-export function moveAppScopedExtensionViewTabs(
+export function moveWorkspaceFollowingTabs(
   previous: WorkspaceSidePaneState | null,
   next: WorkspaceSidePaneState | null,
   workspaceKey: string | null,
 ): { previous: WorkspaceSidePaneState | null; next: WorkspaceSidePaneState | null } | null {
-  const moving = (previous?.tabs ?? []).filter(isAppScopedExtensionViewTab);
+  const moving = (previous?.tabs ?? []).filter(isWorkspaceFollowingTab);
   if (moving.length === 0) return null;
   const remaining = moving.reduce<WorkspaceSidePaneState | null>(
     (state, tab) => closeSidePaneTab(state, tab.id),

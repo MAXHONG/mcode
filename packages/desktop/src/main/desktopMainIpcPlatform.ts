@@ -16,6 +16,7 @@ import {
   webRemoteControlWorkspaceTargetsSchema,
   type DesktopCommandId,
   type ApplicationIconRequest,
+  type CompanySite,
   type Locale,
   type LoadCliMcpFromUserDirectoryRequest,
   type MigrateLegacyCommonMcpRequest,
@@ -128,6 +129,8 @@ export function registerPlatformIpcHandlers(options: {
   reportBrowserScreenshotSurfaceReady?: ReportBrowserScreenshotSurfaceReady;
   /** Browser tab 关闭、挂起、恢复与跨重启 shell IPC。 */
   browserViewResidencyHandlers?: BrowserViewResidencyIpcHandlers;
+  /** 从 Chrome 导入时要跳过的公司网址；每次导入时现读设置。 */
+  loadCompanySites: () => Promise<readonly CompanySite[]>;
 }) {
   ipcMain.handle(PlatformChannels.UpdateDataBaseDir, (event, payload: unknown) => {
     const win = BrowserWindow.fromWebContents(event.sender);
@@ -201,6 +204,7 @@ export function registerPlatformIpcHandlers(options: {
     options.attachBrowserGuest,
     options.updateBrowserGuestViewport,
     options.logger,
+    options.loadCompanySites,
     options.reportBrowserScreenshotSurfaceReady,
     options.browserViewResidencyHandlers,
   );

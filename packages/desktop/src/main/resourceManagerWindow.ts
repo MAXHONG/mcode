@@ -14,6 +14,7 @@ import {
   type ResourceUsageSnapshot,
   type McodeProvider,
 } from "@mcode/shared";
+import { companySitePopupHost } from "./company-sites/index.js";
 import { logger } from "./logger.js";
 import { configureNetworkCaptureHost, observeNetworkWindow } from "./resourceManagerNetwork.js";
 import { normalizeElectronCpuToMachinePercent } from "./electronCpuNormalization.js";
@@ -368,7 +369,9 @@ function collectElectronProcesses(): ResourceUsageProcess[] {
     push(
       baseProcess(
         rendererPid,
-        formatMcodeRendererProcessName(win.getTitle() || `Window ${win.id}`),
+        companySitePopupHost(win)
+          ? buildAuxiliaryRendererName(win.webContents)
+          : formatMcodeRendererProcessName(win.getTitle() || `Window ${win.id}`),
         "renderer",
         cpuPercent,
         memoryBytes,

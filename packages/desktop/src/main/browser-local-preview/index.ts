@@ -6,6 +6,11 @@ import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from "
 import { Readable } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { BROWSER_LOCAL_PREVIEW_SCHEME, PlatformChannels } from "@mcode/shared";
+import {
+  assertCompanySiteNavigation,
+  isCompanySiteContents,
+  withoutNavigationUrl,
+} from "@desktop/main/company-sites/index.js";
 import type { BrowserLocalPreviewContract } from "@desktop/main/browser-local-preview/contract.js";
 
 export const BROWSER_LOCAL_PREVIEW_PRIVILEGES = {
@@ -288,10 +293,12 @@ export function installBrowserLocalPreview(
       event.senderFrame !== event.sender.mainFrame ||
       !guest ||
       guest.hostWebContents !== event.sender ||
-      guest.session !== browserSession
+      (guest.session !== browserSession && !isCompanySiteContents(guest))
     ) {
       throw new Error("Browser navigation owner mismatch");
     }
+    const isCompanySite = isCompanySiteContents(guest);
+    if (isCompanySite) assertCompanySiteNavigation(guest, payload.url);
     const protocol = new URL(payload.url).protocol;
     if (
       !["about:", "data:", "file:", "http:", "https:", `${BROWSER_LOCAL_PREVIEW_SCHEME}:`].includes(
@@ -308,7 +315,7 @@ export function installBrowserLocalPreview(
       if (isCurrent()) await guest.loadURL(url);
     } catch (error) {
       // 被新导航取代的文件错误也不能回写 UI，避免新页面已经成功却被旧错误覆盖。
-      if (isCurrent()) throw error;
+      if (isCurrent()) throw isCompanySite ? withoutNavigationUrl(error) : error;
     }
   });
   // 宿主的特权动作（外部打开、设计写回）用这里还原源文件；guest 页面不是 BrowserWindow 的 webContents，调用会被拒绝。

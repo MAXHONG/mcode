@@ -9,6 +9,7 @@ import { cn } from "@/components/lib/utils.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { useWebElementPicker } from "@/hooks/useWebElementPicker.js";
 import type { WebElementRect } from "@/lib/webElementContext.js";
+import { useCompanySiteLinks } from "@/company-sites/links.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { logger } from "@/logger.js";
 import { BrowserSiteSettingsEntry } from "@/browser-use/BrowserSiteSettingsEntry.js";
@@ -170,6 +171,7 @@ export function UnifiedBrowserView({
 }): React.JSX.Element {
   const platform = usePlatform();
   const { intl } = useMcodeIntl();
+  const companySites = useCompanySiteLinks();
   const desktopZoomFactor = useDesktopZoomFactor();
   const effectiveWorkspaceKey = workspaceKey ?? (workspaceIdentity?.trim() || workspacePath);
   const recentVisitsScopeKey = getBrowserVisitScopeKey({
@@ -1207,9 +1209,15 @@ export function UnifiedBrowserView({
   const handleSubmit = useCallback(
     (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
+      // 公司网址改用单独登录的标签页，登录不留在 AI 能用的这个分区里。
+      const url = normalizeBrowserUrl(addressValue);
+      if (url && companySites?.openLink(url)) {
+        setAddressValue(displayBrowserUrl(activeCommittedUrlRef.current));
+        return;
+      }
       void openUrl(addressValue);
     },
-    [addressValue, openUrl],
+    [addressValue, companySites, openUrl],
   );
 
   const handleGoBack = useCallback(() => {

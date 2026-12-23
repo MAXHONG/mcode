@@ -30,6 +30,11 @@ import { SidePaneTerminalPane } from "@/SidePaneTerminalPane.js";
 import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
 import { WorkspaceSidePaneToggleButton } from "@/WorkspaceSidePaneToggleButton.js";
 import {
+  CompanySiteView,
+  isCompanySiteTab,
+  type CompanySitePageChange,
+} from "@/company-sites/index.js";
+import {
   SIDE_PANE_FULL_VIEW_CONVERSATION_TAB_VALUE,
   SidePaneFullViewConversationTab,
   SidePaneFullViewToggleButton,
@@ -316,6 +321,11 @@ export function AnimatedSidePanePanel({
   isMacDesktop,
   isVisible,
   sidePaneState,
+  companySitesOnly = false,
+  onCompanySitePageChange,
+  onCompanySiteDownloadOnly,
+  onRevealCompanySite,
+  onExpandCompanySite,
   recentClosedSidePaneTabs,
   isBrowserOpen,
   supportsEmbeddedBrowser = true,
@@ -406,6 +416,13 @@ export function AnimatedSidePanePanel({
   isMacDesktop?: boolean;
   isVisible: boolean;
   sidePaneState: WorkspaceSidePaneState | null;
+  /** 资料库里只显示公司网址标签页，其他标签属于对话。 */
+  companySitesOnly?: boolean;
+  onCompanySitePageChange: (tabId: string, change: CompanySitePageChange) => void;
+  onCompanySiteDownloadOnly: (tabId: string) => void;
+  onRevealCompanySite: (tabId: string) => void;
+  /** 把面板展开到能放下登录框；已经展开时不传。 */
+  onExpandCompanySite?: () => void;
   recentClosedSidePaneTabs: RecentClosedSidePaneTab[];
   isBrowserOpen: boolean;
   supportsEmbeddedBrowser?: boolean;
@@ -503,7 +520,7 @@ export function AnimatedSidePanePanel({
     : screenshotSurfaceRequest
       ? findScreenshotSurfaceTabForRender(tabs, screenshotSurfaceRequest)
       : undefined;
-  const visibleTabs = useMemo(
+  const currentTaskTabs = useMemo(
     () =>
       getVisibleSidePaneTabs(tabs, {
         workspaceKey,
@@ -513,8 +530,23 @@ export function AnimatedSidePanePanel({
       }),
     [sidePaneOwnerId, tabs, workspaceKey, pluginUiTarget.sessionId, pluginUiWorkspaceKey],
   );
+  const visibleTabs = useMemo(
+    () => (companySitesOnly ? currentTaskTabs.filter(isCompanySiteTab) : currentTaskTabs),
+    [companySitesOnly, currentTaskTabs],
+  );
   // 「当前对话」与标签栏可见性共用 scope 判定；后台对话的 guest 据此由 main 静音。
-  const currentTaskTabIds = useMemo(() => new Set(visibleTabs.map((tab) => tab.id)), [visibleTabs]);
+  const currentTaskTabIds = useMemo(
+    () => new Set(currentTaskTabs.map((tab) => tab.id)),
+    [currentTaskTabs],
+  );
+  // 调整标签顺序会移动页面节点，webview 一离开 DOM 就会重新加载；公司网址按打开顺序单独渲染，位置不变。
+  const companySiteTabs = useMemo(
+    () =>
+      tabs
+        .filter(isCompanySiteTab)
+        .sort((left, right) => (left.openedAt ?? 0) - (right.openedAt ?? 0)),
+    [tabs],
+  );
   const activeTabId = sidePaneState?.activeTabId ?? "";
   const visibleActiveTabId = visibleTabs.some((tab) => tab.id === activeTabId)
     ? activeTabId
@@ -536,6 +568,14 @@ export function AnimatedSidePanePanel({
     fullView?.onSelectSurface("side-pane");
     onActivateTab(tabId);
   };
+  // 资料库里“关闭其他 / 全部”只管看得见的公司网址，不动藏在后面的对话标签。
+  const closeOtherTabs = companySitesOnly
+    ? (tabId: string) =>
+        visibleTabs.filter((tab) => tab.id !== tabId).forEach((tab) => onCloseTab(tab.id))
+    : onCloseOtherTabs;
+  const closeAllTabs = companySitesOnly
+    ? () => visibleTabs.forEach((tab) => onCloseTab(tab.id))
+    : onCloseAllTabs;
   const [marketReturnTarget, setMarketReturnTarget] = useState<{
     workspaceKey: string;
     ownerId: string | null;
@@ -744,7 +784,7 @@ export function AnimatedSidePanePanel({
     };
   }, [visibleActiveTabId, visibleTabs]);
 
-  const addTabButton = (
+  const addTabButton = companySitesOnly ? null : (
     <Button
       type="button"
       variant="ghost"
@@ -928,7 +968,7 @@ export function AnimatedSidePanePanel({
     <SidePaneTabOverview
       tabs={visibleTabs}
       activeTabId={visibleActiveTabId}
-      recentClosedTabs={recentClosedSidePaneTabs}
+      recentClosedTabs={companySitesOnly ? [] : recentClosedSidePaneTabs}
       labels={{
         title: intl.formatMessage({ id: "sidePane.tabOverview" }),
         searchPlaceholder: intl.formatMessage({
@@ -942,6 +982,7 @@ export function AnimatedSidePanePanel({
         closeTab: (title) => intl.formatMessage({ id: "sidePane.closeTab" }, { title }),
         relativeTime: (timestamp) => formatTaskRelativeTime(timestamp, intl),
         browserTitle: intl.formatMessage({ id: "browser.title" }),
+        companySiteTitle: intl.formatMessage({ id: "companySites.title" }),
         reviewTitle: intl.formatMessage({ id: "sidePane.review" }),
         agentReviewTitle: intl.formatMessage({ id: "sidePane.agentReview" }),
         repositoryReviewTitle: intl.formatMessage({ id: "sidePane.repositoryReview" }),
@@ -1127,8 +1168,8 @@ export function AnimatedSidePanePanel({
                                   isActive={tab.id === contentActiveTabId}
                                   onActivateTab={activateSidePaneTab}
                                   onCloseTab={onCloseTab}
-                                  onCloseOtherTabs={onCloseOtherTabs}
-                                  onCloseAllTabs={onCloseAllTabs}
+                                  onCloseOtherTabs={closeOtherTabs}
+                                  onCloseAllTabs={closeAllTabs}
                                   canCloseOtherTabs={visibleTabs.length > 1}
                                 />
                               );
@@ -1174,7 +1215,25 @@ export function AnimatedSidePanePanel({
                   {fullView && !hasVisibleTabs ? (
                     <div className="absolute inset-0 z-10">{openTabLauncher}</div>
                   ) : null}
+                  {companySiteTabs.map((tab) => (
+                    <TabsContent
+                      key={tab.id}
+                      value={tab.id}
+                      forceMount
+                      className="relative z-10 h-full min-h-0 bg-background data-[state=inactive]:hidden"
+                    >
+                      <CompanySiteView
+                        tab={tab}
+                        isVisible={isVisible && tab.id === contentActiveTabId}
+                        onPageChange={onCompanySitePageChange}
+                        onDownloadOnly={onCompanySiteDownloadOnly}
+                        onReveal={onRevealCompanySite}
+                        onExpand={onExpandCompanySite}
+                      />
+                    </TabsContent>
+                  ))}
                   {tabs.map((tab) => {
+                    if (tab.type === "company-site") return null;
                     if (
                       (tab.type === "browser" || tab.type === "browser-use") &&
                       !shouldMountBrowserTabGuest(tab)

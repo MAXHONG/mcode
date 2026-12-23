@@ -52,6 +52,8 @@ guest 页面发起请求
 
 弹窗时序：request handler 挂起 callback → main 经 IPC 通知主窗口 renderer → 内置浏览器面板内渲染弹窗（同 origin+权限去重单弹，复用 pluginSandbox 的 inflight 模式）→ 用户操作或 20s 超时 → renderer 回传 main → callback → 页面拿到结果。面板不可见时弹窗无法交互，20s 超时自然拒绝——agent 后台跑的页面天然被拒，无需特殊分支。
 
+2026-12-23 起，同一套策略也装在[公司网址标签页](./2026-12-23-company-sites-spec.md)的分区上。那边的审计日志不带 origin；从公司网址弹出的小窗口发起的请求，显示在它所属的主窗口和标签页上：主窗口切到前面，标签页自动激活，答完再回到小窗口。
+
 ## 权限分级表
 
 | 级别 | 权限 | 记忆策略 |
@@ -110,6 +112,7 @@ guest 页面发起请求
 - 持久层：独立 JSON（`embedded-browser-site-permissions.json`，main 原子读写），结构 `{ [origin]: { [permission]: "allow" | "deny" } }`，未记录 = 询问。不进全局 settings，避免与跨窗口广播耦合。
 - 内存层：main 进程 `sessionAllow`（仅本次允许）+ `inflight`（同 origin+权限去重）。
 - 「仅本次」作用域 = 本次应用运行期间。
+- 公司网址分区的答复单独存在 `company-sites-site-permissions.json`，内存层也分开，两边互不影响。它不出现在「站点权限」设置标签页，退出公司网址的登录时，两层一起清掉。
 
 ## 站点权限的数据清理
 

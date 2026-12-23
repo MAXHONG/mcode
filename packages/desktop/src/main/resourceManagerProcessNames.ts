@@ -2,6 +2,7 @@ import { BrowserWindow } from "electron";
 import type { WebContents } from "electron";
 import { basename } from "node:path";
 import { formatMcodeRendererProcessName } from "@mcode/shared";
+import { isCompanySiteContents } from "./company-sites/index.js";
 
 /** 资源管理器里非 BrowserWindow 自带 renderer（WebContentsView / DevTools / webview）的显示名 */
 
@@ -39,6 +40,10 @@ function pickWindowLabel(win: BrowserWindow | null): string | null {
 export function buildAuxiliaryRendererName(contents: WebContents): string {
   const type = contents.getType();
   const contentsId = contents.id;
+  // 公司网址的标题和主机名不进进程列表。
+  if (isCompanySiteContents(contents)) {
+    return formatMcodeRendererProcessName(`company-site-${contentsId}`);
+  }
   const title = normalizeProcessLabel(contents.getTitle());
   const url = normalizeProcessLabel(contents.getURL());
   const ownerWindow = BrowserWindow.fromWebContents(contents);

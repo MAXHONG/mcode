@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { XIcon } from "lucide-react";
+import { CompanySiteLauncherSection, useOpenClickedLink } from "@/company-sites/index.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { Button } from "@/components/ui/button.js";
 import { SidePaneLauncherRow } from "@/plugin-ui/index.js";
@@ -23,9 +24,11 @@ export function NewTabLauncher(props: NewTabLauncherProps) {
       })
     : null;
   const visits = useBrowserRecentVisits(scopeKey);
+  // 输入框和最近访问里的公司网址都改用单独登录的标签页。
+  const openUrl = useOpenClickedLink(props.onOpenBrowserUrl);
   return (
     <>
-      <NewTabSearch {...props} visits={visits} />
+      <NewTabSearch {...props} onOpenBrowserUrl={openUrl} visits={visits} />
       <section className="min-w-0" aria-label={message("open")} data-testid="new-tab-tools">
         <div className="mb-2 flex items-center justify-between pl-2">
           <h2 className="text-ui-lg font-semibold text-foreground">{message("open")}</h2>
@@ -43,6 +46,7 @@ export function NewTabLauncher(props: NewTabLauncherProps) {
           ))}
         </div>
       </section>
+      <CompanySiteLauncherSection />
       {props.supportsBrowser && visits.length > 0 ? (
         <section className="min-w-0" data-testid="new-tab-recent">
           <h2 className="mb-3 pl-2 text-ui-lg font-semibold text-foreground">
@@ -60,7 +64,7 @@ export function NewTabLauncher(props: NewTabLauncherProps) {
                 <button
                   type="button"
                   className="flex w-full min-w-0 flex-col items-center gap-2 rounded-xl text-center"
-                  onClick={() => props.onOpenBrowserUrl(visit.url)}
+                  onClick={() => openUrl(visit.url)}
                   title={visit.url}
                 >
                   <div className="flex aspect-[4/3] w-full items-center justify-center rounded-xl bg-surface group-hover:bg-surface-hover">

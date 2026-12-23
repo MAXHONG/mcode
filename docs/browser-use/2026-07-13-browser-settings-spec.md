@@ -10,6 +10,7 @@
 4. “清除浏览器缓存”清理内置浏览器分区的 HTTP cache、Cache Storage、Service Worker 和 shader cache，保留 Cookie、LocalStorage 与 IndexedDB。
 5. “清除全部浏览器数据”作为次级危险操作，二次确认后清理内置浏览器分区的全部站点数据。
 6. Browser 数据操作按钮与设置页同层级的 Terminal font 操作控件统一使用 `lg` 尺寸：高度 `32px`、`rounded-lg`；不同操作仍通过 outline/destructive 语义区分，不以尺寸制造层级差异。
+7. [公司网址标签页](./2026-12-23-company-sites-spec.md)（2026-12-23）：设置里保存公司网址，并可单独“退出公司网址的登录”，只清这个分区。“清除全部浏览器数据”两个分区都清；“清除浏览器缓存”只清通用分区。从 Chrome 导入时跳过公司网址的 Cookie 和 LocalStorage，包括写在上级域名上的 Cookie，以及钉钉、飞书整个域名（含登录页）。
 
 内置浏览器分区继续使用 `persist:mcode-embedded-browser`。数据管理属于桌面宿主能力；Web/手机设置页保留相同信息结构，但操作项禁用并提示需在桌面端完成，不在 relay、desktop main 之外创建新的 Browser Use runtime 或业务状态。
 

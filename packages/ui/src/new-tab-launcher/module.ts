@@ -4,7 +4,7 @@
  */
 export const newTabLauncherModule = {
   id: "new-tab-launcher",
-  requires: ["ui", "shared", "plugin-ui"],
+  requires: ["ui", "shared", "plugin-ui", "company-sites-ui"],
   provides: ["new-tab-launcher"],
   publicEntrypoints: ["index.ts", "contract.ts"],
 } as const;

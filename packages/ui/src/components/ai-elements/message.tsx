@@ -77,6 +77,7 @@ import {
   type MarkdownImageProps,
 } from "@/components/ai-elements/markdown-image.js";
 import { STREAMDOWN_CONTROLS } from "@/components/ai-elements/streamdown-controls.js";
+import { useCompanySiteLinks } from "@/company-sites/links.js";
 import { resolveMessageLinkOpenTarget } from "@/embeddedBrowserHelpers.js";
 import { buildFileLinkLineFocus, type CodeViewerSource } from "@/lib/codeViewer.js";
 import { persistLastSelectedEditorId } from "@/lib/editorPreference.js";
@@ -1552,15 +1553,18 @@ function MessageExternalLink({
 }: MessageExternalLinkProps) {
   const { intl } = useMcodeIntl();
   const platform = useOptionalPlatform();
+  const companySites = useCompanySiteLinks();
   const handleOpen = useCallback(
     (options: { forceExternal?: boolean; forceInApp?: boolean } = {}) => {
+      // 公司网址用单独登录的标签页打开，不论左键还是菜单里的“用 Mcode 打开”；网址不进日志。
+      if (!options.forceExternal && companySites?.openLink(href)) return;
       // 交互语义：本机/私网白名单只决定左键单击的默认目标；右键的两个打开动作各自强制一个目标。
       // 菜单「打开」过去复用左键默认行为，公网链接（如飞书文档）两项都会跳系统浏览器。
       const target = resolveMessageLinkOpenTarget({ href, ...options });
       logger.debug("[MessageExternalLink] 打开 Markdown 外链", {
         forceExternal: Boolean(options.forceExternal),
         forceInApp: Boolean(options.forceInApp),
-        href,
+        ...(companySites?.isCompanySite(href) ? {} : { href }),
         target,
       });
 
@@ -1573,7 +1577,7 @@ function MessageExternalLink({
 
       platform.openExternal(href);
     },
-    [href, onOpenExternalUrl, platform],
+    [companySites, href, onOpenExternalUrl, platform],
   );
   const handleClick = useCallback(
     (event: ReactMouseEvent<HTMLButtonElement>) => {

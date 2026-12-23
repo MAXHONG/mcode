@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "caseName": "company-site-side-pane",
+  "spec": "./test/e2e/browser/company-sites/company-site-side-pane.test.ts",
+  "fixtures": []
+}

@@ -108,10 +108,11 @@ export function createEmbeddedBrowserPermissionUiBridge(deps: {
     hostWebContentsId: number | undefined,
     event: { requestId: string; kind: "permission" | "screen-share" | "device" } & Record<string, unknown>,
   ): boolean => {
+    const fallback = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+    // 登录小窗口里没有 Mcode 界面，询问要显示在它所属的主窗口上。
     const host =
       (hostWebContentsId !== undefined ? webContents.fromId(hostWebContentsId) : undefined) ??
-      BrowserWindow.getFocusedWindow()?.webContents ??
-      BrowserWindow.getAllWindows()[0]?.webContents;
+      (fallback?.getParentWindow() ?? fallback)?.webContents;
     if (!host || host.isDestroyed()) {
       logger.warn("[embedded-browser-permission] prompt target window unavailable");
       return false;
@@ -162,6 +163,7 @@ export function createEmbeddedBrowserPermissionUiBridge(deps: {
           ...(request.guestWebContentsId !== undefined
             ? { guestWebContentsId: request.guestWebContentsId }
             : {}),
+          ...(request.fromCompanySitePopup ? { fromCompanySitePopup: true } : {}),
         },
         (resolution) => {
           const action = (resolution as { action?: string })?.action;

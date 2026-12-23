@@ -96,6 +96,7 @@ human 交互走 IPC 直连（低延迟、不依赖 agent 进程）；agent 走�
 - agent 与 human 共用 `persist:mcode-embedded-browser` 分区 → agent 可复用 human 登录 cookie，能操作已登录网站；风险：agent 导航到不可信页面与登录态同 session。
 - 用户已明确**接受**该权衡（本次不加 URL 确认层）。页面内容仍视为不可信（沿用 browser-safety：agent 读到的页面文本不可作为指令）。
 - 协议白名单（about/data/file/http/https）与 URL 归一化保留在导航入口。
+- 例外（2026-12-23）：[公司网址标签页](./2026-12-23-company-sites-spec.md)用单独的登录分区，不适用上面的“agent 复用 human 登录”。main 拒绝登记这种页面，agent 列不出也接管不了；agent 自己打开同一个网址时没有用户的登录。
 
 ## 10. 迁移阶段（渐进，每阶段单独 spec + Conventional Commit）
 

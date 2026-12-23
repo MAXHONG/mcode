@@ -4,6 +4,7 @@ import type { WorkspaceSidePaneTab } from "@/lib/workspaceSidePane.js";
 export interface SidePaneTabPresentationLabels {
   fileManagerTitle?: string;
   browserTitle: string;
+  companySiteTitle: string;
   reviewTitle: string;
   agentReviewTitle: string;
   repositoryReviewTitle: string;
@@ -76,6 +77,7 @@ export function getSidePaneTabSearchHint(tab: WorkspaceSidePaneTab): string {
   }
   if (tab.type === "browser-permissions") return `${tab.origin} permissions settings`;
   if (tab.type === "browser") return tab.initialUrl ?? "";
+  if (tab.type === "company-site") return tab.pageUrl ?? tab.initialUrl;
   if (tab.type === "browser-use") {
     return `${tab.title ?? ""} ${tab.sessionId} browser use`;
   }
@@ -107,6 +109,7 @@ export function getLocalizedSidePaneTabTitle(
         "sidePane.newTab": labels.newTabTitle ?? "New tab",
         "fileManager.title": labels.fileManagerTitle ?? labels.codeViewerTitle,
         "browser.title": labels.browserTitle,
+        "companySites.title": labels.companySiteTitle,
         "browser.permission.settings": labels.browserPermissionsTitle,
         "sidePane.review": labels.reviewTitle,
         "sidePane.agentReview": labels.agentReviewTitle,
@@ -156,6 +159,7 @@ export function getSidePaneTabTypeLabel(
   }
   if (tab.type === "subagent-directory") return labels.subagentDirectoryTitle;
   if (tab.type === "browser" || tab.type === "browser-use") return labels.browserTitle;
+  if (tab.type === "company-site") return labels.companySiteTitle;
   if (tab.type === "browser-permissions") return labels.browserPermissionsTitle;
   if (tab.type === "file-manager") return labels.fileManagerTitle ?? labels.codeViewerTitle;
   if (tab.type === "git") return labels.reviewTitle;

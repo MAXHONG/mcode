@@ -1,5 +1,5 @@
 import type { AppSettings } from "@mcode/shared";
-import { ServiceChannels } from "@mcode/shared";
+import { omitCompanySites, ServiceChannels } from "@mcode/shared";
 import { createServiceDescriptor } from "../descriptors.js";
 
 /** Host 私有装配端口：只读取本机已提交目录，禁止递归读取设置或网络。 */
@@ -32,3 +32,24 @@ export interface ISettingService {
 }
 
 export const ISettingService = createServiceDescriptor<ISettingService>(ServiceChannels.Setting);
+
+/** 手机远控用的设置服务：公司网址可能是内网地址，只留在电脑上，不给手机看，也不让手机改。 */
+export function createMobileSettingService(base: ISettingService): ISettingService {
+  return {
+    // 逐个转发：远程工作区里 base 是 RPC 代理，展开它得到的是空对象。
+    updateDataBaseDir: (newDir) => base.updateDataBaseDir(newDir),
+    getUserInstructions: () => base.getUserInstructions(),
+    saveUserInstructions: (content) => base.saveUserInstructions(content),
+    get: async () => omitCompanySites(await base.get()),
+    async update(patch, expectedAccountSettings) {
+      if ("companySites" in patch) {
+        throw Object.assign(new Error("Company sites can only be changed on the computer"), {
+          kind: "feature_disabled" as const,
+        });
+      }
+      await (expectedAccountSettings
+        ? base.update(patch, expectedAccountSettings)
+        : base.update(patch));
+    },
+  };
+}

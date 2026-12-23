@@ -17,6 +17,7 @@ import {
   testId,
 } from "@mcode/shared/test-ids";
 import { Button } from "@/components/ui/button.js";
+import { useCompanySiteLinks } from "@/company-sites/links.js";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -97,7 +98,7 @@ export function SourceRow({
     >
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="min-w-0 break-words text-ui-base text-foreground">{source.name}</span>
+          <SourceName source={source} />
           {source.syncing ? <PanelChip tone="progress">{text("account.syncing")}</PanelChip> : null}
           {source.readPolicy === "listed" ? <PanelChip>{text("policy.listed")}</PanelChip> : null}
         </div>
@@ -143,6 +144,24 @@ export function SourceRow({
       </div>
       <SourceMenu account={account} source={source} />
     </li>
+  );
+}
+
+/** 来源在公司网址里时，点名称就在 Mcode 里打开；其他来源只能从菜单用浏览器打开。 */
+function SourceName({ source }: { source: ConnectorSource }) {
+  const companySites = useCompanySiteLinks();
+  const { name, url } = source;
+  if (!url || !companySites?.isCompanySite(url)) {
+    return <span className="min-w-0 break-words text-ui-base text-foreground">{name}</span>;
+  }
+  return (
+    <button
+      type="button"
+      className="min-w-0 rounded-sm text-left text-ui-base break-words text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+      onClick={() => companySites.openLink(url)}
+    >
+      {name}
+    </button>
   );
 }
 

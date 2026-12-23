@@ -8,6 +8,7 @@ import type { DynamicWorkflowMode } from "./dynamic-workflow-feature.js";
 import type { EmbeddedBrowserViewportPreference } from "./browser-use/command-metadata.js";
 import type { BrowserUseDefaultBrowser } from "./browser-use/backend.js";
 import type { AppToolSearchMode } from "./app-runtime-preferences.js";
+import type { CompanySite } from "./company-sites/index.js";
 
 // ── Domain types ──
 
@@ -327,6 +328,8 @@ export interface AppSettings {
    * 只影响内置浏览器出口，不影响 Mcode 自身对后端与模型 API 的请求。默认关闭，重启后生效。
    */
   embeddedBrowserAllowInsecureCertificates?: boolean;
+  /** 用户保存的公司网址。可能是内网地址：不写日志，不进反馈打包，不给手机远控。 */
+  companySites?: CompanySite[];
   /** 文件树单击本地 .html 文件时在内置浏览器打开（默认 false：沿用源码预览）。右键「打开」始终是源码预览。 */
   fileTreeHtmlClickOpensBrowser?: boolean;
   /** 用户没在对话里指定浏览器时，Browser Use 默认用内置浏览器（iab）还是用户的 Chrome / Edge。只存本机。 */

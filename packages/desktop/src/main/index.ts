@@ -44,6 +44,7 @@ import {
 } from "./localMediaPreviewProtocol.js";
 import { createDesktopBrowserScreenshotSurfaceCoordinator } from "./browserView/browserScreenshotSurfaceCoordinatorWiring.js";
 import { EMBEDDED_BROWSER_PARTITION } from "./browserDataManager.js";
+import { companySitePopupHost, installCompanySitesSession } from "./company-sites/index.js";
 import { EmbeddedBrowserJavaScriptDialogController } from "./embeddedBrowserJavaScriptDialog.js";
 import {
   browserOperationResetsResizeBaseline,
@@ -2197,7 +2198,11 @@ function resolveFocusedDesktopZoomLevel(): number {
 
 function getApplicationWindowsExcludingCuaIndicator(): BrowserWindow[] {
   return BrowserWindow.getAllWindows().filter(
-    (win) => !win.isDestroyed() && !windowsCuaOperationIndicator.ownsWindow(win),
+    (win) =>
+      !win.isDestroyed() &&
+      !windowsCuaOperationIndicator.ownsWindow(win) &&
+      // 公司网址的登录小窗口里没有 Mcode 界面，不能接收命令和通知。
+      !companySitePopupHost(win),
   );
 }
 
@@ -2871,6 +2876,15 @@ app.whenReady().then(async () => {
   } catch (error) {
     logger.warn("[embedded-browser-permission] policy bootstrap failed:", error);
   }
+  try {
+    await installCompanySitesSession({
+      permissionFilePath: join(app.getPath("userData"), "company-sites-site-permissions.json"),
+      permissionUi: embeddedBrowserPermissionUiBridge,
+      logger,
+    });
+  } catch (error) {
+    logger.warn("[company-sites] session bootstrap failed:", error);
+  }
 
   await hydratePendingPostUpdateReleaseNotes(mainSettingService);
   logWindowsBundledRuntimeIntegrityDiagnostic();
@@ -2969,6 +2983,7 @@ app.whenReady().then(async () => {
     fetchHelpConfig: readHelpConfig,
     updateDataBaseDir: updateDataBaseDirForWindow,
     logger,
+    loadCompanySites: async () => (await mainSettingService.get()).companySites ?? [],
     confirmExecutableFileOpen,
     // CDP-on-guest pivot：renderer `<webview>` dom-ready 上报 guest webContentsId → attach。
     attachBrowserGuest: (key, webContentsId, options) => {

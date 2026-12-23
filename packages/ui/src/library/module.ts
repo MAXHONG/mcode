@@ -8,6 +8,7 @@ export const libraryUiModule = {
     "library-shared",
     "library-service",
     "library-answers",
+    "company-sites-ui",
     "connectors-ui",
     "panel-kit",
     "services",

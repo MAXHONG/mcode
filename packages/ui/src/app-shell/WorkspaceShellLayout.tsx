@@ -82,6 +82,8 @@ import { WebRemoteControlMobileShell } from "@/WebRemoteControlMobileShell.js";
 import { resolveTopOverlayLeadingPaddingClass, WorkspaceHeader } from "@/WorkspaceHeader.js";
 import { WorkspaceSidebar, type SidebarFileTreeOpenRequest } from "@/WorkspaceSidebar.js";
 import { AnimatedSidePanePanel } from "@/app-shell/AnimatedSidePanePanel.js";
+import { CompanySitesProvider, resolveLibraryCompanySiteTabId } from "@/company-sites/index.js";
+import { WorkspaceSidePaneToggleButton } from "@/WorkspaceSidePaneToggleButton.js";
 import {
   findScreenshotSurfaceTabForRender,
   useBrowserScreenshotSurfaceRequest,
@@ -446,6 +448,9 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
   handleOpenGitReview,
   handleToggleSidePane,
   handleOpenBrowserUrl,
+  handleOpenCompanySite,
+  handleCompanySitePageChange,
+  handleCompanySiteDownloadOnly,
   handleOpenCodeViewer,
   handleAutoOpenAssistantPptx,
   handleOpenSubagentSession,
@@ -595,11 +600,18 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
 
   const workspaceSidebarPanelElementRef = useRef<HTMLDivElement | null>(null);
   const conversationPanelElementRef = useRef<HTMLDivElement | null>(null);
+  // 资料库里的右侧面板只显示公司网址；没有打开的公司网址时不显示面板，也不给开关。
+  const hasLibrarySidePane =
+    workspaceMainView === "library" && resolveLibraryCompanySiteTabId(sidePaneState) !== null;
+  // 收藏夹、自动化和插件市场不显示右侧面板。
+  const canShowSidePane = workspaceMainView === "chat" || workspaceMainView === "library";
+  const isSidePaneShown = isSidePaneOpen && (workspaceMainView === "chat" || hasLibrarySidePane);
+  const collapsesWhenNarrow = workspaceMainView === "chat" || isSidePaneShown;
   const conversationAutoCollapseStateRef = useRef({
     handleToggleSidebar,
     handleToggleSidePane,
     isSidebarVisible,
-    isSidePaneOpen,
+    isSidePaneOpen: isSidePaneShown,
     workspaceKey,
   });
   const conversationAutoCollapseResizeTimerRef = useRef<number | null>(null);
@@ -673,7 +685,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
     // 截图 surface 由 browser-use tab 自己的 fixed 承载层提供尺寸，不能再把整个右侧
     // ResizablePanel 撑开；否则自动化页会闪出空白的 tab 栏，且面板过渡期间 guest surface
     // 仍可能被 Chromium 判定为不可合成。
-    open: workspaceMainView === "chat" && isSidePaneOpen,
+    open: isSidePaneShown,
     expandedSize: SIDE_PANE_DEFAULT_EXPANDED_SIZE,
     rememberExpandedSize: true,
     resizeOnInitialVisibleMount: false,
@@ -694,13 +706,13 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       handleToggleSidebar,
       handleToggleSidePane,
       isSidebarVisible,
-      isSidePaneOpen,
+      isSidePaneOpen: isSidePaneShown,
       workspaceKey,
     };
-  }, [handleToggleSidebar, handleToggleSidePane, isSidebarVisible, isSidePaneOpen, workspaceKey]);
+  }, [handleToggleSidebar, handleToggleSidePane, isSidebarVisible, isSidePaneShown, workspaceKey]);
 
   useEffect(() => {
-    if (workspaceMainView !== "chat") {
+    if (!collapsesWhenNarrow) {
       return;
     }
 
@@ -789,7 +801,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       }
       window.removeEventListener("resize", handleWindowResize);
     };
-  }, [workspaceMainView]);
+  }, [collapsesWhenNarrow]);
 
   useEffect(() => {
     workspaceSidebarPanelWidthPxRef.current = workspaceSidebarPanelWidthPx;
@@ -2045,6 +2057,30 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
     isMacFullscreen,
     hasUpdateReady: hasUpdateStatusButton,
   });
+  // 公司网址的登录框比较宽：对话里进完整视图；资料库没有完整视图，收起侧栏并把面板拉到最宽。
+  const expandCompanySite =
+    workspaceMainView === "library"
+      ? () => {
+          if (isSidebarVisible) handleToggleSidebar();
+          // 等侧栏收完、面板组量到最终宽度再拉宽；提前拉宽会按旧宽度给资料库留多余的空间。
+          window.requestAnimationFrame(() => {
+            const transitions = workspaceSidebarPanelElementRef.current?.getAnimations() ?? [];
+            void Promise.allSettled(transitions.map(({ finished }) => finished)).then(() =>
+              window.requestAnimationFrame(() =>
+                window.requestAnimationFrame(() => sidePanePanelRef.current?.resize("100%")),
+              ),
+            );
+          });
+        }
+      : isFullView
+        ? undefined
+        : fullViewController?.enter;
+  const revealCompanySite = (tabId: string) => {
+    if (!canShowSidePane) onWorkspaceMainViewChange("chat");
+    if (!isSidePaneOpen) handleToggleSidePane();
+    fullViewController?.setSurface("side-pane");
+    handleActivateSidePaneTab(tabId);
+  };
   const renderSidePanePanel = (options: { mobileOverlay?: boolean } = {}) => (
     <AnimatedSidePanePanel
       services={services}
@@ -2062,15 +2098,12 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       showWindowControls={!options.mobileOverlay && usesInlineWindowControls}
       // 工作区保活与侧栏动画会保留 DOM；独立 guest 浮层必须同步服从当前页面的展示状态。
       isVisible={
-        isWorkspaceVisible &&
-        workspaceMainView === "chat" &&
-        isSidePaneOpen &&
-        (options.mobileOverlay || isSidePaneVisible)
+        isWorkspaceVisible && isSidePaneShown && (options.mobileOverlay || isSidePaneVisible)
       }
       onCloseSidePane={handleToggleSidePane}
       toggleSidePaneShortcutLabel={toggleSidePaneShortcutLabel}
       fullViewToggle={
-        !options.mobileOverlay && fullViewController
+        !options.mobileOverlay && fullViewController && workspaceMainView === "chat"
           ? {
               active: isFullView,
               onToggle: fullViewController.toggle,
@@ -2090,6 +2123,11 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       }
       fullViewSlotRef={options.mobileOverlay ? undefined : setFullViewSlotElement}
       sidePaneState={sidePaneState}
+      companySitesOnly={workspaceMainView === "library"}
+      onCompanySitePageChange={handleCompanySitePageChange}
+      onCompanySiteDownloadOnly={handleCompanySiteDownloadOnly}
+      onRevealCompanySite={revealCompanySite}
+      onExpandCompanySite={expandCompanySite}
       recentClosedSidePaneTabs={recentClosedSidePaneTabs}
       isBrowserOpen={isBrowserOpen}
       supportsEmbeddedBrowser={supportsEmbeddedBrowser}
@@ -2270,7 +2308,17 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
         <AutomationsMainBreadcrumbFrame
           isDesktop={Boolean(isDesktop)}
           leadingInsetClassName={topOverlayLeadingInsetClassName}
-          showWindowControls={usesInlineWindowControls}
+          // 面板打开时窗控在面板的标签栏里，这里不能再放一组。
+          showWindowControls={usesInlineWindowControls && !isSidePaneVisible}
+          actions={
+            hasLibrarySidePane && !isSidePaneVisible ? (
+              <WorkspaceSidePaneToggleButton
+                isSidePaneOpen={false}
+                onToggleSidePane={handleToggleSidePane}
+                shortcutLabel={toggleSidePaneShortcutLabel}
+              />
+            ) : null
+          }
           sectionLabel={intl.formatMessage({ id: "library.nav.title" })}
           ariaLabel={intl.formatMessage({ id: "settings.breadcrumbLabel" })}
         >
@@ -3139,11 +3187,17 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       isWindowsDesktop={isWindowsDesktop}
       headerTestId={TID_APP_HEADER}
     >
-      {isWebRemoteControlShell ? (
-        renderRemoteShell(wideContent)
-      ) : (
-        <OpenLibraryProvider value={handleOpenLibrary}>{wideContent}</OpenLibraryProvider>
-      )}
+      <CompanySitesProvider
+        isDesktop={Boolean(isDesktop)}
+        isWebRemoteControl={isWebRemoteControlShell}
+        openInPane={canShowSidePane ? handleOpenCompanySite : undefined}
+      >
+        {isWebRemoteControlShell ? (
+          renderRemoteShell(wideContent)
+        ) : (
+          <OpenLibraryProvider value={handleOpenLibrary}>{wideContent}</OpenLibraryProvider>
+        )}
+      </CompanySitesProvider>
     </DesktopWindowFrame>
   );
 });
