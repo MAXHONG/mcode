@@ -1,6 +1,10 @@
 import { formatSheetDate } from "../connectors/driverKit.js";
 import { isObject, type JsonObject, optionalText } from "./shape.js";
 
+/** 勾选框的两种写法；没有勾选的行平台不返回这一格，由读表的地方补上。 */
+const CHECKED = "是";
+export const UNCHECKED = "否";
+
 export interface CellText {
   text: string;
   /** 有内容但没能换成文字：平台只给了人员编号、附件没有读，或者格式不认识。 */
@@ -13,7 +17,7 @@ const DATE_TYPES = new Set(["date", "createdTime", "lastModifiedTime"]);
 /** AI 表格的一个单元格。平台不给姓名、部门名和群名时如实写明，不留空也不猜。 */
 export function cellText(value: unknown, fieldType: string): CellText {
   if (value === null || value === undefined) return EMPTY;
-  if (typeof value === "boolean") return known(value ? "是" : "否");
+  if (typeof value === "boolean") return known(value ? CHECKED : UNCHECKED);
   if (typeof value === "string" || typeof value === "number") {
     return known(DATE_TYPES.has(fieldType) ? dateText(value) : String(value));
   }

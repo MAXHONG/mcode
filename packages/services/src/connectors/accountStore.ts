@@ -1,7 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
-import { ConnectorError, type ConnectorGrantState, type ConnectorIssue } from "@mcode/shared";
+import {
+  ConnectorError,
+  type ConnectorGrantState,
+  type ConnectorIssue,
+  plainLabel,
+} from "@mcode/shared";
 import type { ConnectorsDb } from "./database.js";
 import type { ConnectorIdentity } from "./driver.js";
+
+const MAX_NAME_CHARS = 100;
 
 /** 见 migrations.ts 里的说明。 */
 export type AccountState = "signed-in" | "expired" | "signed-out" | "removed";
@@ -62,7 +69,10 @@ export function requireSignedIn(db: ConnectorsDb, id: string): AccountRow {
   return row;
 }
 
-/** 只存摘要：库文件被拷走也看不出是谁。带上连接器 id，不同产品的相同标识不会撞在一起。 */
+/**
+ * 平台的本人标识只存摘要，用来认回同一个人。姓名和组织要显示在账号卡片上，存的是原文，移除账号时
+ * 清空。带上连接器 id，不同产品的相同标识不会撞在一起。
+ */
 export function identityDigest(connectorId: string, key: string): string {
   return createHash("sha256").update(`${connectorId}\0${key}`).digest("hex");
 }
@@ -135,17 +145,23 @@ export function completeSignIn(
     `UPDATE accounts SET state = 'signed-in', issue = NULL, sync_failures = 0,
       identity_digest = COALESCE(identity_digest, :digest),
       name = COALESCE(:name, name), organization = COALESCE(:organization, organization),
+      created_at = CASE state WHEN 'removed' THEN :now ELSE created_at END,
       grants = :grants, credential_revision = credential_revision + 1,
       sync_requested_at = :now, sync_request = 'all', updated_at = :now
     WHERE id = :id`,
   ).run({
     id,
     digest: login.digest,
-    name: login.identity.name,
-    organization: login.identity.organization,
+    name: labelOf(login.identity.name),
+    organization: labelOf(login.identity.organization),
     grants: JSON.stringify(grants),
     now,
   });
+}
+
+/** 平台给的名字；只剩看不见的字符时当作没有给。 */
+function labelOf(value: string | null): string | null {
+  return (value && plainLabel(value, MAX_NAME_CHARS)) || null;
 }
 
 /** 退出登录或移除。已经是这个状态时也一样处理，可以重复调用。 */
@@ -155,16 +171,28 @@ export function endAccount(
   state: "signed-out" | "removed",
   now: number,
 ): void {
-  // 移除后再次连接应该像新账号一样，不带着以前的设置。
+  // 移除后再次连接应该像新账号一样，不带着以前的设置；姓名和组织也不留在库里。
   const reset =
-    state === "removed" ? ", paused = 0, platform_search = 1, monthly_budget = NULL" : "";
+    state === "removed"
+      ? `, paused = 0, platform_search = 1, monthly_budget = NULL, name = NULL,
+        organization = NULL`
+      : "";
+  // 退出后记住原来有哪些授权，重新登录时照样申请；否则可选的那几项会悄悄少掉。
+  const row = getAccount(db, id);
+  const grants = state === "removed" || !row ? [] : endedGrants(row);
   db.prepare(
-    `UPDATE accounts SET state = :state, issue = NULL, grants = '[]',
+    `UPDATE accounts SET state = :state, issue = NULL, grants = :grants,
       credential_revision = credential_revision + 1,
       sync_requested_at = NULL, sync_request = NULL, next_sync_at = NULL, synced_at = NULL,
       updated_at = :now${reset}
     WHERE id = :id`,
-  ).run({ id, state, now });
+  ).run({ id, state, grants: JSON.stringify(grants), now });
+}
+
+function endedGrants(row: Pick<AccountRow, "grants">): ConnectorGrantState[] {
+  return readGrants(row)
+    .filter(({ state }) => state !== "missing")
+    .map(({ id }) => ({ id, state: "expired" }));
 }
 
 /** 平台明确说登录失效。期间已经重新登录的不受影响。 */
@@ -199,24 +227,29 @@ export function holdAccount(
   ).run({ id, revision, now, issue: JSON.stringify(issue), retryAt: issue.retryAt });
 }
 
-/** 返回是否真的有变化。 */
+/** 返回有没有变化；restored 表示有一项恢复了，以前因为它读不到的文档可以再试。 */
 export function recordGrants(
   db: ConnectorsDb,
   id: string,
   revision: number,
   states: readonly ConnectorGrantState[],
   now: number,
-): boolean {
+): { changed: boolean; restored: boolean } {
   const row = getAccount(db, id);
-  if (!row || row.state !== "signed-in" || row.credential_revision !== revision) return false;
+  const unchanged = { changed: false, restored: false };
+  if (!row || row.state !== "signed-in" || row.credential_revision !== revision) return unchanged;
   const grants = JSON.stringify(mergeGrants(row, states));
-  if (grants === row.grants) return false;
+  if (grants === row.grants) return unchanged;
+  const before = new Map(readGrants(row).map((grant) => [grant.id, grant.state]));
   db.prepare("UPDATE accounts SET grants = :grants, updated_at = :now WHERE id = :id").run({
     id,
     grants,
     now,
   });
-  return true;
+  const restored = states.some(
+    ({ id: grant, state }) => state === "granted" && before.get(grant) !== "granted",
+  );
+  return { changed: true, restored };
 }
 
 export function pauseAccount(db: ConnectorsDb, id: string, paused: boolean, now: number): void {

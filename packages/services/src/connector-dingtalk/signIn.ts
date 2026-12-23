@@ -33,6 +33,7 @@ export class SignIn {
   /** 用户这次勾选的，按固定顺序；doc 在最前面。 */
   private readonly requested: GrantService[];
   private readonly secrets: ConnectorSecrets = {};
+  private identity: ConnectorIdentity = { key: null, name: null, organization: null };
 
   constructor(
     private readonly mcpOrigin: string,
@@ -49,20 +50,22 @@ export class SignIn {
     const supplementing = existing !== undefined && !this.requested.includes("doc");
     this.prompter.working();
     const doc = supplementing ? existing : await this.signInToDocuments();
+    this.identity = await this.identify(doc);
     const separate: GrantService[] = [];
     for (const service of this.requested) {
       if (service === "doc") continue;
       if (await this.accepts(service, doc.accessToken)) this.secrets[service] = { kind: "shared" };
       else separate.push(service);
     }
-    const { latest, failure } = await this.authorizeEach(separate);
+    const failure = await this.authorizeEach(separate);
     // 只是补授权却一项也没补上，就是失败；doc 刚登录成功时，少几项照常完成。
     if (failure && supplementing && Object.keys(this.secrets).length === 0) throw failure;
     return {
-      identity: await this.identify((supplementing && latest) || doc),
+      identity: this.identity,
       grants: grantStates({ ...this.current, ...this.secrets }),
       secrets: this.secrets,
       note: null,
+      ...(failure ? { issue: failure.toIssue() } : {}),
     };
   }
 
@@ -118,10 +121,7 @@ export class SignIn {
   }
 
   /** 逐项打开浏览器。用户拒绝或某一项失败时继续下一项，缺的以后可以再补。 */
-  private async authorizeEach(
-    services: readonly GrantService[],
-  ): Promise<{ latest: ServiceCredential | null; failure: ConnectorError | null }> {
-    let latest: ServiceCredential | null = null;
+  private async authorizeEach(services: readonly GrantService[]): Promise<ConnectorError | null> {
     let failure: ConnectorError | null = null;
     const total = this.requested.length;
     const before = total - services.length;
@@ -129,11 +129,12 @@ export class SignIn {
       const position = before + index + 1;
       const title = grantTitle(service);
       try {
-        latest = await this.authorize(service, {
+        const credential = await this.authorize(service, {
           "zh-CN": `第 ${position} 项，共 ${total} 项：${title["zh-CN"]}`,
           "en-US": `Step ${position} of ${total}: ${title["en-US"]}`,
         });
-        this.secrets[service] = own(latest);
+        await this.confirmSamePerson(credential);
+        this.secrets[service] = own(credential);
       } catch (error) {
         this.context.signal.throwIfAborted();
         if (!(error instanceof ConnectorError)) throw error;
@@ -141,7 +142,18 @@ export class SignIn {
         this.context.logger.warn("dingtalk-grant-skipped", { service, code: error.code });
       }
     }
-    return { latest, failure };
+    return failure;
+  }
+
+  /**
+   * 每一项都会重新打开登录页，用户可能换了人或选了另一个组织。混在一起的话，这一类内容会用
+   * 别的身份去读，所以不保存。
+   */
+  private async confirmSamePerson(credential: ServiceCredential): Promise<void> {
+    const identity = await this.identify(credential);
+    if (!identity.key) return;
+    if (!this.identity.key) this.identity = identity;
+    else if (identity.key !== this.identity.key) throw new ConnectorError("account-mismatch");
   }
 
   private async authorize(service: GrantService, title: ConnectorText): Promise<ServiceCredential> {
@@ -155,9 +167,8 @@ export class SignIn {
     const { code } = await this.prompter.browser({
       title,
       description: {
-        "zh-CN": "在钉钉官方页面登录，选择要连接的组织，然后点同意。完成后会自动回到 Mcode。",
-        "en-US":
-          "Sign in on DingTalk's official page, choose the organization to connect and approve. You will return to Mcode automatically.",
+        "zh-CN": `在钉钉官方页面登录，选择${service === "doc" ? "要连接的组织" : "同一个组织"}，然后点同意。完成后会自动回到 Mcode。`,
+        "en-US": `Sign in on DingTalk's official page, choose ${service === "doc" ? "the organization to connect" : "the same organization"} and approve. You will return to Mcode automatically.`,
       },
       url: pending.url,
     });

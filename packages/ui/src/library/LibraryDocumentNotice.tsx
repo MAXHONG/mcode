@@ -53,6 +53,8 @@ export function LibraryDocumentNotice({
   const hintId = () => {
     if (pausedHere) return "library.notice.paused";
     if (sourceState === "missing" && remote) return "library.status.missing.onlineHint";
+    if (state.messageId === "library.status.changed" && remote)
+      return "library.status.changed.onlineHint";
     if (detached && document.pointCount === 0) return "library.status.detached.emptyHint";
     return `${state.messageId}.hint`;
   };
@@ -62,7 +64,11 @@ export function LibraryDocumentNotice({
       ? "library.detail.organize"
       : "library.detail.reread";
   const needsModel = issue?.code.startsWith("model-") || pausedHere;
-  const needsConnection = canConnect && (detached || reason === "source-signed-out");
+  const needsConnection =
+    canConnect &&
+    (detached ||
+      reason === "source-signed-out" ||
+      state.messageId === "library.status.notAuthorized");
   const canReread =
     canOrganizeLibraryDocument(document) &&
     !pending &&

@@ -16,7 +16,7 @@ import type { ConnectorDriver } from "./driver.js";
 import { failureFields } from "./failure.js";
 import { type LeaseRow, listLeases, liveHolder } from "./leaseStore.js";
 import { libraryAccountState } from "./libraryIssues.js";
-import { isSyncDue } from "./schedule.js";
+import { isSyncDue, syncIntervalMinutes } from "./schedule.js";
 import { takeOverAccount } from "./syncStore.js";
 import type { ConnectorsTimings } from "./timings.js";
 import type { UsageMeter } from "./usageMeter.js";
@@ -173,6 +173,7 @@ export class SyncCoordinator {
     const wanted =
       row.state === "signed-in" && row.paused === 0 && descriptor?.capabilities.documents != null;
     if (!wanted) return this.stopAccount(row.id);
+    const intervalMs = syncIntervalMinutes(descriptor) * timings.minuteMs;
     let worker = this.workers.get(row.id);
     if (worker?.lost) {
       this.workers.delete(row.id);
@@ -193,6 +194,7 @@ export class SyncCoordinator {
       worker = new AccountWorker(hold, descriptor, {
         ...this.deps,
         minuteMs: timings.minuteMs,
+        intervalMs,
         leaseStaleMs: timings.leaseStaleMs,
         onIdle: () => this.wake(),
       });
@@ -200,7 +202,7 @@ export class SyncCoordinator {
     }
     // 接手会改动进度，等锁期间用户也可能停用了它，因此重新读一次再决定。
     const latest = await database.read((db) => getAccount(db, row.id), null);
-    if (latest && isSyncDue(latest, Date.now())) worker.start(latest);
+    if (latest && isSyncDue(latest, Date.now(), intervalMs)) worker.start(latest);
   }
 
   /** 每个进程都要告诉自己的资料库；没告诉成功的下次再说一遍。 */
@@ -208,7 +210,8 @@ export class SyncCoordinator {
     for (const row of rows) {
       if (row.state === "removed" && !this.toldLibrary.has(row.id)) continue;
       const { state, retryAt } = libraryAccountState(row, Date.now());
-      const told = `${state} ${retryAt ?? ""}`;
+      // 上限变了也说一遍：资料库据此马上接着自动整理，不用等到下个月。
+      const told = `${state} ${retryAt ?? ""} ${row.monthly_budget ?? ""}`;
       if (this.toldLibrary.get(row.id) === told) continue;
       const account = { connector: row.connector_id, accountId: row.id };
       await this.deps.library.setAccountState(account, state, retryAt);

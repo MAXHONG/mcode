@@ -9,13 +9,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog.js";
-import { Spinner } from "@/components/ui/spinner.js";
 import { toast } from "@/components/ui/toast.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PanelNotice } from "@/panel-kit/index.js";
 import { useConnections, usePending } from "./connectionsController.js";
 import { connectorIssueText, reportConnectorFailure } from "./connectorErrors.js";
 import { DialogScroll } from "./DialogScroll.js";
+import { WaitingText } from "./WaitingText.js";
 
 /** 用户从资料库移除过、不再同步回来的在线文档，可以在这里恢复。 */
 export function ExcludedDialog({ accountId }: { accountId: string }) {
@@ -75,10 +75,7 @@ export function ExcludedDialog({ accountId }: { accountId: string }) {
             {connectorIssueText(intl, issue)}
           </PanelNotice>
         ) : documents === null ? (
-          <div className="flex items-center gap-2 py-4 text-foreground-subtle">
-            <Spinner />
-            {intl.formatMessage({ id: "common.loading" })}
-          </div>
+          <WaitingText className="py-4">{intl.formatMessage({ id: "common.loading" })}</WaitingText>
         ) : documents.length === 0 ? (
           <p className="py-4 text-foreground-subtle">{text("empty")}</p>
         ) : (

@@ -11,7 +11,7 @@ import {
 } from "@modelcontextprotocol/client";
 import { ConnectorError } from "@mcode/shared";
 import { z } from "zod";
-import type { RequestPacer, RequestPriority } from "../connectors/driverKit.js";
+import { type RequestPacer, type RequestPriority, untilAborted } from "../connectors/driverKit.js";
 import { createBoundedFetch, singleReply } from "./boundedFetch.js";
 import { classifyFailure, ToolFailure } from "./failures.js";
 import { isObject, type JsonObject } from "./shape.js";
@@ -169,15 +169,6 @@ async function rejectRefusal(response: Response): Promise<Response> {
     }
   }
   return new Response(text || null, { status, headers });
-}
-
-export function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const abort = () => reject(signal.reason);
-    if (signal.aborted) abort();
-    else signal.addEventListener("abort", abort, { once: true });
-    void work.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
-  });
 }
 
 /** SDK 的错误信息里有响应原文，只取状态码和错误码。 */

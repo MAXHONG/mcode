@@ -8,14 +8,11 @@ import type { LibraryIssueCode, LibraryOverview } from "@mcode/shared";
 import {
   createServiceOverviewStore,
   useServiceOverviewState,
-  type ServiceOverviewState,
   type ServiceOverviewStore,
 } from "@/panel-kit/index.js";
 import type { LibraryComposerAvailability } from "./contract.js";
 import { isLibraryChannelUnavailable, reportLibraryFailure } from "./libraryErrors.js";
 import { useLibraryServices } from "./useLibraryServices.js";
-
-export type LibraryOverviewState = ServiceOverviewState<LibraryOverview, LibraryIssueCode>;
 
 type LibraryOverviewStore = ServiceOverviewStore<LibraryOverview, LibraryIssueCode>;
 

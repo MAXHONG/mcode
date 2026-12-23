@@ -1,16 +1,18 @@
 /** connectors-ui 对外契约：设置里的“连接”分区，以及其他页面要用的产品名称和账号状态。 */
 
-/** 一个可以连接的产品，以及它正在同步的来源；资料库据此列出筛选项和空状态的产品名。 */
+/** 一个可以连接的产品，以及它正在同步的来源；资料库据此列出筛选项和引导里的下一步。 */
 export interface ConnectorsSummaryProduct {
   id: string;
   name: string;
-  /** 这个产品已连接的账号数量。 */
+  /** 这个产品已连接的账号数量，包括已经退出登录、文档还留着的。 */
   accounts: number;
+  /** 其中还登录着的数量。 */
+  signedIn: number;
   /** 各账号正在同步的知识库、文件夹或文档；id 就是资料库 LibraryListInput.sourceScopeId。 */
   sources: ReadonlyArray<{ id: string; name: string }>;
 }
 
-/** 其他页面（资料库、收件箱）只需要知道这些。 */
+/** 其他页面（例如资料库）只需要知道这些。 */
 export interface ConnectorsSummary {
   /** 当前连接没有连接器服务时为 false，例如手机远控；相关入口都不显示。 */
   available: boolean;
@@ -22,7 +24,16 @@ export interface ConnectorsSummary {
   products: readonly ConnectorsSummaryProduct[];
 }
 
+/** 资料库里要看的来源；名称在资料库还没读到连接状态时也能显示。 */
+export interface ConnectionsLibrarySource {
+  connector: string;
+  scope: { id: string; name: string };
+}
+
 export interface ConnectionsSettingsProps {
-  /** 离开设置，去资料库选择整理模型；没有打开工作区时去不了，不传。 */
-  onOpenLibrary?: () => void;
+  /**
+   * 离开设置去资料库；没有打开工作区时去不了，不传。
+   * 带上来源时只看它里面需要处理的文档，不带时停在资料库上次的位置。
+   */
+  onOpenLibrary?: (attention?: ConnectionsLibrarySource) => void;
 }

@@ -25,6 +25,8 @@ export function readField(value: unknown): BitableField {
   };
 }
 
+export const CHECKBOX = 7;
+
 export interface CellContext {
   labels: FeishuLabels;
   timeZone: string | undefined;
@@ -56,7 +58,7 @@ export function bitableCell(value: unknown, field: BitableField, context: CellCo
     case 1001:
     case 1002:
       return dateText(value, field.wholeDays, context.timeZone);
-    case 7:
+    case CHECKBOX:
       if (typeof value !== "boolean") throw platformChanged();
       return value ? labels.yes : labels.no;
     case 11:

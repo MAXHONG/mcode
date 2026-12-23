@@ -20,11 +20,13 @@ const LIBRARY_CODE: Record<ConnectorIssueCode, LibraryIssueCode> = {
   // 账号已经移除，文档还留着。
   "not-found": "source-signed-out",
   offline: "source-offline",
-  "platform-failed": "source-offline",
+  // 平台有回应，只是这一篇没给出来。当成断网会让整个账号停下，后面的文档永远轮不到。
+  "platform-failed": "open-failed",
   "rate-limited": "source-rate-limited",
   "quota-exceeded": "source-quota-exceeded",
-  "permission-missing": "source-forbidden",
-  "blocked-by-admin": "source-forbidden",
+  // 缺的是账号的授权，不是这一篇的权限：用户补了授权就能读。
+  "permission-missing": "source-not-authorized",
+  "blocked-by-admin": "source-not-authorized",
   "document-forbidden": "source-forbidden",
   "document-restricted": "source-restricted",
   "document-removed": "source-removed",
@@ -50,15 +52,24 @@ export function toLibraryError(error: ConnectorError): LibraryError {
   return new LibraryError(LIBRARY_CODE[error.code]);
 }
 
-/** 来源没列完的原因存在资料库里；detail 带上原来的错误码，显示时能还原。 */
+/**
+ * 来源没列完的原因存在资料库里；detail 带上原来的错误码，显示时能还原。
+ * 到了用户自己设的上限要另外说明，界面不能写成平台的额度用完了。
+ */
 export function toSourceIssue(error: ConnectorError): LibraryIssue {
-  return { code: LIBRARY_CODE[error.code], detail: error.code };
+  const ownBudget = error.detail === BUDGET_DETAIL;
+  const detail = ownBudget ? `${error.code}:${BUDGET_DETAIL}` : error.code;
+  return { code: LIBRARY_CODE[error.code], detail };
 }
 
 export function fromSourceIssue(issue: LibraryIssue | null): ConnectorIssue | null {
   if (!issue) return null;
-  const known = issue.detail !== undefined && Object.hasOwn(LIBRARY_CODE, issue.detail);
-  return { code: known ? (issue.detail as ConnectorIssueCode) : "internal" };
+  const [code = "", detail] = (issue.detail ?? "").split(":");
+  if (!Object.hasOwn(LIBRARY_CODE, code)) return { code: "internal" };
+  return {
+    code: code as ConnectorIssueCode,
+    ...(detail === BUDGET_DETAIL ? { detail } : {}),
+  };
 }
 
 /** 资料库需要知道的账号状态：能不能读正文，不能的话大概什么时候再试。 */

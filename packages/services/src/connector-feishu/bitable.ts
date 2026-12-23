@@ -1,6 +1,12 @@
 import type { RemoteSheet } from "#src/library/remote.js";
 import type { CallScope, FeishuApi } from "./apiClient.js";
-import { bitableCell, readField, type BitableField, type CellContext } from "./bitableCells.js";
+import {
+  bitableCell,
+  CHECKBOX,
+  readField,
+  type BitableField,
+  type CellContext,
+} from "./bitableCells.js";
 import { isAllowed } from "./documentFacts.js";
 import { labelsOf } from "./labels.js";
 import {
@@ -89,10 +95,29 @@ async function readTable(
   // 边读边改时数量会对不上，再读一遍通常就好了；仍然对不上就说明没读全。
   if (!records.complete && !records.capped) records = await readRecords(api, path, scope);
   const rows = records.values.map((values) =>
-    columns.map((field) => bitableCell(valueOf(values, field), field, cells)),
+    withUnchecked(
+      columns.map((field) => bitableCell(valueOf(values, field), field, cells)),
+      columns,
+      cells.labels.no,
+    ),
   );
   budget.spend(rows);
   return { columns: names, rows, truncated: !records.complete };
+}
+
+/**
+ * 没有点过的勾选框，平台不返回这一格；留空的话按“否”就数不到它们。整行都空的是占位行，
+ * 不补，否则会被算成一条记录。
+ */
+function withUnchecked(
+  row: string[],
+  columns: readonly BitableField[],
+  unchecked: string,
+): string[] {
+  if (row.every((text) => !text)) return row;
+  return row.map((text, column) =>
+    text === "" && columns[column]!.type === CHECKBOX ? unchecked : text,
+  );
 }
 
 function valueOf(values: Record<string, unknown>, { name }: BitableField): unknown {

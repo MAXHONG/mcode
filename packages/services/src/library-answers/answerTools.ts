@@ -54,10 +54,13 @@ const FAILURES: Partial<Record<LibraryIssueCode, string>> = {
   "file-too-large": "原文太大，读不了。",
   "needs-ocr": "原文只有图片，读不出文字。",
   "parse-timeout": "原文太大或平台响应太慢，读取超时，内容没有算进去，回答时要说明。",
+  "open-failed": `平台这次没有给出这份在线文档的内容，可以再试一次；仍然不行就不要再试。${USE_POINTS}`,
   "source-signed-out": `这份在线文档所在的账号没有登录，打不开原文，不要重试。${USE_POINTS}`,
   "source-offline": `现在连不上这份在线文档所在的平台，打不开原文，不要反复重试。${USE_POINTS}`,
   "source-rate-limited": `平台正在限制访问次数，暂时打不开这份在线文档，不要反复重试。${USE_POINTS}`,
   "source-quota-exceeded": `这个月的平台接口次数用完了，打不开这份在线文档，不要重试。${USE_POINTS}`,
+  "source-not-authorized":
+    "用户的账号还没有授权 Mcode 读取这一类在线文档，内容没有算进去，回答时要说明可以在设置的“连接”里补授权。",
   "source-forbidden": "用户没有这份在线文档的阅读权限，内容没有算进去，回答时要说明。",
   "source-restricted": "这份在线文档不允许复制或下载，读不到内容，回答时要说明。",
   "source-removed": "这份在线文档已经被删除。",

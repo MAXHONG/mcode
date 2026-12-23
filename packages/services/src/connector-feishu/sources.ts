@@ -1,4 +1,5 @@
-import { ConnectorError, type ConnectorSourceCandidate } from "@mcode/shared";
+import { ConnectorError } from "@mcode/shared";
+import type { ConnectorSourceOffer } from "#src/connectors/driver.js";
 import type { CallScope, FeishuApi } from "./apiClient.js";
 import { asSourceFailure } from "./apiErrors.js";
 import { ACCOUNT_ISSUES, readFactsOf, webUrl } from "./documentFacts.js";
@@ -9,8 +10,6 @@ import { formatOf } from "./listing.js";
 import { encodeSource, isReadable, type DocumentId, type SourceId } from "./remoteIds.js";
 import { MY_LIBRARY, readWikiNode, readWikiSpaces, wikiChildren } from "./wikiNodes.js";
 
-type Candidate = Omit<ConnectorSourceCandidate, "added">;
-
 const WIKI_CURSOR = "wiki:";
 const DRIVE_CURSOR = "drive";
 
@@ -19,7 +18,7 @@ export async function listSources(
   api: FeishuApi,
   cursor: string | null,
   scope: CallScope,
-): Promise<{ items: Candidate[]; nextCursor: string | null }> {
+): Promise<{ items: ConnectorSourceOffer[]; nextCursor: string | null }> {
   if (cursor === DRIVE_CURSOR) return { items: await driveSources(api, scope), nextCursor: null };
   if (cursor !== null && !cursor.startsWith(WIKI_CURSOR))
     throw new ConnectorError("invalid-request");
@@ -34,7 +33,7 @@ export async function listSources(
       continue;
     }
     const items = spaces.map(
-      (space): Candidate => ({
+      (space): ConnectorSourceOffer => ({
         remoteId: encodeSource({ kind: "space", spaceId: space.id }),
         kind: "library",
         name: plainName(space.name, untitled),
@@ -46,13 +45,15 @@ export async function listSources(
   }
 }
 
-async function driveSources(api: FeishuApi, scope: CallScope): Promise<Candidate[]> {
+async function driveSources(api: FeishuApi, scope: CallScope): Promise<ConnectorSourceOffer[]> {
   const { brand } = await api.account(scope);
   const labels = labelsOf(brand);
   const root = await readRootFolder(api, scope);
   const items = [candidate({ kind: "folder", token: root }, "folder", labels.drive)];
   if (await hasWikiLibrary(api, scope)) {
-    items.push(candidate({ kind: "space", spaceId: MY_LIBRARY }, "library", labels.wikiLibrary));
+    const library = { kind: "space", spaceId: MY_LIBRARY } as const;
+    // 每个人的“我的文档库”标识都一样，内容却不同。
+    items.push({ ...candidate(library, "library", labels.wikiLibrary), personal: true });
   }
   for await (const children of driveChildren(api, root, scope)) {
     for (const child of children) {
@@ -76,7 +77,11 @@ async function hasWikiLibrary(api: FeishuApi, scope: CallScope): Promise<boolean
   }
 }
 
-function candidate(source: SourceId, kind: Candidate["kind"], name: string): Candidate {
+function candidate(
+  source: SourceId,
+  kind: ConnectorSourceOffer["kind"],
+  name: string,
+): ConnectorSourceOffer {
   return { remoteId: encodeSource(source), kind, name, url: null, detail: null };
 }
 
@@ -85,7 +90,7 @@ export async function resolveLink(
   api: FeishuApi,
   link: string,
   scope: CallScope,
-): Promise<Candidate> {
+): Promise<ConnectorSourceOffer> {
   const { kind, token, url } = parseLink(link);
   try {
     const source = await resolve(api, kind, token, scope);
@@ -100,7 +105,7 @@ async function resolve(
   kind: LinkKind,
   token: string,
   scope: CallScope,
-): Promise<Candidate> {
+): Promise<ConnectorSourceOffer> {
   const { brand } = await api.account(scope);
   const labels = labelsOf(brand);
   if (kind === "space") return findSpace(api, token, labels.untitled, scope);
@@ -127,7 +132,7 @@ async function resolveDocument(
   document: DocumentId,
   untitled: string,
   scope: CallScope,
-): Promise<Candidate> {
+): Promise<ConnectorSourceOffer> {
   const facts = await readFactsOf(api, document, scope);
   const name = plainName(facts.title, untitled);
   if (!formatOf(document, name)) throw new ConnectorError("document-unsupported");
@@ -140,7 +145,7 @@ async function findSpace(
   spaceId: string,
   untitled: string,
   scope: CallScope,
-): Promise<Candidate> {
+): Promise<ConnectorSourceOffer> {
   let pageToken: string | null = null;
   do {
     const { spaces, next } = await readWikiSpaces(api, pageToken, scope);

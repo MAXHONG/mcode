@@ -10,6 +10,7 @@ export interface FeishuLabels {
   no: string;
   linked(count: number): string;
   attachment(name: string): string;
+  partialTable: string;
   person(name: string): string;
   unknownPerson: string;
   objective: string;
@@ -26,6 +27,7 @@ const LABELS: Record<FeishuBrand, FeishuLabels> = {
     no: "否",
     linked: (count) => `关联 ${count} 条`,
     attachment: (name) => `附件：${name}`,
+    partialTable: "（上面这张表没有读全）",
     person: (name) => `@${name}`,
     unknownPerson: "@（未知人员）",
     objective: "目标：",
@@ -40,6 +42,7 @@ const LABELS: Record<FeishuBrand, FeishuLabels> = {
     no: "No",
     linked: (count) => `${count} linked`,
     attachment: (name) => `Attachment: ${name}`,
+    partialTable: "(The table above was not read in full.)",
     person: (name) => `@${name}`,
     unknownPerson: "@(unknown)",
     objective: "Objective: ",

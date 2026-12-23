@@ -27,8 +27,8 @@ export function registerRemoteItems(
   scope: ScopeRow,
   batch: readonly RemoteItem[],
   now: number,
-): RemoteSyncSummary {
-  const summary: RemoteSyncSummary = { added: 0, updated: 0, unchanged: 0, excluded: 0 };
+): Omit<RemoteSyncSummary, "invalid"> {
+  const summary = { added: 0, updated: 0, unchanged: 0, excluded: 0 };
   // 同一篇可能在一批里出现两次，以后面的为准。
   const items = new Map(batch.map((item) => [item.remoteId, item]));
   const remoteIds = JSON.stringify([...items.keys()]);

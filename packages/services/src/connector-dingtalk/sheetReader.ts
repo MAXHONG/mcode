@@ -83,7 +83,9 @@ class SheetReader {
       { ...this.target, include: ["hidden_rows"] },
       this.options,
     );
-    const complete = await this.readRows(usedArea(info), cellBudget);
+    // 官方说明：-1 表示整张表是空的。再去读内容可能报参数错误，连累整份文件。
+    const complete =
+      info.lastNonEmptyRow === -1 || (await this.readRows(usedArea(info), cellBudget));
     const sheet: RemoteSheet = {
       name,
       rows: this.rows,
@@ -176,9 +178,21 @@ class SheetReader {
 
   /** 真实行号换成 rows 里的下标；没有读到的行不算。 */
   private rowSpan(from: number, to: number): { top: number; bottom: number } | null {
-    const top = this.rowNumbers.findIndex((number) => number >= from);
-    const bottom = this.rowNumbers.findLastIndex((number) => number <= to);
-    return top !== -1 && bottom >= top ? { top, bottom } : null;
+    const top = this.firstRowFrom(from);
+    const bottom = this.firstRowFrom(to + 1) - 1;
+    return bottom >= top ? { top, bottom } : null;
+  }
+
+  /** 行号是递增的，用二分查找：合并区域可能有几万个，逐行找会让整个服务停住几秒。 */
+  private firstRowFrom(number: number): number {
+    let low = 0;
+    let high = this.rowNumbers.length;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if (this.rowNumbers[middle]! < number) low = middle + 1;
+      else high = middle;
+    }
+    return low;
   }
 }
 

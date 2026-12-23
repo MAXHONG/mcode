@@ -1,6 +1,13 @@
 import type { LibraryDocument, LibraryRemoteInfo } from "@mcode/shared";
 import type { PanelTone } from "@/panel-kit/index.js";
 
+const NO_ACCESS = "library.status.noAccess";
+/** 不是这一篇的权限问题时，状态和下一步都不同。 */
+const REFUSED_STATUS: Readonly<Record<string, string | undefined>> = {
+  "source-restricted": "library.status.restricted",
+  "source-not-authorized": "library.status.notAuthorized",
+};
+
 /**
  * 文档需要告诉用户的状态；整理完成且原文没变时返回 null，不占位置。
  * 原文没有了最先说：此时整理和核对都做不了。没有权限的文档只有再试时才会排队，排队时说进度。
@@ -14,13 +21,7 @@ export function libraryDocumentState(
   const { status, sourceState } = document;
   if (sourceState === "missing") return { messageId: "library.status.missing", tone: "warning" };
   if (sourceState === "no-access" && status !== "queued" && status !== "reading")
-    return {
-      messageId:
-        document.issue?.code === "source-restricted"
-          ? "library.status.restricted"
-          : "library.status.noAccess",
-      tone: "warning",
-    };
+    return { messageId: REFUSED_STATUS[document.issue?.code ?? ""] ?? NO_ACCESS, tone: "warning" };
   switch (status) {
     case "queued":
       return { messageId: "library.status.queued", tone: "neutral" };

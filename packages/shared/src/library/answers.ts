@@ -35,6 +35,8 @@ export interface LibraryCoverage {
   noAccess: number;
   /** 回答时连不上、只能用以前整理的要点的连接器 id。 */
   offlineConnectors: string[];
+  /** 这次统计过、但没有读全的表格份数；旧记录没有。 */
+  incompleteTables?: number;
 }
 
 export interface LibraryTurn {

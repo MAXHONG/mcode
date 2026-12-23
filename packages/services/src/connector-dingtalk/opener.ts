@@ -3,6 +3,7 @@ import type { ConnectorDocumentRef } from "../connectors/driver.js";
 import { downloadAttachment } from "../connectors/driverKit.js";
 import type { RemoteContent, RemoteFacts, RemoteOpenOptions } from "../library/remote.js";
 import type { NodeReader } from "./nodeReader.js";
+import { isInconclusive } from "./failures.js";
 import { nodeVersion, readableFormat } from "./nodes.js";
 import { isObject, type JsonObject, requireId, requireText } from "./shape.js";
 import { readWorkbook } from "./sheetReader.js";
@@ -57,18 +58,48 @@ export async function openDocument(
 
 async function readText(call: CallTool, nodeId: string, options: CallOptions) {
   const body = await call("doc", "get_document_content", { nodeId, format: "markdown" }, options);
-  let images = 0;
+  let unread = await countEmbeds(call, nodeId, options);
   // 图片地址带临时签名，每次读都不一样；去掉后，正文没变时才能认出来没变。
   const text = requireText(body, "markdown").replace(MARKDOWN_IMAGE, (_, start, address) => {
-    images++;
+    unread++;
     return `${start}${address}`;
   });
   return {
     kind: "text",
     format: "markdown",
     text,
-    ...(images > 0 ? { unreadParts: images } : {}),
+    ...(unread > 0 ? { unreadParts: unread } : {}),
   } as const;
+}
+
+/** 正文里放进来、但读不到内容的东西：附件、内嵌文件、卡片和在线视频。 */
+const EMBED_TAGS = ["embed", "card", "onlineVideo", "cangjie-voidblock", "cangjie-voidinline"];
+
+/**
+ * 转成 Markdown 后，附件只剩一个链接，卡片和视频什么都不留，单看正文不知道少了东西，
+ * 所以另外只取这几种块来数。数不出来时算一处，不能说成读全了。
+ */
+async function countEmbeds(call: CallTool, nodeId: string, options: CallOptions): Promise<number> {
+  const args = { nodeId, format: "jsonml", scope: "tags", tags: EMBED_TAGS.join(",") };
+  try {
+    const { jsonml } = await call("doc", "get_document_content", args, options);
+    if (jsonml === undefined || jsonml === null || jsonml === "") return 0;
+    return typeof jsonml === "string" ? countNodes(JSON.parse(jsonml)) : 1;
+  } catch (error) {
+    if (error instanceof SyntaxError || isInconclusive(error)) return 1;
+    throw error;
+  }
+}
+
+/** ["fragment", {…}, …命中的块]。命中的块里面可能还有别的块，只数最外层。 */
+function countNodes(fragment: unknown): number {
+  if (!Array.isArray(fragment)) return 1;
+  return fragment.slice(1).filter((node) => {
+    if (!Array.isArray(node) || !EMBED_TAGS.includes(String(node[0]))) return false;
+    // 日程、公式等也用 cangjie 开头的块，只有附件是没读到的内容。
+    if (!String(node[0]).startsWith("cangjie-")) return true;
+    return isObject(node[1]) && node[1].subType === "attachment";
+  }).length;
 }
 
 const MARKDOWN_IMAGE = /(!\[[^\]\n]*\]\()([^\s)?#]+)(?:[?#][^\s)]*)?/gu;
@@ -80,7 +111,7 @@ async function readFile(
   options: CallOptions,
 ) {
   const maxBytes = LIBRARY_LIMITS.maxFileBytes;
-  const file = await call("doc", "download_file", { nodeId }, options);
+  const file = await requestDownload(call, nodeId, options);
   if (typeof file.fileSize === "number" && file.fileSize > maxBytes) {
     throw new ConnectorError("document-too-large");
   }
@@ -91,6 +122,16 @@ async function readFile(
     maxBytes,
   });
   return { kind: "file", format, bytes } as const;
+}
+
+/** 刚刚还查得到这一篇，这里说没有权限，就是能看但不让下载。 */
+async function requestDownload(call: CallTool, nodeId: string, options: CallOptions) {
+  try {
+    return await call("doc", "download_file", { nodeId }, options);
+  } catch (error) {
+    if (!(error instanceof ConnectorError) || error.code !== "document-forbidden") throw error;
+    throw new ConnectorError("document-restricted", { traceId: error.traceId });
+  }
 }
 
 /** 有的下载地址把签名放在请求头里。只发给给出的那个地址，跳转到别处时不带。 */

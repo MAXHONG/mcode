@@ -37,6 +37,7 @@ export function LibraryCoverageNote({
   const text = (id: string) => intl.formatMessage({ id: `library.coverage.${id}` });
   // 4.4 保存的回答没有在线文档的几项，按 0 处理。
   const { notReady, missing, changed, noAccess = 0, listed = 0, offlineConnectors = [] } = coverage;
+  const { incompleteTables = 0 } = coverage;
   const counted = (
     key: "notReady" | "missing" | "noAccess" | "changed" | "listed",
     count: number,
@@ -74,12 +75,16 @@ export function LibraryCoverageNote({
     { id: "listed", parts: counted("listed", listed) },
   ];
   const visible = lines.filter((line) => line.parts.length > 0);
-  if (visible.length === 0) return null;
+  if (visible.length === 0 && incompleteTables === 0) return null;
 
   return (
     <PanelNotice
       // 在线文档大多只登记了标题，这一项很常见，单独出现时不用警告色。
-      tone={visible.every((line) => line.id === "listed") ? "neutral" : "warning"}
+      tone={
+        incompleteTables === 0 && visible.every((line) => line.id === "listed")
+          ? "neutral"
+          : "warning"
+      }
       data-testid={TID_LIBRARY_COVERAGE}
     >
       {visible.map((line) => (
@@ -101,6 +106,14 @@ export function LibraryCoverageNote({
           {line.after}
         </p>
       ))}
+      {incompleteTables > 0 ? (
+        <p>
+          {intl.formatMessage(
+            { id: "library.coverage.incompleteTables" },
+            { count: incompleteTables },
+          )}
+        </p>
+      ) : null}
     </PanelNotice>
   );
 }

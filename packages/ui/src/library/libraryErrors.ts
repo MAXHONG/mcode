@@ -25,6 +25,7 @@ export function reportLibraryFailure(action: string, error: unknown): LibraryIss
 const ONLINE_TEXT: ReadonlySet<LibraryIssueCode> = new Set([
   "file-too-large",
   "file-empty",
+  "file-corrupt",
   "needs-ocr",
   "parse-timeout",
   "content-truncated",

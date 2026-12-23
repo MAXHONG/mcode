@@ -22,7 +22,7 @@ const MAX_SUMMARY_ROWS = 5;
 export function runTableQuery(
   document: ParsedDocument,
   query: Omit<LibraryTableQuery, "documentId">,
-): Omit<LibraryTableResult, "document"> {
+): Omit<LibraryTableResult, "document" | "incomplete"> {
   const wantedColumns = [
     ...query.filters.map((filter) => filter.column),
     ...(query.groupBy ? [query.groupBy] : []),

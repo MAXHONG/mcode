@@ -3,7 +3,7 @@ import type { RemoteSheet } from "#src/library/remote.js";
 import type { CallScope, FeishuApi } from "./apiClient.js";
 import { labelsOf, type FeishuLabels } from "./labels.js";
 import type { CellRange } from "./markdownText.js";
-import { countOf, fieldsOf, listOf, platformChanged, textOf } from "./payload.js";
+import { countOf, fieldsOf, listOf, optionalText, platformChanged, textOf } from "./payload.js";
 import { tokenOf } from "./remoteIds.js";
 import { CellBudget, MAX_ROWS, type TableContent } from "./tableContent.js";
 
@@ -179,8 +179,14 @@ function sheetCell(value: unknown, labels: FeishuLabels, onUnread: () => void): 
   if (typeof value === "number") return String(Number(value.toPrecision(15)));
   if (typeof value === "boolean") return value ? labels.yes : labels.no;
   if (Array.isArray(value)) return value.map((part) => sheetCell(part, labels, onUnread)).join("");
-  const { text } = fieldsOf(value);
-  if (typeof text === "string") return text;
-  onUnread();
-  return "";
+  const { text, type, fileToken } = fieldsOf(value);
+  const label = typeof text === "string" ? text : "";
+  // 图片也带 text，只是空的；附件的 text 是文件名。两种都带文件标识，内容没有读。
+  const isFile = optionalText(fileToken) !== null;
+  const isPlain = typeof text === "string" && (label !== "" || PLAIN_SEGMENTS.has(type));
+  if (isFile || !isPlain) onUnread();
+  return label;
 }
+
+/** 本来就可能是空文字的几种；其他类型没有文字，说明有内容没读出来。 */
+const PLAIN_SEGMENTS: ReadonlySet<unknown> = new Set([undefined, "text", "url", "mention"]);

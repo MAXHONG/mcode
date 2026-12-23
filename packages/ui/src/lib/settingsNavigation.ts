@@ -1,5 +1,6 @@
 /* eslint-disable max-lines -- 设置导航意图集中管理 sessionStorage、事件桥接和解析校验，拆分会让一次性意图消费顺序更难保证。 */
 import { logger } from "@/logger.js";
+import type { LibraryNavigationTarget } from "@/library/contract.js";
 
 export type SettingsSectionId =
   | "general"
@@ -373,16 +374,20 @@ export function addOpenSettingsListener(listener: () => void): () => void {
   return () => window.removeEventListener(OPEN_SETTINGS_EVENT, listener);
 }
 
+type LibraryOpenTarget = Omit<LibraryNavigationTarget, "key">;
+
 /** 从设置页去资料库。设置层盖在工作区上面，调用方还要自己关闭设置页。 */
-export function requestLibraryOpen(): void {
+export function requestLibraryOpen(target?: LibraryOpenTarget): void {
   if (typeof window === "undefined") return;
-  window.dispatchEvent(new Event(OPEN_LIBRARY_EVENT));
+  window.dispatchEvent(new CustomEvent(OPEN_LIBRARY_EVENT, { detail: target }));
 }
 
-export function addOpenLibraryListener(listener: () => void): () => void {
+export function addOpenLibraryListener(listener: (target?: LibraryOpenTarget) => void): () => void {
   if (typeof window === "undefined") return () => {};
-  window.addEventListener(OPEN_LIBRARY_EVENT, listener);
-  return () => window.removeEventListener(OPEN_LIBRARY_EVENT, listener);
+  const handleOpen = (event: Event) =>
+    listener((event as CustomEvent<LibraryOpenTarget | undefined>).detail ?? undefined);
+  window.addEventListener(OPEN_LIBRARY_EVENT, handleOpen);
+  return () => window.removeEventListener(OPEN_LIBRARY_EVENT, handleOpen);
 }
 
 function clearPendingSettingsSectionIntent(): void {

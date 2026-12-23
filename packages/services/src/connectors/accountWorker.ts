@@ -1,5 +1,5 @@
 import { type ConnectorDescriptor, ConnectorError } from "@mcode/shared";
-import { type AccountRow, BUDGET_DETAIL } from "./accountStore.js";
+import { type AccountRow, BUDGET_DETAIL, getAccount } from "./accountStore.js";
 import type { ConnectorsDatabase } from "./database.js";
 import {
   type DocumentSyncDependencies,
@@ -8,16 +8,16 @@ import {
 } from "./documentSync.js";
 import { failureFields, toConnectorError } from "./failure.js";
 import { type LeaseHold, releaseLease, renewLease } from "./leaseStore.js";
-import { nextMonthAt, nextSyncAt, trustedRetryAt } from "./schedule.js";
+import { budgetIssue, nextSyncAt, trustedRetryAt } from "./schedule.js";
 import { finishSync, interruptSync, setSyncSource, startSync } from "./syncStore.js";
 import type { UsageMeter } from "./usageMeter.js";
-
-const DEFAULT_INTERVAL_MINUTES = 60;
 
 export interface AccountWorkerDependencies extends DocumentSyncDependencies {
   database: ConnectorsDatabase;
   usage: UsageMeter;
   minuteMs: number;
+  /** 正常的同步间隔。 */
+  intervalMs: number;
   leaseStaleMs: number;
   onChanged(): void;
   /** 一次同步结束，不管结果如何。 */
@@ -29,6 +29,9 @@ export class AccountWorker {
   private readonly controller = new AbortController();
   private running: Promise<void> | null = null;
   private renewedAt = Date.now();
+  /** 出错的结果没能写进库里时，在这之前不再开始，否则会一刻不停地重来。 */
+  private restUntil = 0;
+  private crashes = 0;
 
   constructor(
     private readonly hold: LeaseHold,
@@ -41,11 +44,12 @@ export class AccountWorker {
   }
 
   start(account: AccountRow): void {
-    if (this.running || this.lost) return;
+    if (this.running || this.lost || Date.now() < this.restUntil) return;
     this.running = this.sync(account)
-      .catch((error: unknown) => {
-        if (!this.lost) toConnectorError(error, "sync-account", this.deps.logger);
+      .then(() => {
+        this.crashes = 0;
       })
+      .catch((error: unknown) => this.recordCrash(account, error))
       .finally(() => {
         this.running = null;
         this.deps.onIdle();
@@ -93,7 +97,9 @@ export class AccountWorker {
   private async sync(account: AccountRow): Promise<void> {
     const { database, usage, onChanged } = this.deps;
     const startedAt = Date.now();
-    if (!(await database.write((db) => startSync(db, this.hold, startedAt), false))) return;
+    // 没开始成：租约已经不在手里，或账号刚停用。前一种要马上认清，否则会反复来试。
+    if (!(await database.write((db) => startSync(db, this.hold, startedAt), false)))
+      return this.renew();
     onChanged();
     const requested = account.sync_requested_at !== null;
     // 只是新加了来源、定时还没到：只列新的，不把所有知识库重新列一遍。
@@ -106,7 +112,7 @@ export class AccountWorker {
       request,
       signal: this.controller.signal,
       confirm: () => this.confirm(),
-      assertWithinBudget: () => this.assertWithinBudget(account, requested),
+      assertWithinBudget: () => (requested ? Promise.resolve() : this.assertWithinBudget()),
       onSource: async (sourceId) => {
         await database.write((db) => setSyncSource(db, this.hold, sourceId), undefined);
         onChanged();
@@ -123,50 +129,76 @@ export class AccountWorker {
     usedBefore: number,
     result: DocumentSyncResult,
   ): Promise<void> {
-    const { database, usage, minuteMs } = this.deps;
+    const { database, usage, minuteMs, intervalMs } = this.deps;
     const now = Date.now();
-    const issue = result.issue?.toIssue() ?? null;
-    if (issue?.retryAt) issue.retryAt = trustedRetryAt(issue.retryAt, now);
-    const failures = issue || result.retrySoon ? account.sync_failures + 1 : 0;
     const used = await usage.usedThisMonth(account.id);
     const calls = Math.max(0, used - usedBefore);
-    const perSync = request === "all" && !issue ? calls : account.sync_calls;
-    const next = nextSyncAt({
-      now,
-      minuteMs,
-      intervalMinutes: this.descriptor.syncIntervalMinutes ?? DEFAULT_INTERVAL_MINUTES,
-      issue,
-      failures,
-      budget:
-        account.monthly_budget === null ? null : { limit: account.monthly_budget, used, perSync },
-    });
-    if (issue && !issue.retryAt) issue.retryAt = Math.round(next);
-    const keepSchedule = request === "new" && failures === 0 && account.next_sync_at !== null;
-    await database.write(
-      (db) =>
-        finishSync(
-          db,
-          this.hold,
-          account,
-          {
-            issue,
-            failures,
-            completed: request === "all" && !issue ? { calls } : null,
-            nextSyncAt: keepSchedule ? account.next_sync_at! : next,
-          },
-          now,
-        ),
-      undefined,
-    );
+    await database.write((db) => {
+      // 同步要好几分钟，期间用户可能改了上限：按现在的算，和修改在同一个库里前后排开。
+      const limit = getAccount(db, account.id)?.monthly_budget ?? null;
+      const raised =
+        result.issue?.detail === BUDGET_DETAIL &&
+        !budgetIssue({ monthly_budget: limit }, used, now);
+      const issue = raised ? null : (result.issue?.toIssue() ?? null);
+      if (issue?.retryAt !== undefined)
+        issue.retryAt = trustedRetryAt({ ...issue, retryAt: issue.retryAt }, now);
+      const failures = issue || result.retrySoon ? account.sync_failures + 1 : 0;
+      const completed = request === "all" && !issue && !raised;
+      const perSync = completed ? calls : account.sync_calls;
+      const next = nextSyncAt({
+        now,
+        minuteMs,
+        intervalMs,
+        issue,
+        failures,
+        budget: limit === null ? null : { limit, used, perSync },
+      });
+      if (issue && !issue.retryAt) issue.retryAt = Math.round(next);
+      const keepSchedule = request === "new" && failures === 0 && account.next_sync_at !== null;
+      const outcome = { issue, failures, completed: completed ? { calls } : null };
+      // 列到一半因为原来的上限停下的，马上接着列完。
+      const at = raised ? now : keepSchedule ? account.next_sync_at! : next;
+      finishSync(db, this.hold, account, { ...outcome, nextSyncAt: at }, now);
+    }, undefined);
   }
 
-  private async assertWithinBudget(account: AccountRow, requested: boolean): Promise<void> {
-    const budget = account.monthly_budget;
-    if (budget === null || requested) return;
-    if ((await this.deps.usage.usedThisMonth(account.id)) < budget) return;
-    throw new ConnectorError("quota-exceeded", {
-      detail: BUDGET_DETAIL,
-      retryAt: nextMonthAt(Date.now()),
-    });
+  /** 列目录之外出了意外，例如资料库读不了。记到账号上，隔一会儿再试。 */
+  private async recordCrash(account: AccountRow, error: unknown): Promise<void> {
+    if (this.lost) return;
+    const { database, logger, minuteMs, intervalMs } = this.deps;
+    const failure = toConnectorError(error, "sync-account", logger);
+    const now = Date.now();
+    this.crashes += 1;
+    const failures = Math.max(this.crashes, account.sync_failures + 1);
+    const next = nextSyncAt({ now, minuteMs, intervalMs, issue: null, failures, budget: null });
+    const issue = { ...failure.toIssue(), retryAt: Math.round(next) };
+    try {
+      await database.write(
+        (db) =>
+          finishSync(
+            db,
+            this.hold,
+            account,
+            { issue, failures, completed: null, nextSyncAt: next },
+            now,
+          ),
+        undefined,
+      );
+    } catch (writeError) {
+      this.restUntil = next;
+      logger.warn(undefined, "connector sync result not saved", {
+        account: account.id,
+        ...failureFields(writeError),
+      });
+    }
+  }
+
+  /** 每次都重新读上限：一次同步要好几分钟，用户可能就是看到快到上限才去调的。 */
+  private async assertWithinBudget(): Promise<void> {
+    const { database, usage } = this.deps;
+    const { accountId } = this.hold;
+    const row = await database.read((db) => getAccount(db, accountId), null);
+    const issue = row && budgetIssue(row, await usage.usedThisMonth(accountId), Date.now());
+    if (issue) throw new ConnectorError(issue.code, issue);
   }
 }

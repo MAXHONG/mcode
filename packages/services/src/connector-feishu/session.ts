@@ -34,7 +34,8 @@ export function openSession(
   const documents: ConnectorDocuments = {
     listSources: (cursor, signal) => listSources(api, cursor, scopeOf(signal, "interactive")),
     resolveLink: (url, signal) => resolveLink(api, url, scopeOf(signal, "interactive")),
-    list: ({ remoteId }, signal) => listDocuments(api, remoteId, scopeOf(signal, "background")),
+    list: ({ remoteId }, signal) =>
+      listDocuments(api, remoteId, scopeOf(signal, "background"), context.logger),
     verify: (refs, signal) => verifyDocuments(api, refs, scopeOf(signal, "background")),
     open: (document, { knownVersion, purpose, signal }) =>
       openDocument(

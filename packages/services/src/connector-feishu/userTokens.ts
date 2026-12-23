@@ -1,5 +1,6 @@
 import { ConnectorError } from "@mcode/shared";
 import type { ConnectorSessionContext } from "#src/connectors/driver.js";
+import { untilAborted } from "#src/connectors/driverKit.js";
 import { FeishuApiError, isTransient } from "./apiErrors.js";
 import type { FeishuDriverOptions } from "./contract.js";
 import { readSecrets, type AppCredentials, type UserTokens } from "./credentials.js";
@@ -109,14 +110,4 @@ export function createUserTokens(
 function signedIn({ app, tokens }: ReturnType<typeof readSecrets>): SignedIn {
   if (!app || !tokens) throw new ConnectorError("signed-out");
   return { app, tokens };
-}
-
-/** 只是不再等：promise 自己会继续做完。 */
-function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const cancel = () => reject(signal.reason);
-    if (signal.aborted) cancel();
-    signal.addEventListener("abort", cancel, { once: true });
-    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", cancel));
-  });
 }

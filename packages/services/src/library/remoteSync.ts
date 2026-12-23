@@ -25,7 +25,7 @@ import {
 import {
   accountSchema,
   identifiersSchema,
-  itemsSchema,
+  parseItems,
   readPolicySchema,
   reportsSchema,
   scopeInputSchema,
@@ -132,13 +132,15 @@ export function createLibraryRemote(deps: {
 
     syncDocuments: ({ scopeId, generation, items }) =>
       run("sync-documents", async () => {
-        const batch = parseInput(itemsSchema, items);
+        const batch = parseItems(items);
         const summary = await write((db, now) =>
-          registerRemoteItems(db, requireListing(db, scopeId, generation), batch, now),
+          registerRemoteItems(db, requireListing(db, scopeId, generation), batch.items, now),
         );
+        if (batch.invalid > 0)
+          logger.warn(undefined, "remote documents skipped", { scopeId, count: batch.invalid });
         // 几千篇要分几十批登记，合并通知，界面不必每批都重新读取。
         if (summary.added + summary.updated > 0) notifier.progress();
-        return summary;
+        return { ...summary, invalid: batch.invalid };
       }),
 
     finishSync: ({ scopeId, generation, complete, issue }) =>

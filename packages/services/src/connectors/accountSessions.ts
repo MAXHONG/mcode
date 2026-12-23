@@ -35,6 +35,8 @@ interface AccountSessionsDependencies {
   context: Pick<ConnectorContext, "fetch" | "now" | "appVersion">;
   logger: ServiceLogger;
   onChanged(): void;
+  /** 使用中发现某项授权恢复了，例如管理员刚审核通过。 */
+  onGrantRestored(account: { connector: string; accountId: string }): Promise<void>;
 }
 
 interface OpenSession {
@@ -191,18 +193,22 @@ export class AccountSessions {
     const offered = new Set(driver.descriptor.grants.map((grant) => grant.id));
     const known = states.filter(({ id, state }) => offered.has(id) && GRANT_STATES.has(state));
     if (known.length === 0) return;
-    this.deps.database
-      .write((db) => recordGrants(db, row.id, row.credential_revision, known, Date.now()), false)
-      .then(
-        (changed) => {
-          if (changed) this.deps.onChanged();
-        },
-        (error: unknown) =>
-          this.deps.logger.warn(undefined, "connector grants not saved", {
-            account: row.id,
-            ...failureFields(error),
-          }),
-      );
+    this.saveGrants(row, known).catch((error: unknown) =>
+      this.deps.logger.warn(undefined, "connector grants not saved", {
+        account: row.id,
+        ...failureFields(error),
+      }),
+    );
+  }
+
+  private async saveGrants(row: AccountRow, states: readonly ConnectorGrantState[]): Promise<void> {
+    const { changed, restored } = await this.deps.database.write(
+      (db) => recordGrants(db, row.id, row.credential_revision, states, Date.now()),
+      { changed: false, restored: false },
+    );
+    if (restored)
+      await this.deps.onGrantRestored({ connector: row.connector_id, accountId: row.id });
+    if (changed) this.deps.onChanged();
   }
 
   private async recordFailure(row: AccountRow, error: ConnectorError): Promise<void> {
@@ -220,7 +226,7 @@ export class AccountSessions {
     const issue = error.toIssue();
     if (!isThrottled(issue) || !issue.retryAt) return;
     const now = Date.now();
-    const retryAt = trustedRetryAt(issue.retryAt, now);
+    const retryAt = trustedRetryAt({ ...issue, retryAt: issue.retryAt }, now);
     await database.write(
       (db) => holdAccount(db, id, revision, { ...issue, retryAt }, now),
       undefined,

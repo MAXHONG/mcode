@@ -2,6 +2,7 @@ import type {
   ConnectorDescriptor,
   ConnectorFormField,
   ConnectorGrantState,
+  ConnectorIssue,
   ConnectorSourceCandidate,
   ConnectorText,
 } from "@mcode/shared";
@@ -87,6 +88,8 @@ export interface ConnectorSignInResult {
   secrets: ConnectorSecrets;
   /** 平台给用户的说明，例如“部分权限等管理员审核”；按纯文本显示。 */
   note: string | null;
+  /** 登录成了、但有一项授权没成时的原因；整次都没成就直接抛错。 */
+  issue?: ConnectorIssue;
 }
 
 /** 登录过程中让用户做的事。每次调用都会替换界面上的上一步。 */
@@ -118,7 +121,7 @@ export interface ConnectorPrompter {
 
 export interface ConnectorSession {
   readonly documents: ConnectorDocuments | null;
-  /** 在平台撤销授权。平台不支持时返回 false，界面会告诉用户去哪里撤销。 */
+  /** 在平台撤销授权。平台不支持时返回 false。能不能撤销要写进说明卡，界面不会当场再提醒。 */
   revoke(): Promise<boolean>;
   close(): Promise<void>;
 }
@@ -135,14 +138,20 @@ export interface ConnectorDocumentCheck {
   restricted?: boolean;
 }
 
+/** 可以加入同步的来源；是不是已经加过由核心判断。 */
+export type ConnectorSourceOffer = Omit<ConnectorSourceCandidate, "added" | "addedByAccountId"> & {
+  /** remoteId 只在这个账号里有意义，例如“我的文档”：别的账号有相同的 id 也不是同一处。 */
+  personal?: true;
+};
+
 export interface ConnectorDocuments {
   /** 可以加入同步的知识库、空间等，一页一页给。 */
   listSources(
     cursor: string | null,
     signal: AbortSignal,
-  ): Promise<{ items: Array<Omit<ConnectorSourceCandidate, "added">>; nextCursor: string | null }>;
+  ): Promise<{ items: ConnectorSourceOffer[]; nextCursor: string | null }>;
   /** 用户粘贴的链接。不认识的抛 link-unsupported，没权限抛 document-forbidden。 */
-  resolveLink(url: string, signal: AbortSignal): Promise<Omit<ConnectorSourceCandidate, "added">>;
+  resolveLink(url: string, signal: AbortSignal): Promise<ConnectorSourceOffer>;
   /**
    * 从头到尾列一遍来源里的文档，每批最多 200 篇。正常结束表示列完整了；
    * 中途任何一页失败都必须抛错，不能提前正常结束。
@@ -154,6 +163,6 @@ export interface ConnectorDocuments {
     signal: AbortSignal,
   ): Promise<ConnectorDocumentCheck[]>;
   open(document: ConnectorDocumentRef, options: RemoteOpenOptions): Promise<RemoteContent>;
-  /** 平台自己的搜索，按相关度返回 remoteId。 */
+  /** 平台自己的搜索，按相关度返回 remoteId。实现了它，说明卡的 capabilities 也要写 search。 */
   search?(terms: readonly string[], limit: number, signal: AbortSignal): Promise<string[]>;
 }

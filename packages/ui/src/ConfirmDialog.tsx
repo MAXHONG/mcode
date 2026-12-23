@@ -27,6 +27,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
+import { captureFocusOrigin, returnFocus, type FocusOrigin } from "@/panel-kit/index.js";
 import { useConfirmDialogStore } from "@/store/confirmDialogStore.js";
 import { cn } from "@/components/lib/utils.js";
 import {
@@ -56,6 +57,19 @@ export function ConfirmDialogHost() {
   );
 
   const settleChoice = useConfirmDialogStore((state) => state.settleChoice);
+
+  // 确认框由状态打开，没有触发按钮，Radix 关掉它之后会把焦点丢到页面开头。
+  // 请求发出的那一刻焦点还在原处，等到渲染时菜单项可能已经消失。
+  const focusOrigin = useRef<FocusOrigin | null>(null);
+  useEffect(
+    () =>
+      useConfirmDialogStore.subscribe((state, previous) => {
+        if (state.pendingRequest && !previous.pendingRequest)
+          focusOrigin.current = captureFocusOrigin();
+      }),
+    [],
+  );
+  const handleCloseAutoFocus = useCallback(() => returnFocus(focusOrigin.current), []);
 
   const displayedRequestRef = useRef(pendingRequest);
   if (pendingRequest) {
@@ -141,6 +155,7 @@ export function ConfirmDialogHost() {
             event.preventDefault();
             cancelRef.current?.focus();
           }}
+          onCloseAutoFocus={handleCloseAutoFocus}
         >
           <AlertDialogHeader className="gap-2">
             <AlertDialogTitle className="flex items-center gap-3">
@@ -222,6 +237,7 @@ export function ConfirmDialogHost() {
           data-confirm-intent={displayedRequest?.intent}
           data-testid="source-server-boundary-dialog"
           showCloseButton={false}
+          onCloseAutoFocus={handleCloseAutoFocus}
           // Bug 原因：continuity dialog 曾用 bg-popover/98 组件级拼接 alpha，主题表面 token 因而无法统一维护。
           // 直接使用完整的 popover surface，保留对话框层级和专用 continuity panel。
           className="gap-0 overflow-hidden rounded-2xl border-none bg-popover p-0 ring-border shadow-2xl sm:max-w-xl"
@@ -249,6 +265,7 @@ export function ConfirmDialogHost() {
             cancelRef.current?.focus();
           }
         }}
+        onCloseAutoFocus={handleCloseAutoFocus}
         showCloseButton={false}
         overlayClassName={
           compact ? "bg-black/20 supports-backdrop-filter:backdrop-blur-[2px]" : undefined

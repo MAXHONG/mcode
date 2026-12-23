@@ -1,7 +1,7 @@
 import { ConnectorError } from "@mcode/shared";
 import type { RemoteSheet } from "../library/remote.js";
-import { cellText } from "./cellText.js";
-import { isStaleCursor } from "./failures.js";
+import { type CellText, cellText, UNCHECKED } from "./cellText.js";
+import { isInconclusive, isStaleCursor } from "./failures.js";
 import {
   freshCursor,
   type JsonObject,
@@ -21,6 +21,8 @@ const RECORDS_PER_CALL = 100;
 const MAX_RECORDS = 5_000;
 /** 分页期间数据一直在变时，从头读几次后放弃。 */
 const MAX_READS = 4;
+/** 所有者和管理员；高级权限不限制他们看哪些记录。 */
+const UNLIMITED_ROLES = new Set(["5000", "4000"]);
 
 interface Field {
   id: string;
@@ -43,21 +45,54 @@ export async function readTables(
   const sheets: RemoteSheet[] = [];
   let unread = 0;
   let remaining = MAX_RECORDS;
-  for (const table of await listTables(call, baseId, options)) {
+  const limited = await isVisibilityLimited(call, baseId, options);
+  const tables = await listTables(call, baseId, options);
+  // 一张表都看不到，和一张表都没有是两回事，不能显示成空文件。
+  if (limited && tables.length === 0) throw new ConnectorError("document-forbidden");
+  for (const table of tables) {
     const { records, complete } = await readRecords(call, baseId, table.id, remaining, options);
     remaining -= records.length;
-    const cells = records.map((record) =>
-      table.fields.map((field) => cellText(record[field.id], field.type)),
-    );
+    const cells = records.map((record) => rowText(record, table.fields));
     unread += table.fields.filter((_, column) => cells.some((row) => row[column]!.unread)).length;
     sheets.push({
       name: table.name,
       columns: table.fields.map((field) => field.name),
       rows: cells.map((row) => row.map(({ text }) => text)),
-      truncated: !complete,
+      truncated: limited || !complete,
     });
   }
   return { sheets, unread };
+}
+
+/**
+ * 开了高级权限时，平台只返回这个人能看到的表、列和记录，不说明少了什么。除了所有者和管理员，
+ * 都不能当成读全了；查不到角色时同样处理，不让统计给出偏小却说“以此为准”的数字。
+ */
+async function isVisibilityLimited(
+  call: CallTool,
+  baseId: string,
+  options: CallOptions,
+): Promise<boolean> {
+  try {
+    const { data } = await call("aitable", "query_user_roles", { baseId }, options);
+    const { enabled, roles } = requireObject(data);
+    if (typeof enabled !== "boolean") throw new ConnectorError("platform-changed");
+    if (!enabled) return false;
+    const held = Array.isArray(roles) ? roles.map(requireObject) : [];
+    return !held.some(({ roleType }) => UNLIMITED_ROLES.has(String(roleType)));
+  } catch (error) {
+    if (!isInconclusive(error)) throw error;
+    return true;
+  }
+}
+
+function rowText(record: RecordCells, fields: readonly Field[]): CellText[] {
+  const row = fields.map((field) => cellText(record[field.id], field.type));
+  // 整行都空的是占位行，不补勾选框，否则会被算成一条记录。
+  if (row.every(({ text }) => !text)) return row;
+  return row.map((cell, column) =>
+    fields[column]!.type === "checkbox" && !cell.text ? { ...cell, text: UNCHECKED } : cell,
+  );
 }
 
 async function listTables(call: CallTool, baseId: string, options: CallOptions): Promise<Table[]> {

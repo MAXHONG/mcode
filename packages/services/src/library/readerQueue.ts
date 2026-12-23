@@ -23,7 +23,7 @@ import {
   type ReadingClaim,
   releaseClaim,
 } from "./readingClaims.js";
-import { LIBRARY_SOURCE_BLOCKED_ISSUES } from "./remote.js";
+import { OpenTrouble } from "./openTrouble.js";
 import type { RemoteOriginals } from "./remoteOriginals.js";
 import {
   blockAccountOf,
@@ -57,7 +57,7 @@ interface ReaderQueueDependencies {
   reader: DocumentReader;
   gateway: LibraryModelGateway;
   monitor: SourceMonitor;
-  remoteOriginals: Pick<RemoteOriginals, "openForReading">;
+  remoteOriginals: Pick<RemoteOriginals, "openForReading" | "automaticHolds">;
   notifier: ChangeNotifier;
   logger: ServiceLogger;
 }
@@ -85,6 +85,7 @@ export class ReaderQueue {
   private closed = false;
   /** 本进程能打开的在线文档。别的进程登录的账号，这里没有接上时不去认领它的文档。 */
   private readonly connectors = new Set<string>();
+  private readonly trouble = new OpenTrouble();
 
   constructor(private readonly deps: ReaderQueueDependencies) {}
 
@@ -186,7 +187,9 @@ export class ReaderQueue {
   private async admit(): Promise<boolean> {
     const connectors = [...this.connectors];
     if (connectors.length === 0) return false;
-    return this.deps.database.write((db) => admitAutomatic(db, connectors, Date.now()));
+    const { database, remoteOriginals } = this.deps;
+    const holds = await remoteOriginals.automaticHolds();
+    return database.write((db) => admitAutomatic(db, connectors, holds, Date.now()));
   }
 
   /**
@@ -195,12 +198,13 @@ export class ReaderQueue {
    */
   private async wakeForNext(): Promise<void> {
     const connectors = [...this.connectors];
+    const holds = await this.deps.remoteOriginals.automaticHolds();
     const now = Date.now();
     const at = await this.deps.database.read((db) => {
       const busyUntil = liveClaimEndsAt(db, now);
       if (busyUntil !== null) return busyUntil;
       const queued = nextClaimAt(db, connectors, now);
-      const automatic = nextAutomatic(db, connectors, now)?.readyAt ?? null;
+      const automatic = nextAutomatic(db, connectors, holds, now)?.readyAt ?? null;
       return queued === null || automatic === null
         ? (queued ?? automatic)
         : Math.min(queued, automatic);
@@ -279,24 +283,33 @@ export class ReaderQueue {
         return issue.code;
       }
       logger.warn(undefined, "library document not read", { documentId, code: issue.code });
-      if (claim.connector && LIBRARY_SOURCE_BLOCKED_ISSUES.has(issue.code)) {
-        await database.write((db) => {
-          releaseClaim(db, claim, Date.now());
-          // 只是本进程的连接器停下了，账号没有问题，别的进程照常整理。
-          if (this.connectors.has(claim.connector!))
-            blockAccountOf(db, documentId, issue.code, Date.now());
-        });
-        return null;
-      }
-      const transient = LIBRARY_TRANSIENT_ISSUES.has(issue.code);
-      const fail = claim.connector ? failRemoteReading : failReading;
-      await database.write((db) => fail(db, claim, { issue, transient }, Date.now()));
-      return transient ? issue.code : null;
+      return await this.recordFailure(claim, issue);
     } finally {
       clearInterval(heartbeat);
       this.current = null;
       notifier.changed();
     }
+  }
+
+  /** 返回值的含义同 readOne。平台的问题在这里按文档和账号处理完了，不让整个队列歇着。 */
+  private async recordFailure(
+    claim: ReadingClaim,
+    issue: LibraryIssue,
+  ): Promise<LibraryIssueCode | null> {
+    const { connector, documentId } = claim;
+    const { failure, blocks } =
+      connector === null ? { failure: issue, blocks: null } : this.trouble.judge(documentId, issue);
+    const transient = failure !== null && LIBRARY_TRANSIENT_ISSUES.has(failure.code);
+    await this.deps.database.write((db) => {
+      const now = Date.now();
+      const fail = connector === null ? failReading : failRemoteReading;
+      if (failure) fail(db, claim, { issue: failure, transient }, now);
+      else releaseClaim(db, claim, now);
+      // 只是本进程的连接器停下了时，账号没有问题，别的进程照常整理。
+      if (connector !== null && blocks && this.connectors.has(connector))
+        blockAccountOf(db, documentId, blocks, now);
+    });
+    return transient && failure.code !== "open-failed" ? failure.code : null;
   }
 
   /** 解析并整理；原文件在这期间变了时返回 null，由队列重新整理新内容。 */
@@ -333,6 +346,7 @@ export class ReaderQueue {
     if (!before.row || !before.remote) return null;
     const { remote } = before;
     const opened = await remoteOriginals.openForReading(before.row, signal);
+    this.trouble.clear();
     signal.throwIfAborted();
     const noted = await database.write((db) =>
       noteReadVersion(db, claim, remote, opened, Date.now()),

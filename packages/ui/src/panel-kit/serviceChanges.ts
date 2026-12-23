@@ -1,6 +1,6 @@
 import type { IBroadcastService } from "@mcode/services";
 
-const REFRESH_INTERVAL_MS = 250;
+const DEFAULT_INTERVAL_MS = 250;
 
 /**
  * 广播只表示“请重新读取”。后台处理时会连续广播，这里合并成固定间隔内的一次重读；
@@ -11,13 +11,15 @@ export function subscribeServiceChanges(
   broadcast: IBroadcastService,
   channel: string,
   refresh: () => void,
+  /** 读取代价大、又不必马上看到时放慢。 */
+  intervalMs = DEFAULT_INTERVAL_MS,
 ): () => void {
   let timer: ReturnType<typeof setTimeout> | null = null;
   const schedule = () => {
     timer ??= setTimeout(() => {
       timer = null;
       refresh();
-    }, REFRESH_INTERVAL_MS);
+    }, intervalMs);
   };
   const subscription = broadcast.onMessage((event) => {
     if (event.channel === channel) schedule();

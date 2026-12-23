@@ -9546,7 +9546,7 @@ const enUS: Record<string, string> = {
   "library.guide.model.description":
     "Document content and your questions are sent to this model's provider.",
   "library.guide.import.title": "Import documents",
-  "library.guide.import.description":
+  "library.guide.import.filesDescription":
     "Export documents from DingTalk or Feishu as Word, Excel or PDF, then import them here or drag them in.",
   "library.guide.ask.title": "Ask a question",
   "library.guide.ask.description": "Every answer shows which document and section it came from.",
@@ -9603,6 +9603,8 @@ const enUS: Record<string, string> = {
   "library.status.changed": "Original changed",
   "library.status.changed.hint":
     "The key points come from the old content. It's reorganized automatically, or you can do it now.",
+  "library.status.changed.onlineHint":
+    "The key points come from the old content. Sources set to organize automatically catch up later; titles-only sources wait until the document is used again. You can also reorganize it now.",
   "library.status.missing": "Original missing",
   "library.status.missing.hint":
     "The original file may have been moved, renamed or deleted. Key points can still be searched but not checked. Put the file back or import it again.",
@@ -9681,6 +9683,7 @@ const enUS: Record<string, string> = {
   "library.original.title": "Original",
   "library.original.loading": "Reading the original…",
   "library.original.empty": "There's no text to show here.",
+  "library.original.truncated": "The original is very long, so only the first part was read.",
   "library.original.moreBefore": "Earlier content isn't shown",
   "library.original.moreAfter": "Later content isn't shown",
   "library.original.openUrl": "Open source link",
@@ -9910,6 +9913,9 @@ const enUS: Record<string, string> = {
   "library.status.noAccess": "No access",
   "library.status.noAccess.hint":
     "You don't have permission to read this document, so its key points are no longer used in answers. Ask its owner for access in {product}, then try again.",
+  "library.status.notAuthorized": "Not authorized",
+  "library.status.notAuthorized.hint":
+    "Your {product} account hasn't allowed Mcode to read this kind of document, or an administrator still has to approve it. Add the permission in Settings › Connections, then try again.",
   "library.status.restricted": "Download blocked",
   "library.status.restricted.hint":
     "The owner doesn't allow downloading or copying, so its content can't be read or used in answers. You can view it in {product}.",
@@ -9934,10 +9940,21 @@ const enUS: Record<string, string> = {
   "library.filter.status.no-access": "No access",
   "library.guide.import.connect": "Connect {products}",
   "library.guide.import.connectDescription":
-    "Import Word, Excel, PDF and other files, or drag them in. You can also connect an account and have the document spaces you pick added automatically.",
+    "Import Word, Excel, PDF and other files, or drag them in. You can also connect an account and have the knowledge bases you pick added automatically.",
+  "library.guide.import.signedOutDescription":
+    "The connected account is signed out. Sign in again to keep adding its documents, or import files directly.",
+  "library.guide.import.chooseSources": "Choose knowledge bases",
+  "library.guide.import.chooseSourcesDescription":
+    "{products} connected, but no knowledge base is chosen yet. Once you choose one, its documents are added automatically. You can also import files directly.",
+  "library.guide.import.registeringDescription":
+    "Adding the documents in your chosen knowledge bases. They show up here once listed. If nothing appears, check Connections for the reason.",
+  "library.guide.import.connectedDescription":
+    "Documents in your knowledge bases are added automatically. You can also import Word, Excel, PDF and other files, or drag them in.",
   "library.citation.offline": "Not connected, not checked",
   "library.coverage.noAccess": "{count} you don't have permission to read",
   "library.coverage.listed": "Title only, not organized: {count}",
+  "library.coverage.incompleteTables":
+    "Tables that weren't read in full: {count}. The real numbers may be higher.",
   "library.coverage.offline": "Couldn't connect to ",
   "library.coverage.offlineNote":
     ". That content comes from key points organized earlier and wasn't checked against the originals.",
@@ -9949,6 +9966,10 @@ const enUS: Record<string, string> = {
     "There were too many requests, so access is limited for now. Try again in a few minutes.",
   "library.issue.source-quota-exceeded":
     "This month's read limit is used up and resets next month. You can open the link to view it for now.",
+  "library.issue.open-failed":
+    "The product didn't return this document this time. Try again later, or open the link to view it.",
+  "library.issue.source-not-authorized":
+    "Your account hasn't allowed Mcode to read this kind of document. Add the permission in Settings › Connections.",
   "library.issue.source-forbidden":
     "You don't have permission to read this document. Ask its owner for access, then try again.",
   "library.issue.source-restricted":
@@ -9997,10 +10018,9 @@ const enUS: Record<string, string> = {
   "connections.identity.user": "Your own account. It can only read what you can already see.",
   "connections.identity.bot": "A bot account. It can only read what has been shared with the bot.",
   "connections.identity.app": "A company app. Your administrator decides what it can read.",
-  "connections.listing.complete": "Can list every document you have access to.",
+  "connections.listing.complete": "Can list every document in the knowledge bases you choose.",
   "connections.listing.search":
     "Can only find documents by searching, so the list may be incomplete with no way to tell what is missing.",
-  "connections.changes.poll": "Checks for updates on a schedule.",
   "connections.changes.push": "Updates as soon as a document changes.",
   "connections.receive.poll": "Checks for new messages on a schedule.",
   "connections.receive.push": "Receives new messages right away.",
@@ -10053,13 +10073,22 @@ const enUS: Record<string, string> = {
   "connections.login.failed": "Sign-in did not finish.",
   "connections.login.succeeded": "Signed in.",
   "connections.login.missingGrants": "Permissions not granted yet: {grants}.",
-  "connections.account.unnamed": "Signed-in account",
+  "connections.login.platformNote": "Details from the product",
+  "connections.login.grantMismatch":
+    "Some permissions were approved with a different account or organization, so they were not saved. Add them again and choose the same organization.",
+  "connections.login.unverified":
+    "The product did not say who signed in. Make sure it is the same account as before.",
+  "connections.account.unnamed": "Account connected {time}",
+  "connections.account.fullName": "{name}, {organization}",
   "connections.account.connected": "Connected",
   "connections.account.signedOut": "Sign in again",
+  "connections.account.ended": "Signed out",
+  "connections.account.endedNote":
+    "You signed out, so nothing is syncing. Your documents and key points are still here.",
   "connections.account.paused": "Paused",
   "connections.account.syncing": "Syncing",
   "connections.account.attention": "Sync problem",
-  "connections.account.menu": "More actions",
+  "connections.account.menu": "More actions for {name}",
   "connections.account.relogin": "Sign in again",
   "connections.account.pause": "Pause sync",
   "connections.account.resume": "Resume sync",
@@ -10082,10 +10111,15 @@ const enUS: Record<string, string> = {
   "connections.source.count.ready": "Organized: {count}",
   "connections.source.count.waiting": "Waiting: {count}",
   "connections.source.count.listed": "Titles only: {count}",
+  "connections.source.count.unread": "Not organized: {count}",
+  "connections.source.count.unreadable": "Can't be read: {count}",
   "connections.source.count.noAccess": "No access: {count}",
+  "connections.source.count.failed": "Failed or original not found: {count}",
+  "connections.source.showAttention": "View documents that need attention",
   "connections.source.neverSynced": "Not fully listed yet",
   "connections.source.incomplete":
     "The last listing did not finish. Documents already listed still work.",
+  "connections.source.goneHint": "If you no longer need it, you can stop syncing it.",
   "connections.policy.label": "How to organize",
   "connections.policy.auto": "Organize automatically",
   "connections.policy.listed": "Titles only",
@@ -10115,8 +10149,15 @@ const enUS: Record<string, string> = {
   "connections.picker.loading": "Loading the list…",
   "connections.picker.listIncomplete": "The list is incomplete.",
   "connections.picker.empty": "No knowledge bases found. You can paste a link instead.",
+  "connections.picker.grantMissing":
+    "The “{grant}” permission has not been granted, so this can't be read.",
+  "connections.picker.grantReviewing":
+    "The “{grant}” permission is waiting for your administrator. Come back after it is approved.",
+  "connections.picker.linkInstead": "You can also paste a knowledge base link.",
   "connections.picker.more": "Show more",
   "connections.picker.already": "Added",
+  "connections.picker.addedByOther":
+    "“{name}” already syncs this. Adding it again lists its documents twice.",
   "connections.picker.kind.library": "Knowledge base",
   "connections.picker.kind.folder": "Folder",
   "connections.picker.kind.document": "Document",
@@ -10132,7 +10173,7 @@ const enUS: Record<string, string> = {
   "connections.removal.sourceConfirm": "Stop syncing",
   "connections.removal.accountTitle": "Remove this account?",
   "connections.removal.accountDescription":
-    "This stops all syncing and deletes the sign-in information on this computer. The original documents are not changed.",
+    "This stops all syncing, deletes the sign-in information on this computer, and asks the product to revoke access. If it can't be revoked, the authorization stays with the product; contact your administrator to withdraw it. The original documents are not changed.",
   "connections.removal.accountConfirm": "Remove account",
   "connections.removal.counting": "Counting documents…",
   "connections.removal.previewFailed":
@@ -10141,16 +10182,16 @@ const enUS: Record<string, string> = {
   "connections.removal.remove": "Delete from the library",
   "connections.removal.removeCount": "Documents deleted with their key points: {count}.",
   "connections.removal.keepEdited":
-    "Documents kept because you starred, edited or added points to them: {count}. They are marked “no longer syncing”.",
+    "Documents kept because you starred, edited or added points to them: {count}. They are marked “Sync stopped”.",
   "connections.removal.keep": "Keep them all",
   "connections.removal.keepCount":
-    "Documents kept: {count}. They are marked “no longer syncing” and stop updating.",
+    "Documents kept: {count}. They are marked “Sync stopped” and stop updating.",
   "connections.removal.inOtherSources": "Also in another source and not affected: {count}.",
   "connections.removal.nothing": "There are no documents in the library to deal with.",
   "connections.signOut.open": "Sign out…",
   "connections.signOut.title": "Sign out?",
   "connections.signOut.description":
-    "This stops syncing and deletes the sign-in information on this computer. Documents and key points already in the library are kept. To fully withdraw access, you can also revoke it in the product's own authorization settings.",
+    "This stops syncing, deletes the sign-in information on this computer, and asks the product to revoke access. If it can't be revoked, the authorization stays with the product; contact your administrator to withdraw it. Documents and key points already in the library are kept.",
   "connections.signOut.confirm": "Sign out",
   "connections.settings.open": "Sync settings…",
   "connections.settings.title": "Sync settings",
@@ -10161,7 +10202,7 @@ const enUS: Record<string, string> = {
   "connections.settings.budget": "Monthly call limit for background sync",
   "connections.settings.budgetNone": "No limit",
   "connections.settings.budgetDescription":
-    "Number of calls. Leave empty for no limit. Sync slows down as it gets close. Used this month: about {used}.",
+    "Number of calls. Leave empty for no limit. Sync slows down as it gets close. Once it's reached, scheduled sync and automatic organizing stop until next month; opening originals, asking questions and organizing documents yourself still work. Used this month: about {used}.",
   "connections.settings.budgetInvalid":
     "Enter a number above 0. To stop syncing, use “Pause sync”.",
   "connections.excluded.open": "Restore removed documents…",
@@ -10181,7 +10222,7 @@ const enUS: Record<string, string> = {
   "connections.issue.quota-exceeded":
     "The product's API quota is used up. Sync can't run until it resets.",
   "connections.issue.budget-reached":
-    "Background sync reached the monthly limit you set and continues next month. You can raise it in sync settings.",
+    "The monthly limit you set is reached. Scheduled sync and automatic organizing continue next month. You can raise it in sync settings.",
   "connections.issue.permission-missing": "A required permission is missing. Please add it.",
   "connections.issue.blocked-by-admin":
     "Your administrator has not allowed this. Please contact them.",
@@ -10220,6 +10261,8 @@ const enUS: Record<string, string> = {
   "connections.issue.internal": "Something went wrong. Please try again.",
   "library.issue.online.file-too-large":
     "This document has too much content to read. You can open the link instead.",
+  "library.issue.online.file-corrupt":
+    "This file is damaged on the platform, or its content doesn't match its extension. Replace it there with a good copy; it's read again once it's updated.",
   "library.issue.online.file-empty": "There's no text to organize in this document.",
   "library.issue.online.needs-ocr":
     "This is a scanned document, so its text can't be read. You can open the link instead.",

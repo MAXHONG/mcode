@@ -22,7 +22,7 @@ const ACCOUNT_ISSUES: ReadonlySet<ConnectorError["code"]> = new Set([
 ]);
 /** 只影响这个来源，但过一会儿可能就好了。 */
 const TRANSIENT_ISSUES: ReadonlySet<ConnectorError["code"]> = new Set(["platform-failed"]);
-/** 整个来源被删除或收回了权限：里面的文档一篇也列不到了，同样要逐篇核实。 */
+/** 整个来源被删除或收回了权限：一篇也列不到时，里面的文档同样要逐篇核实。 */
 const SOURCE_GONE: ReadonlySet<ConnectorError["code"]> = new Set([
   "source-not-found",
   "document-forbidden",
@@ -86,6 +86,7 @@ async function syncSource(
   const { account, signal } = input;
   const startedAt = Date.now();
   let listed = 0;
+  let skipped = 0;
   let failure: ConnectorError | null = null;
   try {
     await input.confirm();
@@ -97,25 +98,35 @@ async function syncSource(
           await input.confirm();
           for (let from = 0; from < batch.length; from += MAX_BATCH) {
             const items = batch.slice(from, from + MAX_BATCH);
-            await library.syncDocuments({ scopeId: scope.id, generation, items });
+            const { invalid } = await library.syncDocuments({
+              scopeId: scope.id,
+              generation,
+              items,
+            });
             listed += items.length;
+            skipped += invalid;
           }
           await input.assertWithinBudget();
         }
       });
     } catch (error) {
       if (signal.aborted) throw signal.reason;
-      if (error instanceof LibraryError) throw error;
-      failure = toConnectorError(error, "list-documents", logger);
+      // 资料库不认这一批：是这个来源给出的内容有问题，别的来源照常列。
+      const rejected = error instanceof LibraryError && error.code === "invalid-request";
+      if (error instanceof LibraryError && !rejected) throw error;
+      failure = rejected
+        ? new ConnectorError("platform-changed")
+        : toConnectorError(error, "list-documents", logger);
     }
     await input.confirm();
+    // 列到一半才说没有权限的不算列完：没见到的那些多半还在，不能当成移走了。
+    const gone = failure !== null && listed === 0 && SOURCE_GONE.has(failure.code);
     const { unseen } = await library.finishSync({
       scopeId: scope.id,
       generation,
       // 只能搜索的平台列不全，没见到不代表不在了。
       complete:
-        (!failure || SOURCE_GONE.has(failure.code)) &&
-        input.descriptor.capabilities.documents?.listing === "complete",
+        (!failure || gone) && input.descriptor.capabilities.documents?.listing === "complete",
       ...(failure ? { issue: toSourceIssue(failure) } : {}),
     });
     failure = (await verifyUnseen(deps, input, unseen)) ?? failure;
@@ -132,6 +143,7 @@ async function syncSource(
     account: account.id,
     source: scope.id,
     documents: listed,
+    skipped,
     elapsedMs: Date.now() - startedAt,
     ...(failure ? failureFields(failure) : {}),
   });

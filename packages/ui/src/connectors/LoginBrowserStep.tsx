@@ -13,13 +13,13 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible.js";
 import { Input } from "@/components/ui/input.js";
-import { Spinner } from "@/components/ui/spinner.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PanelNotice } from "@/panel-kit/index.js";
 import { useConnections } from "./connectionsController.js";
 import { connectorIssueText, reportConnectorFailure } from "./connectorErrors.js";
 import { isOfficialLoginUrl } from "./connectorView.js";
 import { LoginCountdown, OpenLoginPageButton } from "./LoginLink.js";
+import { WaitingText } from "./WaitingText.js";
 
 export function LoginBrowserStep({
   connector,
@@ -39,10 +39,7 @@ export function LoginBrowserStep({
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <OpenLoginPageButton url={step.url} />
-        <span className="flex items-center gap-2 text-ui-base text-foreground-subtle">
-          <Spinner className="size-3.5" />
-          {text("waitingBrowser")}
-        </span>
+        <WaitingText>{text("waitingBrowser")}</WaitingText>
         <LoginCountdown expiresAt={step.expiresAt} />
       </div>
       <Collapsible className="rounded-xl border border-border">

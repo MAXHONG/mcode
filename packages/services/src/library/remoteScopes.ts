@@ -42,12 +42,15 @@ export function scopesOf(db: LibraryDb, account: RemoteAccountRef): ScopeRow[] {
 
 /** 各项数量互不重叠；没整理成的和原文已删除的只算在 total 里。 */
 export function listScopes(db: LibraryDb, account?: RemoteAccountRef): RemoteScope[] {
-  const count = (condition: string) =>
-    `COALESCE(SUM(d.source_state NOT IN ('no-access', 'missing') AND d.status IN (${condition})), 0)`;
+  const count = (statuses: string, condition = "1") =>
+    `COALESCE(SUM(d.source_state NOT IN ('no-access', 'missing') AND d.status IN (${statuses})
+      AND ${condition}), 0)`;
   const rows = db
     .prepare(
       `SELECT s.*, COUNT(d.id) AS total, ${count("'ready', 'partial'")} AS ready,
-        ${count("'queued', 'reading'")} AS waiting, ${count("'listed'")} AS listed,
+        ${count("'queued', 'reading'")} AS waiting,
+        ${count("'listed'", "d.issue_code IS NULL")} AS listed,
+        ${count("'listed'", "d.issue_code IS NOT NULL")} AS unreadable,
         COALESCE(SUM(d.source_state = 'no-access'), 0) AS no_access
       FROM remote_scopes s
       LEFT JOIN remote_memberships m ON m.scope_id = s.id
@@ -58,7 +61,8 @@ export function listScopes(db: LibraryDb, account?: RemoteAccountRef): RemoteSco
     .all(account ? { connector: account.connector, accountId: account.accountId } : {});
   return (
     rows as unknown as Array<
-      ScopeRow & Record<"total" | "ready" | "waiting" | "listed" | "no_access", number>
+      ScopeRow &
+        Record<"total" | "ready" | "waiting" | "listed" | "unreadable" | "no_access", number>
     >
   ).map((row) => ({
     id: row.id,
@@ -73,6 +77,7 @@ export function listScopes(db: LibraryDb, account?: RemoteAccountRef): RemoteSco
       ready: row.ready,
       waiting: row.waiting,
       listed: row.listed,
+      unreadable: row.unreadable,
       noAccess: row.no_access,
     },
     syncedAt: row.synced_at,

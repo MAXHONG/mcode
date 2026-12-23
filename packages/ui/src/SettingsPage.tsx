@@ -2139,8 +2139,8 @@ export function SettingsPage({
                               // 没有打开的工作区时回不去，资料库也没有挂载，不给入口。
                               onOpenLibrary={
                                 onBack &&
-                                (() => {
-                                  requestLibraryOpen();
+                                ((attention) => {
+                                  requestLibraryOpen(attention && { tab: "documents", attention });
                                   onBack();
                                 })
                               }

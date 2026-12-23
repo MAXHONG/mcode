@@ -71,7 +71,10 @@ export interface ConnectorCapabilities {
     /** complete：能完整列出；search：只能搜索，不能据此判断少了什么。 */
     listing: "complete" | "search";
     changes: "poll" | "push";
+    /** 提问时能用平台自己的搜索；会把检索词发给平台，核心据此在连接前说明。 */
+    search?: true;
   } | null;
+  /** 预留：收发消息还没有实现，现在的连接器都是 null。 */
   messages: { receive: "poll" | "push"; send: boolean } | null;
 }
 
@@ -110,7 +113,18 @@ export interface ConnectorSource {
   url: string | null;
   /** auto：从最近更新的开始自动整理；listed：只登记标题，用到时再读。 */
   readPolicy: ConnectorReadPolicy;
-  counts: { total: number; ready: number; waiting: number; listed: number; noAccess: number };
+  /**
+   * 互不重叠。listed 只登记了标题、可以整理；unreadable 也只有标题，但平台不给内容或上次没读成，
+   * “全部整理”不包括它们。没整理成的和原文已删除的只算在 total 里。
+   */
+  counts: {
+    total: number;
+    ready: number;
+    waiting: number;
+    listed: number;
+    unreadable: number;
+    noAccess: number;
+  };
   syncing: boolean;
   syncedAt: number | null;
   /** 上次没有列完的原因；已登记的文档照常可用。 */
@@ -139,6 +153,8 @@ export interface ConnectorAccount {
   syncing: boolean;
   syncedAt: number | null;
   nextSyncAt: number | null;
+  /** 第一次连接的时间；平台不给姓名和组织时，靠它分清几个账号。 */
+  connectedAt: number;
   sources: ConnectorSource[];
 }
 
@@ -171,8 +187,17 @@ export type ConnectorLoginStep =
     }
   | { kind: "form"; title: ConnectorText; description: ConnectorText; fields: ConnectorFormField[] }
   | { kind: "working" }
-  /** note 是平台写给用户的说明，按纯文本显示。 */
-  | { kind: "succeeded"; accountId: string; missingGrants: string[]; note: string | null }
+  | {
+      kind: "succeeded";
+      accountId: string;
+      missingGrants: string[];
+      /** 有一项没授权成的原因，例如那一步选了另一个组织。 */
+      issue: ConnectorIssue | null;
+      /** 平台写给用户的说明，按纯文本显示。 */
+      note: string | null;
+      /** 平台没有说这次登录的是谁：提醒用户确认用的是原来的账号。 */
+      unverified: boolean;
+    }
   | { kind: "failed"; issue: ConnectorIssue };
 
 export interface ConnectorLogin {
@@ -211,6 +236,8 @@ export interface ConnectorSourceCandidate {
   url: string | null;
   detail: string | null;
   added: boolean;
+  /** 这台电脑上的另一个账号已经在同步它；再加一次，里面的文档会登记两份。 */
+  addedByAccountId: string | null;
 }
 
 export interface ConnectorSourcePage {

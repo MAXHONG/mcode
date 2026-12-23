@@ -1,8 +1,11 @@
 import {
   type ConnectorAccountEdit,
+  type ConnectorDescriptor,
   ConnectorError,
   connectorErrorCode,
   type ConnectorSourceEdit,
+  type ConnectorText,
+  plainLabel,
 } from "@mcode/shared";
 import type { ServiceLogger } from "#src/logger/serviceLogger.js";
 import type { LibraryRemote } from "#src/library/remote.js";
@@ -38,11 +41,14 @@ import {
   submissionSchema,
 } from "./inputSchemas.js";
 import { readAccounts } from "./overview.js";
+import { rateLimitedUntil, syncIntervalMinutes } from "./schedule.js";
 import type { SyncCoordinator } from "./syncCoordinator.js";
 import type { ConnectorsTimings } from "./timings.js";
 import type { UsageMeter } from "./usageMeter.js";
 
 const BROWSE_TIMEOUT_MS = 60_000;
+const MAX_NAME_CHARS = 200;
+const MAX_DETAIL_CHARS = 500;
 
 interface ConnectorsServiceDependencies {
   drivers: ReadonlyMap<string, ConnectorDriver>;
@@ -56,6 +62,31 @@ interface ConnectorsServiceDependencies {
   timings: ConnectorsTimings;
   logger: ServiceLogger;
   onChanged(): void;
+}
+
+/** 与产品无关、每个连接器都要在连接前说清楚的事，由核心统一加上。 */
+function withCoreNotices(descriptor: ConnectorDescriptor): ConnectorDescriptor {
+  const { title, capabilities } = descriptor;
+  if (!capabilities.documents) return descriptor;
+  const minutes = syncIntervalMinutes(descriptor);
+  const hours = minutes / 60;
+  const every = Number.isInteger(hours)
+    ? { "zh-CN": `${hours} 小时`, "en-US": hours === 1 ? "hour" : `${hours} hours` }
+    : { "zh-CN": `${minutes} 分钟`, "en-US": `${minutes} minutes` };
+  const notices: ConnectorText[] = [
+    ...descriptor.notices,
+    {
+      "zh-CN": `Mcode 大约每 ${every["zh-CN"]}检查一次有没有新的和改过的文档，连接后也可以随时点“立即同步”。`,
+      "en-US": `Mcode checks for new and changed documents about every ${every["en-US"]}. After connecting, you can also select Sync now at any time.`,
+    },
+  ];
+  if (capabilities.documents.search) {
+    notices.push({
+      "zh-CN": `提问时如果文档太多、不能逐篇打开，Mcode 会把问题里的检索词发给${title["zh-CN"]}自己的搜索，用来决定先看哪几篇。连接后可以在同步设置里关闭。`,
+      "en-US": `When there are too many documents to open one by one, Mcode sends the search terms in your question to ${title["en-US"]}'s own search to decide which ones to read first. You can turn this off in the sync settings after connecting.`,
+    });
+  }
+  return { ...descriptor, notices };
 }
 
 export function createConnectorsService(deps: ConnectorsServiceDependencies): IConnectorsService {
@@ -160,7 +191,7 @@ export function createConnectorsService(deps: ConnectorsServiceDependencies): IC
   return {
     getOverview: () =>
       run("get-overview", async () => ({
-        connectors: [...drivers.values()].map((driver) => driver.descriptor),
+        connectors: [...drivers.values()].map((driver) => withCoreNotices(driver.descriptor)),
         accounts: await readAccounts(
           { ...deps, leaseStaleMs: deps.timings.leaseStaleMs },
           coordinator.holder,
@@ -189,15 +220,23 @@ export function createConnectorsService(deps: ConnectorsServiceDependencies): IC
           .catch((error: unknown) => {
             throw signal.aborted ? new ConnectorError("offline") : error;
           });
-        const scopes = await library.listScopes(refOf(row));
-        const added = new Set(scopes.map((scope) => scope.remoteId));
+        const scopes = (await library.listScopes()).filter(
+          (scope) => scope.connector === row.connector_id,
+        );
         return {
           nextCursor: page.nextCursor,
-          items: page.items.map((item) => ({
-            ...item,
-            url: item.url && isWebUrl(item.url) ? item.url : null,
-            added: added.has(item.remoteId),
-          })),
+          items: page.items.map(({ personal, ...item }) => {
+            const syncing = scopes.filter((scope) => scope.remoteId === item.remoteId);
+            const others = personal ? [] : syncing.filter((scope) => scope.accountId !== row.id);
+            return {
+              ...item,
+              name: plainLabel(item.name, MAX_NAME_CHARS),
+              detail: item.detail && plainLabel(item.detail, MAX_DETAIL_CHARS),
+              url: item.url && isWebUrl(item.url) ? item.url : null,
+              added: syncing.some((scope) => scope.accountId === row.id),
+              addedByAccountId: others[0]?.accountId ?? null,
+            };
+          }),
         };
       }),
 
@@ -243,6 +282,9 @@ export function createConnectorsService(deps: ConnectorsServiceDependencies): IC
         const { accountId } = parseInput(accountSchema, input);
         const row = await account(accountId, requireSignedIn);
         if (row.paused === 1) throw new ConnectorError("conflict");
+        // 到时间会自己同步；不说原因的话，点了就像没反应。
+        const waitUntil = rateLimitedUntil(row, Date.now());
+        if (waitUntil !== null) throw new ConnectorError("rate-limited", { retryAt: waitUntil });
         await change((db) => requestSync(db, row.id, "all", Date.now()));
       }),
   };

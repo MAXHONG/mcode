@@ -59,7 +59,14 @@ export function createConnectors(deps: ConnectorsDependencies): ConnectorsRuntim
   );
   const usage = new UsageMeter(database, logger);
   const shared = { drivers, database, library, vault, usage, logger, timings, onChanged };
-  const sessions = new AccountSessions({ ...shared, context });
+  // 资料库暂时写不了时，那些文档还会按自己的间隔再试。
+  const retryDenied = (account: { connector: string; accountId: string }) =>
+    library
+      .retryDenied(account)
+      .catch((error: unknown) =>
+        logger.warn(undefined, "connector denied documents not retried", failureFields(error)),
+      );
+  const sessions = new AccountSessions({ ...shared, context, onGrantRestored: retryDenied });
   const coordinator: SyncCoordinator = new SyncCoordinator({ ...shared, sessions });
   const logins = new AccountLogins({
     ...shared,
@@ -67,19 +74,14 @@ export function createConnectors(deps: ConnectorsDependencies): ConnectorsRuntim
     stepMs: timings.loginStepMs,
     onSignedIn: async (account) => {
       await sessions.close(account.accountId);
-      // 登录已经成功；资料库暂时写不了时，那些文档还会按自己的间隔再试。
-      await library
-        .retryDenied(account)
-        .catch((error: unknown) =>
-          logger.warn(undefined, "connector denied documents not retried", failureFields(error)),
-        );
+      await retryDenied(account);
       coordinator.wake();
     },
   });
   const unbind = deps.drivers
     .filter((driver) => driver.descriptor.capabilities.documents)
     .map(({ descriptor }) =>
-      library.bindReader(descriptor.id, createRemoteReader(descriptor.id, sessions, logger)),
+      library.bindReader(descriptor.id, createRemoteReader(descriptor.id, { ...shared, sessions })),
     );
 
   return {

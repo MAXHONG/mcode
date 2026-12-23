@@ -6,6 +6,7 @@ import type { ConnectorsDatabase } from "./database.js";
 import { toConnectorError } from "./failure.js";
 import { type LeaseRow, listLeases, liveHolder } from "./leaseStore.js";
 import { fromSourceIssue } from "./libraryIssues.js";
+import { budgetIssue, isSyncRequested } from "./schedule.js";
 import type { UsageMeter } from "./usageMeter.js";
 
 interface OverviewDependencies {
@@ -33,9 +34,13 @@ export async function readAccounts(
       const now = Date.now();
       const live = liveHolder(leases.get(row.id), now, deps.leaseStaleMs);
       // 负责的进程突然退出时，进度会停在“正在同步”，租约失效后就不算了。
-      const syncing = live !== null && row.sync_started_at !== null;
+      // 由另一个进程负责时，它隔几秒才看到请求；这期间也显示正在同步，不然点了像没反应。
+      const syncing = live !== null && (row.sync_started_at !== null || isSyncRequested(row, now));
       const { sources, issue } = await readSources(deps, row, syncing);
       const signedIn = row.state === "signed-in";
+      const used = await deps.usage.usedThisMonth(row.id);
+      // 自动整理也会用到上限，不能等下一次同步才发现。
+      const overBudget = signedIn ? budgetIssue(row, used, now) : null;
       return {
         id: row.id,
         connectorId: row.connector_id,
@@ -44,16 +49,14 @@ export async function readAccounts(
         signedIn,
         paused: row.paused === 1,
         handledElsewhere: live !== null && live !== holder,
-        issue: currentIssue(row, now) ?? issue,
+        issue: currentIssue(row, now) ?? issue ?? overBudget,
         grants: readGrants(row),
         platformSearch: row.platform_search === 1,
-        monthlyCalls: {
-          used: await deps.usage.usedThisMonth(row.id),
-          budget: row.monthly_budget,
-        },
+        monthlyCalls: { used, budget: row.monthly_budget },
         syncing,
         syncedAt: row.synced_at,
         nextSyncAt: signedIn && row.paused === 0 ? row.next_sync_at : null,
+        connectedAt: row.created_at,
         sources,
       };
     }),

@@ -78,7 +78,10 @@ export type RemoteContent = RemoteFacts &
     | { kind: "file"; format: LibraryFileFormat; bytes: Uint8Array }
   );
 
-/** 由连接器实现。失败抛 LibraryError，错误码见 LIBRARY_SOURCE_ISSUES。 */
+/**
+ * 由连接器实现。失败抛 LibraryError：账号不可用时用 LIBRARY_SOURCE_BLOCKED_ISSUES 里的错误码，
+ * 会让这个账号的文档都停下来等；只是这一篇没读成（例如平台返回内部错误）用 open-failed。
+ */
 export interface RemoteDocumentReader {
   /** 只读一篇；不写磁盘，不记正文和标题。 */
   open(ref: RemoteDocumentRef, options: RemoteOpenOptions): Promise<RemoteContent>;
@@ -89,6 +92,11 @@ export interface RemoteDocumentReader {
     limit: number;
     signal: AbortSignal;
   }): Promise<string[]>;
+  /**
+   * until 之前不要自动整理的账号，例如到了用户设的本月上限。回答问题、用户点名和整个来源一起
+   * 整理的不受影响。
+   */
+  automaticHolds?(): Promise<Array<{ accountId: string; until: number }>>;
 }
 
 /** 来源暂时不可用：不算文档的问题，恢复后继续。 */
@@ -112,7 +120,15 @@ export interface RemoteScope extends RemoteAccountRef {
   name: string;
   url: string | null;
   readPolicy: LibraryRemoteReadPolicy;
-  counts: { total: number; ready: number; waiting: number; listed: number; noAccess: number };
+  /** 互不重叠；listed 是可以整理的，unreadable 只有标题、读不了内容。 */
+  counts: {
+    total: number;
+    ready: number;
+    waiting: number;
+    listed: number;
+    unreadable: number;
+    noAccess: number;
+  };
   syncedAt: number | null;
   /** 上次没有列完的原因。 */
   issue: LibraryIssue | null;
@@ -133,6 +149,8 @@ export interface RemoteSyncSummary {
   updated: number;
   unchanged: number;
   excluded: number;
+  /** 缺少标识、没法登记而跳过的。一篇不合格不能让整个来源都列不下去。 */
+  invalid: number;
 }
 
 /** 连接器登记在线文档的唯一入口。都是进程内调用，不经过 RPC。 */

@@ -3,6 +3,7 @@ import { TID_CONNECTIONS_DIALOG } from "@mcode/shared/test-ids";
 import { Dialog, DialogContent } from "@/components/ui/dialog.js";
 import { ConnectDialog } from "./ConnectDialog.js";
 import { useConnections, type ConnectionsDialog } from "./connectionsController.js";
+import { focusDialogScroll } from "./DialogScroll.js";
 import { ExcludedDialog } from "./ExcludedDialog.js";
 import { LoginDialog } from "./LoginDialog.js";
 import { RemovalDialog } from "./RemovalDialog.js";
@@ -11,7 +12,7 @@ import { SyncSettingsDialog } from "./SyncSettingsDialog.js";
 
 /** 几步共用一个弹窗外壳，从说明到登录再到选择知识库时不会一关一开。 */
 export function ConnectionsDialogs() {
-  const { overview, dialog, close, dismissLogin } = useConnections();
+  const { overview, dialog, close, returnDialogFocus, dismissLogin } = useConnections();
   // 关闭动画期间 dialog 已经是 null，内容沿用上一次的，避免闪一下。
   const shown = useRef(dialog);
   if (dialog) shown.current = dialog;
@@ -32,6 +33,12 @@ export function ConnectionsDialogs() {
         className="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-lg"
         data-testid={TID_CONNECTIONS_DIALOG}
         data-kind={shown.current?.kind}
+        onOpenAutoFocus={(event) => {
+          // 说明卡里第一个能操作的是一项授权，常在一屏以外：用户按空格想往下翻，却悄悄取消了它。
+          if (dialog?.kind === "connect" && focusDialogScroll(event.currentTarget))
+            event.preventDefault();
+        }}
+        onCloseAutoFocus={returnDialogFocus}
       >
         {shown.current ? <DialogBody dialog={shown.current} /> : null}
       </DialogContent>

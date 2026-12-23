@@ -1019,9 +1019,9 @@ export function App({
   useEffect(() => addOpenSettingsListener(openSettingsTab), [openSettingsTab]);
   useEffect(
     () =>
-      addOpenLibraryListener(() => {
+      addOpenLibraryListener((target) => {
         preserveNextSettingsExit();
-        handleOpenLibrary();
+        handleOpenLibrary(target);
       }),
     [handleOpenLibrary, preserveNextSettingsExit],
   );

@@ -70,7 +70,7 @@ export function ReadPolicyChoice({
           tone="warning"
           action={
             onOpenLibrary ? (
-              <Button type="button" variant="outline" onClick={onOpenLibrary}>
+              <Button type="button" variant="outline" onClick={() => onOpenLibrary()}>
                 {text("policy.chooseModel")}
               </Button>
             ) : null

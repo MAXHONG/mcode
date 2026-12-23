@@ -1,4 +1,5 @@
 import { ConnectorError, libraryFormatOf, type LibraryFileFormat } from "@mcode/shared";
+import type { ConnectorLogger } from "#src/connectors/driver.js";
 import type { RemoteItem } from "#src/library/remote.js";
 import type { CallScope, FeishuApi } from "./apiClient.js";
 import { asSourceFailure } from "./apiErrors.js";
@@ -34,21 +35,28 @@ export async function* listDocuments(
   api: FeishuApi,
   remoteId: string,
   scope: CallScope,
+  logger: ConnectorLogger,
 ): AsyncGenerator<RemoteItem[], void, undefined> {
   const { brand } = await api.account(scope);
   const labels = labelsOf(brand);
   const seen = new Set<string>();
   const shortcuts: Listed[] = [];
+  const left = { forbidden: 0, removed: 0, unknown: 0 };
   let batch: Listed[] = [];
 
   const register = async () => {
     const documents = batch;
     batch = [];
-    const { found } = await readFacts(
+    const { found, failed } = await readFacts(
       api,
       documents.map(({ id }) => id),
       scope,
     );
+    for (const issue of failed.values()) {
+      if (issue === "document-forbidden") left.forbidden++;
+      else if (issue === "document-removed") left.removed++;
+      else left.unknown++;
+    }
     return documents.flatMap(({ id, path }) => {
       const facts = found.get(factsKey(id));
       const item = facts && toItem(id, path, facts, labels);
@@ -76,6 +84,9 @@ export async function* listDocuments(
     if (batch.length === BATCH) yield register();
   }
   if (batch.length > 0) yield register();
+  // 目录里有、却没有权限打开的页面查不到链接和版本，登记不了；留下数量才查得到为什么少了。
+  if (left.forbidden + left.removed + left.unknown > 0)
+    logger.info("feishu documents left out", left);
 }
 
 interface Listed {

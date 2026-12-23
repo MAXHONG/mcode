@@ -8,11 +8,14 @@ import {
 } from "@mcode/shared/test-ids";
 import { Button } from "@/components/ui/button.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
-import { Spinner } from "@/components/ui/spinner.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PanelChip, PanelNotice } from "@/panel-kit/index.js";
+import { useConnections } from "./connectionsController.js";
 import { connectorIssueText } from "./connectorErrors.js";
+import { useAccountName } from "./connectorText.js";
+import type { GrantGap } from "./useGrantGap.js";
 import type { SourceCandidates } from "./useSourceCandidates.js";
+import { WaitingText } from "./WaitingText.js";
 
 const KIND_ICON: Record<ConnectorSourceCandidate["kind"], LucideIcon> = {
   library: LibraryBigIcon,
@@ -22,11 +25,13 @@ const KIND_ICON: Record<ConnectorSourceCandidate["kind"], LucideIcon> = {
 
 export function SourceCandidateList({
   candidates,
+  grantGap,
   chosen,
   disabled,
   onChoose,
 }: {
   candidates: SourceCandidates;
+  grantGap: GrantGap | null;
   chosen: { has(remoteId: string): boolean };
   disabled: boolean;
   onChoose(candidate: ConnectorSourceCandidate, checked: boolean): void;
@@ -35,6 +40,7 @@ export function SourceCandidateList({
   const text = (id: string) => intl.formatMessage({ id: `connections.picker.${id}` });
   const headingId = useId();
   const { items, loading, issue, hasMore, loadMore } = candidates;
+  const gap = issue === "permission-missing" ? grantGap : null;
 
   return (
     <div className="flex flex-col gap-2">
@@ -58,10 +64,22 @@ export function SourceCandidateList({
         </ul>
       ) : null}
       {loading ? (
-        <div className="flex items-center gap-2 py-2 text-ui-base text-foreground-subtle">
-          <Spinner />
-          {text("loading")}
-        </div>
+        <WaitingText className="py-2">{text("loading")}</WaitingText>
+      ) : gap ? (
+        <PanelNotice
+          tone={gap.request ? "warning" : "neutral"}
+          role="alert"
+          action={
+            gap.request ? (
+              <Button type="button" variant="outline" onClick={gap.request}>
+                {intl.formatMessage({ id: "connections.grant.request" })}
+              </Button>
+            ) : null
+          }
+        >
+          <p>{gap.message}</p>
+          {gap.linkStillWorks ? <p>{text("linkInstead")}</p> : null}
+        </PanelNotice>
       ) : issue ? (
         <PanelNotice
           tone="warning"
@@ -90,6 +108,22 @@ export function SourceCandidateList({
       ) : null}
     </div>
   );
+}
+
+/** 另一个账号已经在同步同一处。不拦着：两个账号能看到的文档可能不一样。 */
+function SharedHint({ accountId }: { accountId: string }) {
+  const { intl } = useMcodeIntl();
+  const { overview } = useConnections();
+  const nameOf = useAccountName();
+  const account = overview.accounts.find(({ id }) => id === accountId);
+  return account ? (
+    <span className="block break-words text-ui-sm text-warning-surface-foreground">
+      {intl.formatMessage(
+        { id: "connections.picker.addedByOther" },
+        { name: nameOf(account).full },
+      )}
+    </span>
+  ) : null;
 }
 
 function CandidateRow({
@@ -128,6 +162,9 @@ function CandidateRow({
             <span className="block break-words text-ui-sm text-foreground-subtle">
               {candidate.detail}
             </span>
+          ) : null}
+          {!candidate.added && candidate.addedByAccountId ? (
+            <SharedHint accountId={candidate.addedByAccountId} />
           ) : null}
         </span>
         {candidate.added ? (

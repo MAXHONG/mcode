@@ -144,6 +144,11 @@ export async function findDocuments(
           `另有 ${result.unknown} 份符合其他条件，但卡片上没有写日期、部门或类型，没有算进去；去掉相应的条件再查可以看到。`,
         ]
       : []),
+    ...(start === 0 && result.noAccess > 0
+      ? [
+          `另有 ${result.noAccess} 份在线文档的标题符合，但没有权限读，没有列出，内容也没有算进去。回答时要说明，不能当作没有。`,
+        ]
+      : []),
   ];
   return compose(notes, entries);
 }

@@ -19,8 +19,26 @@ export interface LibraryOriginalTarget {
   anchor: string | null;
 }
 
+/** 要到“连接”里重新登录或补授权。 */
+const CONNECTION_ISSUES: ReadonlySet<LibraryIssueCode> = new Set([
+  "source-signed-out",
+  "source-not-authorized",
+]);
+
+/** 等一会儿或处理好以后，再读一次就可能成功的原因。 */
+const RETRYABLE: ReadonlySet<LibraryIssueCode> = new Set([
+  "open-failed",
+  "source-offline",
+  "source-rate-limited",
+  "source-forbidden",
+  "busy",
+  "interrupted",
+  "internal",
+]);
+
 interface OriginalState {
   target: LibraryOriginalTarget;
+  attempt: number;
   document: LibraryDocument | null;
   view: LibraryOriginalView | null;
   issue: LibraryIssueCode | null;
@@ -28,7 +46,7 @@ interface OriginalState {
 
 /**
  * 原文侧栏：宽屏与内容并排，中等宽度盖在右侧，窄屏占满。
- * 只在打开时读一次，不随广播重读：每次都要重新解析原文件，整理期间广播很频繁。
+ * 只在打开和点“重试”时读，不随广播重读：每次都要重新解析原文件，整理期间广播很频繁。
  */
 export function LibraryOriginalPanel({
   target,
@@ -46,6 +64,7 @@ export function LibraryOriginalPanel({
   const { available: canConnect } = useConnectorsSummary();
   const productName = useLibraryProductName();
   const [state, setState] = useState<OriginalState | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const panel = useRef<HTMLElement>(null);
   const opener = useRef<Element | null>(null);
   const text = (id: string) => intl.formatMessage({ id: `library.original.${id}` });
@@ -61,6 +80,7 @@ export function LibraryOriginalPanel({
       if (!current) return;
       setState({
         target,
+        attempt,
         document: detail.status === "fulfilled" ? (detail.value?.document ?? null) : null,
         view: view.status === "fulfilled" ? view.value : null,
         issue: view.status === "rejected" ? reportLibraryFailure("original", view.reason) : null,
@@ -69,7 +89,7 @@ export function LibraryOriginalPanel({
     return () => {
       current = false;
     };
-  }, [library, target]);
+  }, [attempt, library, target]);
 
   // 焦点进到侧栏，关闭后回到打开它的出处按钮，键盘用户不会丢失位置。
   useEffect(() => {
@@ -84,13 +104,21 @@ export function LibraryOriginalPanel({
     [],
   );
 
-  const loaded = state?.target === target ? state : null;
+  const loaded = state?.target === target && state.attempt === attempt ? state : null;
   useLayoutEffect(() => {
     if (loaded?.view)
       panel.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "center" });
   }, [loaded]);
 
+  const retry = () => {
+    // 按钮随提示一起消失，焦点留在侧栏里。
+    panel.current?.focus({ preventScroll: true });
+    setAttempt((value) => value + 1);
+  };
+
   const source = loaded?.document ?? null;
+  const issue = loaded?.issue ?? "internal";
+  const online = source?.remote != null;
   return (
     <aside
       ref={panel}
@@ -167,20 +195,33 @@ export function LibraryOriginalPanel({
             {text("loading")}
           </p>
         ) : loaded.view ? (
-          <LibraryOriginalBlocks view={loaded.view} />
+          <>
+            {loaded.view.unread ? (
+              <PanelNotice tone="neutral" className="mb-4">
+                {loaded.view.unread.code === "content-truncated"
+                  ? text("truncated")
+                  : libraryIssueText(intl, loaded.view.unread.code, online)}
+              </PanelNotice>
+            ) : null}
+            <LibraryOriginalBlocks view={loaded.view} />
+          </>
         ) : (
           <PanelNotice
             tone="warning"
             role="alert"
             action={
-              loaded.issue === "source-signed-out" && canConnect ? (
+              CONNECTION_ISSUES.has(issue) && canConnect ? (
                 <Button type="button" variant="outline" onClick={openConnectionsSettings}>
                   {intl.formatMessage({ id: "library.connections.open" })}
+                </Button>
+              ) : RETRYABLE.has(issue) ? (
+                <Button type="button" variant="outline" onClick={retry}>
+                  {intl.formatMessage({ id: "common.retry" })}
                 </Button>
               ) : null
             }
           >
-            {libraryIssueText(intl, loaded.issue ?? "internal", source?.remote != null)}
+            {libraryIssueText(intl, issue, online)}
           </PanelNotice>
         )}
       </div>

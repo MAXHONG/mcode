@@ -13,7 +13,8 @@ import { PanelChip, type PanelTone } from "@/panel-kit/index.js";
 import { AccountMenu } from "./AccountMenu.js";
 import { AccountNotices } from "./AccountNotices.js";
 import { useConnections, usePending } from "./connectionsController.js";
-import { useConnectorFormats, type ConnectorFormats } from "./connectorText.js";
+import { useAccountName, useConnectorFormats, type ConnectorFormats } from "./connectorText.js";
+import { isHeldByPlatform, isSignedOutByUser } from "./connectorView.js";
 import { SourceRow } from "./SourceRow.js";
 
 /** 一个已连接的账号：状态、需要处理的事、正在同步的来源。 */
@@ -31,16 +32,18 @@ export function AccountPanel({
   const text = (id: string, values?: Record<string, string>) =>
     intl.formatMessage({ id: `connections.${id}` }, values);
   const status = accountStatus(account);
-  const name = account.name ?? account.organization ?? text("account.unnamed");
+  const name = useAccountName()(account);
   const usable = connector !== null && account.signedIn;
   const documents = connector === null || connector.capabilities.documents !== null;
+  const syncBlocked =
+    !usable || account.paused || account.syncing || pending || isHeldByPlatform(account);
   const chooseSources = () => {
     if (connector) show({ kind: "sources", connector, accountId: account.id, outcome: null });
   };
 
   return (
     <section
-      aria-label={name}
+      aria-label={name.full}
       className="flex flex-col gap-3 border-t border-border px-4 py-3"
       data-testid={testId(TID_CONNECTIONS_ACCOUNT, account.id)}
     >
@@ -48,7 +51,7 @@ export function AccountPanel({
         <div className="min-w-40 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="min-w-0 break-words text-ui-base font-medium text-foreground">
-              {name}
+              {name.short}
             </span>
             {account.name && account.organization ? (
               <span className="min-w-0 break-words text-ui-sm text-foreground-subtle">
@@ -66,13 +69,16 @@ export function AccountPanel({
             <Button
               type="button"
               variant="outline"
-              disabled={!usable || account.paused || account.syncing || pending}
+              // 用 aria-disabled 而不是 disabled：点完就进入同步，焦点要留在原处。
+              aria-disabled={syncBlocked || undefined}
+              className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
               data-testid={testId(TID_CONNECTIONS_ACCOUNT_SYNC, account.id)}
-              onClick={() =>
+              onClick={() => {
+                if (syncBlocked) return;
                 void track(() =>
                   run("sync", (service) => service.syncNow({ accountId: account.id })),
-                )
-              }
+                );
+              }}
             >
               <RefreshCwIcon
                 data-icon="inline-start"
@@ -117,6 +123,7 @@ export function AccountPanel({
 }
 
 function accountStatus(account: ConnectorAccount): { messageId: string; tone: PanelTone } {
+  if (isSignedOutByUser(account)) return { messageId: "account.ended", tone: "neutral" };
   if (!account.signedIn) return { messageId: "account.signedOut", tone: "warning" };
   if (account.paused) return { messageId: "account.paused", tone: "neutral" };
   if (account.syncing) return { messageId: "account.syncing", tone: "progress" };
@@ -130,13 +137,14 @@ function accountFacts(
   formats: ConnectorFormats,
 ): string[] {
   const { used, budget } = account.monthlyCalls;
-  const facts = [
-    account.syncedAt === null
-      ? text("sync.never")
-      : text("sync.last", { time: formats.time(account.syncedAt) }),
-  ];
-  if (account.nextSyncAt !== null && account.signedIn && !account.paused && !account.syncing) {
-    facts.push(text("sync.next", { time: formats.time(account.nextSyncAt) }));
+  const facts: string[] = [];
+  // 还没有选择来源时没有东西可以同步，写出时间会被当成已经在同步。
+  if (account.sources.length > 0) {
+    if (account.syncedAt !== null)
+      facts.push(text("sync.last", { time: formats.time(account.syncedAt) }));
+    else if (account.signedIn) facts.push(text("sync.never"));
+    if (account.nextSyncAt !== null && account.signedIn && !account.paused && !account.syncing)
+      facts.push(text("sync.next", { time: formats.time(account.nextSyncAt) }));
   }
   facts.push(
     budget === null

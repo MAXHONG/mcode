@@ -245,6 +245,12 @@ const desktopNodeRuntimeExternals = [
   "yauzl",
 ];
 
+/**
+ * services 里的钉钉连接器用到它。main、host 和 scheduler 都打包 services，在加载时就要解析到它；
+ * 它又是本包的 dependencies，tsup 默认外置。安装包漏拷它的子依赖时程序会起不来，所以随产物内联。
+ */
+const mcpSdkPackages = /^@modelcontextprotocol\//;
+
 function createDevReadyMarkerHook(
   target: "main" | "host" | "preload" | "scheduler" | "extension-host",
 ): string {
@@ -289,6 +295,7 @@ export default defineConfig([
       // electron-builder 又会排除 node_modules/@mcode，导致安装包启动即 ERR_MODULE_NOT_FOUND。
       // producer 的 JS broker 必须跟随 services 一起内联，原生 addon 仍只存在于独立 Helper。
       "@mcode/mcode-cua",
+      mcpSdkPackages,
     ],
     define: createMainDefines(),
     // 修复原因：main/host 同时 watch 且共享 out 根目录时，默认 chunk 命名会互相覆盖，
@@ -377,8 +384,7 @@ export default defineConfig([
       "@mcode/provider",
       "@mcode/provider-node",
       "@mcode/mcode-cua",
-      // 连接钉钉官方服务用；随 Host 内联，不依赖安装包里有没有它。
-      /^@modelcontextprotocol\//,
+      mcpSdkPackages,
     ],
     define: createSharedDefines(),
     // 与 main 保持一致的 chunk 隔离策略，避免 host/main 产物相互覆盖。
@@ -422,6 +428,7 @@ export default defineConfig([
       "@mcode/provider",
       "@mcode/provider-node",
       "@mcode/mcode-cua",
+      mcpSdkPackages,
     ],
     define: createSharedDefines(),
     esbuildOptions(options) {

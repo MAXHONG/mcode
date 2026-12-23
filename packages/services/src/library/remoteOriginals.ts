@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { LibraryError, type LibraryIssueCode } from "@mcode/shared";
+import { LibraryError } from "@mcode/shared";
 import type {
   LibraryParser,
   LibraryParseSource,
@@ -23,7 +23,12 @@ import {
 } from "./remote.js";
 import { RemoteAvailability } from "./remoteAvailability.js";
 import { countReadableByAccount, type RemotePlace } from "./remoteLookup.js";
-import { noteRemoteOpened, readRemoteDocument, type RemoteOpenOutcome } from "./remoteStore.js";
+import {
+  isRemoteRefusal,
+  noteRemoteOpened,
+  readRemoteDocument,
+  type RemoteOpenOutcome,
+} from "./remoteStore.js";
 
 /** 刚打开过的直接用；回答之后马上核对出处时，不必每条都再问一次平台。 */
 const FRESH_MS = 60_000;
@@ -37,14 +42,6 @@ const TIME_LIMITS: Readonly<Record<Purpose, number>> = {
 const SEARCH_LIMIT_MS = 5_000;
 
 type Purpose = RemoteOpenOptions["purpose"];
-type RefusalIssue = Extract<RemoteOpenOutcome, { kind: "failed" }>["issue"];
-
-const REFUSALS: ReadonlySet<LibraryIssueCode> = new Set<RefusalIssue>([
-  "source-forbidden",
-  "source-restricted",
-  "source-removed",
-  "source-unsupported",
-]);
 
 interface RemoteOriginalsDependencies {
   database: LibraryDatabase;
@@ -53,6 +50,10 @@ interface RemoteOriginalsDependencies {
   onChanged(documentId: string, requeued: boolean): void;
   logger: ServiceLogger;
   now?: () => number;
+}
+
+export interface AutomaticHold extends RemoteAccountRef {
+  until: number;
 }
 
 interface OpenRequest {
@@ -145,6 +146,16 @@ export class RemoteOriginals {
     return !this.readers.has(account.connector) || this.availability.isDown(account, since);
   }
 
+  /** 先不要自动整理的账号。每排一篇之前都问一次连接器，用户改了上限马上生效。 */
+  async automaticHolds(): Promise<AutomaticHold[]> {
+    const held = await Promise.all(
+      [...this.readers].map(async ([connector, reader]) =>
+        ((await reader.automaticHolds?.()) ?? []).map((hold) => ({ connector, ...hold })),
+      ),
+    );
+    return held.flat();
+  }
+
   /** 现在连不上（或从 since 起断开过）的连接器，以及因此打不开原文的文档数。 */
   async unavailable(since?: number): Promise<{ connectors: string[]; documents: number }> {
     const accounts = await this.deps.database.read(countReadableByAccount);
@@ -221,7 +232,7 @@ export class RemoteOriginals {
       remoteId: remote.remote_id,
       remoteType: remote.remote_type,
     };
-    this.assertReachable(ref);
+    this.assertReachable(ref, purpose);
     const job = this.jobs.get(documentId) ?? this.start(documentId, ref, reader, known, purpose);
     job.waiting += 1;
     if (purpose === "read") job.reading += 1;
@@ -305,7 +316,7 @@ export class RemoteOriginals {
   ): Promise<RemoteOriginal> {
     const { documentId, ref } = job;
     // 排队期间，前面的可能已经发现连不上。
-    this.assertReachable(ref);
+    this.assertReachable(ref, job.purpose);
     job.started.resolve(this.now());
     const content = await this.fetch(job, reader, known);
     job.fetched.resolve();
@@ -328,7 +339,8 @@ export class RemoteOriginals {
   ): Promise<RemoteContent> {
     const startedAt = this.now();
     try {
-      const knownVersion = known?.version ?? null;
+      // 没读全的（例如多维表格不许本人读某些行）版本不变也可能已经能读了，要重新取。
+      const knownVersion = known && known.parsed.warnings.length === 0 ? known.version : null;
       const content = await untilAborted(
         reader.open(ref, { knownVersion, purpose, signal }),
         signal,
@@ -346,7 +358,7 @@ export class RemoteOriginals {
       });
       if (LIBRARY_SOURCE_BLOCKED_ISSUES.has(code)) this.availability.noteFailure(ref, code);
       else if (code !== "internal") this.availability.noteReached(ref);
-      if (isRefusal(code)) {
+      if (isRemoteRefusal(code)) {
         // 收回了权限的，内存里的内容也不能再用。
         this.cache.dropRemote(documentId);
         await this.note(documentId, { kind: "failed", issue: code });
@@ -391,9 +403,11 @@ export class RemoteOriginals {
     }
   }
 
-  private assertReachable(account: RemoteAccountRef): void {
+  /** 用户点开的只有一篇，网络可能刚恢复，照常去试；没有登录时试了也没用。 */
+  private assertReachable(account: RemoteAccountRef, purpose: Purpose): void {
     const issue = this.availability.blockedBy(account);
-    if (issue) throw new LibraryError(issue);
+    if (issue && (purpose !== "view" || issue === "source-signed-out"))
+      throw new LibraryError(issue);
   }
 
   private slotsOf(connector: string): OpenSlots {
@@ -425,10 +439,6 @@ const accountKey = ({ connector, accountId }: RemoteAccountRef) => `${connector}
 
 function sameAccount(account: RemoteAccountRef): (other: RemoteAccountRef) => boolean {
   return (other) => accountKey(other) === accountKey(account);
-}
-
-function isRefusal(code: LibraryIssueCode): code is RefusalIssue {
-  return REFUSALS.has(code);
 }
 
 function sourceOf(content: Exclude<RemoteContent, { kind: "not-modified" }>): LibraryParseSource {

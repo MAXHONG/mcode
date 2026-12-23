@@ -46,6 +46,7 @@ export function ConnectorCard({ group }: { group: ConnectorGroup }) {
             type="button"
             size="lg"
             variant={accounts.length === 0 ? "default" : "outline"}
+            data-focus-fallback
             data-testid={testId(TID_CONNECTIONS_CONNECT, connector.id)}
             onClick={() => show({ kind: "connect", connector, account: null })}
           >

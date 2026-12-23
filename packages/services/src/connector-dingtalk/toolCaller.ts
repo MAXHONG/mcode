@@ -5,12 +5,13 @@ import {
   delay as realDelay,
   type RequestPacer,
   type RequestPriority,
+  untilAborted,
 } from "../connectors/driverKit.js";
 import type { DingtalkDriverOptions } from "./contract.js";
 import { type FailureKind, ToolFailure } from "./failures.js";
 import { type GrantChange, ServiceAccess } from "./serviceAccess.js";
 import type { JsonObject } from "./shape.js";
-import { type CallOptions, ToolClient, untilAborted } from "./toolClient.js";
+import { type CallOptions, ToolClient } from "./toolClient.js";
 import { readToolResult } from "./toolResult.js";
 import type { DingtalkTool, GrantService } from "./tools.js";
 

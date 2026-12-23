@@ -19,13 +19,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog.js";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group.js";
-import { Spinner } from "@/components/ui/spinner.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PanelNotice } from "@/panel-kit/index.js";
 import { useConnections, usePending } from "./connectionsController.js";
 import { connectorIssueText, reportConnectorFailure } from "./connectorErrors.js";
 import { useConnectorFormats } from "./connectorText.js";
 import { DialogScroll } from "./DialogScroll.js";
+import { WaitingText } from "./WaitingText.js";
 
 /** 停止同步一个来源，或移除整个账号（source 为 null）。先读数量，再让用户决定文档怎么处理。 */
 export function RemovalDialog({
@@ -86,10 +86,7 @@ export function RemovalDialog({
             )}
           </PanelNotice>
         ) : (
-          <div className="flex items-center gap-2 py-4 text-foreground-subtle">
-            <Spinner />
-            {text("counting")}
-          </div>
+          <WaitingText className="py-4">{text("counting")}</WaitingText>
         )}
       </DialogScroll>
       <DialogFooter>

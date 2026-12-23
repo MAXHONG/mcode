@@ -13,7 +13,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog.js";
-import { Spinner } from "@/components/ui/spinner.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { useConnections, usePending } from "./connectionsController.js";
 import { ConnectorIcon } from "./ConnectorIcon.js";
@@ -25,6 +24,7 @@ import { LoginBrowserStep } from "./LoginBrowserStep.js";
 import { LoginFormStep } from "./LoginFormStep.js";
 import { LoginOutcomeText } from "./LoginOutcomeText.js";
 import { LoginScanStep } from "./LoginScanStep.js";
+import { WaitingText } from "./WaitingText.js";
 
 /** 一次登录当前要做的事。步骤由服务推进，这里只显示，关掉窗口登录照常继续。 */
 export function LoginDialog({
@@ -75,16 +75,15 @@ export function LoginDialog({
               step={step}
             />
           ) : step.kind === "working" ? (
-            <div className="flex items-center justify-center gap-2 py-10 text-foreground-subtle">
-              <Spinner />
+            <WaitingText className="justify-center py-10">
               {intl.formatMessage({ id: "connections.login.working" })}
-            </div>
+            </WaitingText>
           ) : step.kind === "succeeded" ? (
             <div className="flex items-start gap-2">
               <CircleCheckIcon className="mt-1 size-4 shrink-0 text-success" aria-hidden="true" />
               <div className="min-w-0 break-words">
                 {intl.formatMessage({ id: "connections.login.succeeded" })}
-                <LoginOutcomeText connector={connector} outcome={step} />
+                <LoginOutcomeText connector={connector} accountId={step.accountId} outcome={step} />
               </div>
             </div>
           ) : (
@@ -196,7 +195,7 @@ function useContinueToSources(connector: ConnectorDescriptor, login: ConnectorLo
       kind: "sources",
       connector,
       accountId: step.accountId,
-      outcome: { missingGrants: step.missingGrants, note: step.note },
+      outcome: step,
     });
     void dismissLogin(login.id);
   }, [connector, dismissLogin, login.id, overview.accounts, show, step]);

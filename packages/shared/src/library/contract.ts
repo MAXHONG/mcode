@@ -54,10 +54,14 @@ export type LibraryIssueCode =
   | "invalid-request"
   | "too-many-files"
   // 在线文档
+  /** 平台这次没能给出这一篇，会隔一会儿再试；不代表别的文档也打不开。 */
+  | "open-failed"
   | "source-signed-out"
   | "source-offline"
   | "source-rate-limited"
   | "source-quota-exceeded"
+  /** 账号还没有授权读这一类文档，补授权后会恢复；与没有这一篇的权限不同。 */
+  | "source-not-authorized"
   | "source-forbidden"
   | "source-restricted"
   | "source-removed"
@@ -271,26 +275,3 @@ export type LibraryPointEdit =
 export type LibraryRuleEdit =
   | { kind: "save"; ruleId: string | null; text: string }
   | { kind: "remove"; ruleId: string };
-
-export interface LibraryOriginalInput {
-  documentId: string;
-  /** 不传时从开头返回；传入时返回该位置所在章节的前后文。 */
-  anchor?: string | null;
-}
-
-export interface LibraryOriginalBlock {
-  anchor: string;
-  kind: "heading" | "text" | "list" | "table";
-  level: number | null;
-  text: string;
-  /** 是否为请求的定位符所在的段落。 */
-  focused: boolean;
-}
-
-export interface LibraryOriginalView {
-  documentId: string;
-  section: string | null;
-  blocks: LibraryOriginalBlock[];
-  hasMoreBefore: boolean;
-  hasMoreAfter: boolean;
-}

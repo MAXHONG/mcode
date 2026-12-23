@@ -82,7 +82,7 @@ export function LoginNotice({
                     kind: "sources",
                     connector,
                     accountId: step.accountId,
-                    outcome: { missingGrants: step.missingGrants, note: step.note },
+                    outcome: step,
                   });
                   void dismiss();
                 }}
@@ -97,7 +97,7 @@ export function LoginNotice({
         }
       >
         {text("login.succeeded")}
-        <LoginOutcomeText connector={connector} outcome={step} />
+        <LoginOutcomeText connector={connector} accountId={step.accountId} outcome={step} />
       </PanelNotice>
     );
   }

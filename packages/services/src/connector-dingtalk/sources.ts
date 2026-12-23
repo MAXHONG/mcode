@@ -1,4 +1,5 @@
-import { ConnectorError, type ConnectorSourceCandidate } from "@mcode/shared";
+import { ConnectorError } from "@mcode/shared";
+import type { ConnectorSourceOffer } from "../connectors/driver.js";
 import { dingtalkUrl, type DingtalkNode, readableFormat } from "./nodes.js";
 import type { NodeReader } from "./nodeReader.js";
 import {
@@ -12,8 +13,7 @@ import {
 import type { CallTool } from "./toolCaller.js";
 import type { CallOptions } from "./toolClient.js";
 
-type Candidate = Omit<ConnectorSourceCandidate, "added">;
-type SourcePage = { items: Candidate[]; nextCursor: string | null };
+type SourcePage = { items: ConnectorSourceOffer[]; nextCursor: string | null };
 
 /** 一个来源从哪里开始列。单篇文档没有下级，直接读它自己。 */
 export type SourceRoot = { kind: "tree"; args: JsonObject } | { kind: "document"; nodeId: string };
@@ -42,12 +42,13 @@ export async function listSources(
   options: CallOptions,
 ): Promise<SourcePage> {
   if (cursor !== null) return listLibraries(call, tokenOf(cursor), options);
-  const mine: Candidate = {
+  const mine: ConnectorSourceOffer = {
     remoteId: MY_DOCUMENTS,
     kind: "library",
     name: "我的文档",
     url: null,
     detail: null,
+    personal: true,
   };
   try {
     const { items, nextCursor } = await listLibraries(call, null, options);
@@ -83,7 +84,7 @@ async function listLibraries(
   };
 }
 
-function readLibrary(value: unknown): Candidate {
+function readLibrary(value: unknown): ConnectorSourceOffer {
   if (!isObject(value)) throw new ConnectorError("platform-changed");
   return {
     remoteId: `space:${requireId(value, "workspaceId")}`,
@@ -100,7 +101,7 @@ export async function resolveLink(
   nodes: NodeReader,
   link: string,
   options: CallOptions,
-): Promise<Candidate> {
+): Promise<ConnectorSourceOffer> {
   const target = parseLink(link);
   if (target.kind === "library") return resolveLibrary(call, target.id, options);
   const node = await nodes.resolve(target.node, options);
@@ -111,7 +112,7 @@ export async function resolveLink(
   return candidate("doc", node);
 }
 
-function candidate(kind: "folder" | "doc", node: DingtalkNode): Candidate {
+function candidate(kind: "folder" | "doc", node: DingtalkNode): ConnectorSourceOffer {
   return {
     remoteId: `${kind}:${node.id}`,
     kind: kind === "folder" ? "folder" : "document",
@@ -140,7 +141,7 @@ async function resolveLibrary(
   call: CallTool,
   id: string,
   options: CallOptions,
-): Promise<Candidate> {
+): Promise<ConnectorSourceOffer> {
   try {
     return readLibrary(await call("wiki", "get_wikiSpace", { workspaceId: id }, options));
   } catch (error) {

@@ -8,6 +8,7 @@ import { logger } from "@/logger.js";
 import { PanelNotice } from "@/panel-kit/index.js";
 import { isOfficialLoginUrl } from "./connectorView.js";
 import { LoginCountdown, OpenLoginPageButton } from "./LoginLink.js";
+import { WaitingText } from "./WaitingText.js";
 
 export function LoginScanStep({
   connector,
@@ -33,10 +34,7 @@ export function LoginScanStep({
             </span>
           </div>
         ) : null}
-        <div className="flex items-center gap-2 text-ui-base text-foreground-subtle">
-          <Spinner className="size-3.5" />
-          {text("waitingScan")}
-        </div>
+        <WaitingText>{text("waitingScan")}</WaitingText>
         <OpenLoginPageButton url={step.url} variant="outline" />
         <LoginCountdown expiresAt={step.expiresAt} />
       </div>

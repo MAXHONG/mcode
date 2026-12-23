@@ -101,7 +101,8 @@ export function toRemoteItem(node: DingtalkNode, path: string): RemoteItem {
   const format = readableFormat(node.extension);
   return {
     remoteId: node.id,
-    remoteType: node.extension,
+    // 个别文件没有扩展名；资料库要求类型不能为空，空着会让这一批都登记不上。
+    remoteType: node.extension || "file",
     title: node.title,
     url: node.url,
     // 读不了的类型没有对应的格式，这个值只用来占位。

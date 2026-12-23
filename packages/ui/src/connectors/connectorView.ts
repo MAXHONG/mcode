@@ -3,6 +3,7 @@ import type {
   ConnectorDescriptor,
   ConnectorGrant,
   ConnectorGrantState,
+  ConnectorIssue,
   ConnectorLogin,
   ConnectorsOverview,
 } from "@mcode/shared";
@@ -55,6 +56,39 @@ export function reloginGrants(connector: ConnectorDescriptor, account: Connector
   return connector.grants
     .filter((grant) => grant.required || grantStateOf(account, grant.id) !== "missing")
     .map((grant) => grant.id);
+}
+
+export interface DocumentGrantGap {
+  grant: ConnectorGrant;
+  /** 已经申请，等企业管理员审核；这时再去授权一次没有用。 */
+  reviewing: boolean;
+}
+
+/** 读文档还缺哪一项授权，必须的优先；都有时为 null，说明缺授权不是原因。 */
+export function documentGrantGap(
+  connector: ConnectorDescriptor,
+  account: ConnectorAccount,
+): DocumentGrantGap | null {
+  const lacking = connector.grants.filter(
+    (grant) => grant.feature === "documents" && grantStateOf(account, grant.id) !== "granted",
+  );
+  const grant = lacking.find(({ required }) => required) ?? lacking[0];
+  return grant ? { grant, reviewing: grantStateOf(account, grant.id) === "pending-review" } : null;
+}
+
+/** 到了用户自己设的每月上限，不是平台的额度；服务用同一个错误码，靠 detail 区分。 */
+export function isOwnBudget(issue: ConnectorIssue): boolean {
+  return issue.code === "quota-exceeded" && issue.detail === "budget";
+}
+
+/** 平台限流、要求等的时间还没到，点“立即同步”也不提前。平台额度用完时服务允许试一次，不在此列。 */
+export function isHeldByPlatform({ issue }: ConnectorAccount): boolean {
+  return issue?.code === "rate-limited" && (issue.retryAt ?? 0) > Date.now();
+}
+
+/** 用户自己退出的。登录失效时服务会带上原因，两种情况要说的话不一样。 */
+export function isSignedOutByUser(account: ConnectorAccount): boolean {
+  return !account.signedIn && account.issue === null;
 }
 
 /** 用户还需要做点什么或等一下的登录；其他两种已经结束。 */

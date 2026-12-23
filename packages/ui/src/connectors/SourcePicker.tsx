@@ -22,6 +22,7 @@ import { LoginOutcomeText } from "./LoginOutcomeText.js";
 import { ReadPolicyChoice } from "./ReadPolicyChoice.js";
 import { SourceCandidateList } from "./SourceCandidateList.js";
 import { SourceLinkInput } from "./SourceLinkInput.js";
+import { useGrantGap } from "./useGrantGap.js";
 import { useSourceCandidates } from "./useSourceCandidates.js";
 
 type ChosenSources = ReadonlyMap<string, ConnectorSourceCandidate>;
@@ -38,7 +39,9 @@ export function SourcePicker({
   outcome: LoginOutcome | null;
 }) {
   const { intl } = useMcodeIntl();
-  const { close, run } = useConnections();
+  const { overview, close, run } = useConnections();
+  const account = overview.accounts.find(({ id }) => id === accountId) ?? null;
+  const grantGap = useGrantGap(connector, account);
   const candidates = useSourceCandidates(accountId);
   const [chosen, setChosen] = useState<ChosenSources>(new Map());
   const [readPolicy, setReadPolicy] = useState<ConnectorReadPolicy>("auto");
@@ -79,13 +82,20 @@ export function SourcePicker({
       </DialogHeader>
       <DialogScroll>
         {outcome ? (
-          <PanelNotice tone={outcome.missingGrants.length > 0 ? "warning" : "neutral"}>
+          <PanelNotice
+            tone={
+              outcome.missingGrants.length > 0 || outcome.issue || outcome.unverified
+                ? "warning"
+                : "neutral"
+            }
+          >
             {text("login.succeeded")}
-            <LoginOutcomeText connector={connector} outcome={outcome} />
+            <LoginOutcomeText connector={connector} accountId={accountId} outcome={outcome} />
           </PanelNotice>
         ) : null}
         <SourceLinkInput
           disabled={pending}
+          grantGap={grantGap}
           onResolve={async (url) => {
             const candidate = await candidates.resolveLink(url);
             if (!candidate.added) choose(candidate, true);
@@ -94,6 +104,7 @@ export function SourcePicker({
         />
         <SourceCandidateList
           candidates={candidates}
+          grantGap={grantGap}
           chosen={chosen}
           disabled={pending}
           onChoose={choose}

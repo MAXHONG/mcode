@@ -57,6 +57,10 @@ const TOKEN_REJECTED = new Set([
 ]);
 const SERVICE_GONE = new Set(["MCP_UNPUBLISHED", "MCP_UNAVAILABLE", "NO_TOOLS"]);
 const BLOCKED_BY_ADMIN = new Set(["PERMISSION_DENIED", "USER_NOT_IN_ORG"]);
+const FORBIDDEN = new Set(["NO_PERMISSION", "FORBIDDEN"]);
+/** 各服务说“没有权限”时用的码不一样，有的只在文案里说。 */
+const FORBIDDEN_MESSAGE =
+  /无权限|没有(?:访问|查看|阅读)?权限|权限不足|需要您具备|及以上角色|no permission|permission denied/iu;
 /** 分页期间数据变了：已经取到的都作废，要从第一页重新读，原样重试没有用。 */
 const STALE_CURSOR = new Set([
   "INVALID_CURSOR",
@@ -90,11 +94,7 @@ export function classifyFailure(failure: PlatformFailure, targeted: boolean): To
   }
   if (BLOCKED_BY_ADMIN.has(code)) return as("blocked-by-admin");
   if (/(?:禁止|不允许)(?:复制|下载|导出)/u.test(message)) return as("document-restricted");
-  if (
-    code.startsWith("forbidden.") ||
-    code === "NO_PERMISSION" ||
-    /无权限|需要您具备/u.test(message)
-  ) {
+  if (code.startsWith("forbidden.") || FORBIDDEN.has(code) || FORBIDDEN_MESSAGE.test(message)) {
     return as(targeted ? "document-forbidden" : "blocked-by-admin");
   }
   if (message.includes("尚未就绪")) return as("platform-failed", "not-ready");
@@ -106,6 +106,20 @@ export function classifyFailure(failure: PlatformFailure, targeted: boolean): To
     return as("platform-failed", "transient");
   }
   return as("platform-failed");
+}
+
+/** 这些情况下后面的请求也会失败，不能当成“这一项问不出来”略过。 */
+const ACCOUNT_TROUBLES = new Set<ConnectorIssueCode>([
+  "offline",
+  "rate-limited",
+  "signed-out",
+  "permission-missing",
+  "interrupted",
+]);
+
+/** 只是附带的一次查询没有结果，已经读到的正文照用，由调用方写明“可能没有读全”。 */
+export function isInconclusive(error: unknown): boolean {
+  return error instanceof ConnectorError && !ACCOUNT_TROUBLES.has(error.code);
 }
 
 export function isStaleCursor(error: unknown): boolean {

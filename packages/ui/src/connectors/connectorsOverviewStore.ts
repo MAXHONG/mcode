@@ -1,12 +1,14 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import {
   CONNECTORS_BROADCAST_CHANNEL,
+  LIBRARY_BROADCAST_CHANNEL,
   type IBroadcastService,
   type IConnectorsService,
 } from "@mcode/services";
 import type { ConnectorIssueCode, ConnectorsOverview } from "@mcode/shared";
 import {
   createServiceOverviewStore,
+  subscribeServiceChanges,
   useServiceOverviewState,
   type ServiceOverviewState,
   type ServiceOverviewStore,
@@ -20,6 +22,9 @@ import { useConnectorServices } from "./useConnectorServices.js";
 export type ConnectorsOverviewState = ServiceOverviewState<ConnectorsOverview, ConnectorIssueCode>;
 
 type ConnectorsOverviewStore = ServiceOverviewStore<ConnectorsOverview, ConnectorIssueCode>;
+
+/** 整理一篇就会广播一次，数量晚两秒更新没有影响。 */
+const COUNTS_INTERVAL_MS = 2_000;
 
 const storesByService = new WeakMap<IConnectorsService, ConnectorsOverviewStore>();
 
@@ -52,6 +57,27 @@ export function useConnectorsOverview(): {
   return { state, refresh };
 }
 
+/**
+ * 各来源的文档数量归资料库所有，整理、移除文档不会触发连接的广播，因此“连接”页打开时重新读一次，
+ * 之后跟着资料库的广播更新。其他页面只用名称，不需要跟。
+ */
+export function useLibraryCountsRefresh(): void {
+  const { connectors, broadcast } = useConnectorServices();
+  const store = connectors && broadcast ? overviewStoreOf(connectors, broadcast) : null;
+  useEffect(() => {
+    if (!store || !broadcast) return;
+    const refresh = () => void store.refresh();
+    // 还没读过时，订阅本身就会读。
+    if (store.getState().status === "ready") refresh();
+    return subscribeServiceChanges(
+      broadcast,
+      LIBRARY_BROADCAST_CHANNEL,
+      refresh,
+      COUNTS_INTERVAL_MS,
+    );
+  }, [broadcast, store]);
+}
+
 /** 还没读到时按没有处理，避免手机远控先闪出入口再消失。 */
 export function useConnectorsSummary(): ConnectorsSummary {
   const { state } = useConnectorsOverview();
@@ -65,6 +91,7 @@ export function useConnectorsSummary(): ConnectorsSummary {
         id: connector.id,
         name: text(connector.title),
         accounts: own.length,
+        signedIn: own.filter((account) => account.signedIn).length,
         sources: own.flatMap((account) => account.sources.map(({ id, name }) => ({ id, name }))),
       };
     });

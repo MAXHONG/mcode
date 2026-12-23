@@ -1,4 +1,4 @@
-import { LIBRARY_LIMITS, type LibraryIssueCode } from "@mcode/shared";
+import { LIBRARY_LIMITS, type LibraryIssueCode, plainLabel } from "@mcode/shared";
 import type { LibraryDb } from "./database.js";
 import { type DocumentRow, editedFieldsOf, toDocument, writeCard } from "./documentRows.js";
 import { getRow } from "./documentStore.js";
@@ -22,7 +22,7 @@ export interface RemoteDocumentRow {
   read_issue_code: LibraryIssueCode | null;
   /** 不是用户点名、排在本机文件后面的原因：auto 自动整理，scope 整个来源一起整理。 */
   queued_for: "auto" | "scope" | null;
-  /** 最近一次自动整理的时间，每日上限和“每天最多一次”都按它算。 */
+  /** 最近一次自动整理的时间，“一篇每天最多一次”按它算。 */
   auto_read_at: number | null;
   /** 打开时被拒绝的时间。列表里仍然看得到它，不能当作权限已经恢复。 */
   denied_at: number | null;
@@ -31,13 +31,14 @@ export interface RemoteDocumentRow {
 }
 
 const REFUSALS = [
+  "source-not-authorized",
   "source-forbidden",
   "source-restricted",
   "source-removed",
   "source-unsupported",
 ] as const satisfies readonly LibraryIssueCode[];
 
-type RemoteRefusal = (typeof REFUSALS)[number];
+export type RemoteRefusal = (typeof REFUSALS)[number];
 
 export type RemoteOpenOutcome =
   | { kind: "opened"; version: string; modifiedAt: number; title?: string }
@@ -141,7 +142,7 @@ export function refuseRemoteDocument(
   withdrawReading(db, [documentId], now);
   // 停止同步的文档本来就不再更新，原文删了也不影响它。
   if (issue === "source-removed" && !hasMembership(db, documentId)) return;
-  const denied = issue === "source-forbidden" || issue === "source-restricted";
+  const denied = issue !== "source-removed" && issue !== "source-unsupported";
   if (denied)
     db.prepare("UPDATE remote_documents SET denied_at = ? WHERE document_id = ?").run(
       deniedAt,
@@ -170,7 +171,10 @@ export function markInReach(db: LibraryDb, documentId: string, now: number): boo
   return updated.changes === 1;
 }
 
-/** 以前打开时被拒绝的不再当作没有权限，下次打开再看；从列表里消失后核实的不算。返回有没有变化。 */
+/**
+ * 以前打开时被拒绝的不再当作没有权限，下次打开再看；从列表里消失后核实的不算。返回有没有变化。
+ * 当天已经试过一次的也能马上再整理：那一次没有读到内容。
+ */
 export function restoreDenied(db: LibraryDb, account: RemoteAccountRef, now: number): boolean {
   const denied = `SELECT document_id FROM remote_documents
     WHERE connector = :connector AND account_id = :accountId AND denied_at IS NOT NULL`;
@@ -181,9 +185,10 @@ export function restoreDenied(db: LibraryDb, account: RemoteAccountRef, now: num
       WHERE source_state = 'no-access' AND id IN (${denied})`,
     )
     .run({ ...ref, now });
-  db.prepare(`UPDATE remote_documents SET denied_at = NULL WHERE document_id IN (${denied})`).run(
-    ref,
-  );
+  db.prepare(
+    `UPDATE remote_documents SET denied_at = NULL, auto_read_at = NULL
+    WHERE document_id IN (${denied})`,
+  ).run(ref);
   return restored.changes > 0;
 }
 
@@ -252,12 +257,9 @@ function renameRemoteDocument(db: LibraryDb, row: DocumentRow, title: string): v
   });
 }
 
-/** 平台给出的标题原样保留，不去掉像扩展名的结尾；只换掉控制字符并限制长度。 */
+/** 平台给出的标题原样保留，不去掉像扩展名的结尾；只清理控制字符并限制长度。 */
 export function remoteFileName(title: string): string {
-  return title
-    .replace(/\p{Cc}+/gu, " ")
-    .trim()
-    .slice(0, MAX_FILE_NAME_CHARS);
+  return plainLabel(title, MAX_FILE_NAME_CHARS);
 }
 
 export function remoteTitle(fileName: string): string {

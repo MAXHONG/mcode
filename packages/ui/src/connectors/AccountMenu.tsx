@@ -21,6 +21,7 @@ import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PanelIconButton } from "@/panel-kit/index.js";
 import { useConnections } from "./connectionsController.js";
+import { useAccountName } from "./connectorText.js";
 import { requestableGrants } from "./connectorView.js";
 
 export function AccountMenu({
@@ -33,7 +34,8 @@ export function AccountMenu({
   const { intl } = useMcodeIntl();
   const { show, run } = useConnections();
   const confirm = useConfirmDialog();
-  const text = (id: string) => intl.formatMessage({ id: `connections.${id}` });
+  const { full: name } = useAccountName()(account);
+  const text = (id: string) => intl.formatMessage({ id: `connections.${id}` }, { name });
   const usable = connector !== null && account.signedIn;
 
   const signOut = async () => {
@@ -54,6 +56,7 @@ export function AccountMenu({
         <PanelIconButton
           label={text("account.menu")}
           icon={EllipsisIcon}
+          data-focus-fallback
           data-testid={testId(TID_CONNECTIONS_ACCOUNT_MENU, account.id)}
         />
       </DropdownMenuTrigger>

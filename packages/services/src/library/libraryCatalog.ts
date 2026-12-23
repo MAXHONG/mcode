@@ -10,7 +10,12 @@ import type { ServiceLogger } from "#src/logger/serviceLogger.js";
 import type { LibraryCatalog, LibraryCoverageDetail } from "./catalog.js";
 import type { LibraryDatabase, LibraryDb } from "./database.js";
 import { toDocument } from "./documentRows.js";
-import { countUnknownDocuments, listDocuments, searchPoints } from "./documentSearch.js";
+import {
+  countRefusedDocuments,
+  countUnknownDocuments,
+  listDocuments,
+  searchPoints,
+} from "./documentSearch.js";
 import { getRow } from "./documentStore.js";
 import {
   catalogListSchema,
@@ -65,6 +70,7 @@ export function createLibraryCatalog(deps: {
         return database.read((db) => ({
           ...listDocuments(db, query),
           unknown: countUnknownDocuments(db, query),
+          noAccess: countRefusedDocuments(db, query),
         }));
       }),
 
@@ -108,7 +114,11 @@ export function createLibraryCatalog(deps: {
           signal,
           purpose: "answer",
         });
-        return { document, ...runTableQuery(parsed, query) };
+        return {
+          document,
+          ...runTableQuery(parsed, query),
+          incomplete: parsed.warnings.length > 0,
+        };
       }),
 
     verifyQuote: (input, signal) =>

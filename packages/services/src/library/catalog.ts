@@ -55,6 +55,8 @@ export interface LibraryPointResult {
 export interface LibraryDocumentPage extends LibraryListResult {
   /** 其他条件都符合，只因卡片上没有日期、部门或类型而没有算进去的数量。 */
   unknown: number;
+  /** 标题符合、但本人没有权限读的数量，不在 total 里；没有关键词时为 0。 */
+  noAccess: number;
 }
 
 export interface LibraryOriginalHit {
@@ -146,7 +148,10 @@ export interface LibraryTableResult {
   summaryCount: number;
   summaryRows: Array<{ anchor: string; cells: string[] }>;
   groups: Array<{ value: string; count: number }>;
+  /** 这张表没有读全，上面的数量只是读到的那部分。 */
   truncated: boolean;
+  /** 这份文档里有读不出的部分，例如图片，或没有读全的嵌入表格。 */
+  incomplete: boolean;
 }
 
 export interface LibraryCoverageDetail {
@@ -237,6 +242,7 @@ export interface LibraryModelGateway {
 
 /** 可以稍后自动重试的错误。 */
 export const LIBRARY_TRANSIENT_ISSUES: ReadonlySet<LibraryIssueCode> = new Set([
+  "open-failed",
   "model-rate-limited",
   "model-timeout",
   "model-failed",

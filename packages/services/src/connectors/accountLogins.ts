@@ -31,10 +31,6 @@ interface AccountLoginsDependencies {
   onSignedIn(account: { connector: string; accountId: string }): Promise<void>;
 }
 
-const UNVERIFIED_NOTE =
-  "平台没有告诉 Mcode 这次登录的是谁，请确认用的是原来的账号。\n" +
-  "The platform did not say who signed in. Make sure it is the same account as before.";
-
 /** 进行中的和刚结束的登录。同一个连接器只保留最近一次，数量因此不会超过连接器个数。 */
 export class AccountLogins {
   private readonly flows = new Map<string, LoginFlow>();
@@ -124,13 +120,13 @@ export class AccountLogins {
       const granted = new Set(
         result.grants.filter((grant) => grant.state === "granted").map((grant) => grant.id),
       );
-      const unverified = input.accountId !== null && result.identity.key === null;
-      const notes = [result.note, unverified ? UNVERIFIED_NOTE : null].filter(Boolean);
       flow.finish({
         kind: "succeeded",
         accountId,
         missingGrants: input.grants.filter((grant) => !granted.has(grant)),
-        note: notes.length > 0 ? notes.join("\n") : null,
+        issue: result.issue ?? null,
+        note: result.note,
+        unverified: input.accountId !== null && result.identity.key === null,
       });
       logger.info(undefined, "connector signed in", {
         connector: input.connectorId,

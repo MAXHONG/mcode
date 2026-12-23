@@ -1,6 +1,8 @@
 import { isIP } from "node:net";
 import { ConnectorError } from "@mcode/shared";
 
+export { untilAborted } from "./abort.js";
+
 /** 驱动共用的小工具：限速、读取响应、下载附件、生成表格。都不认识具体产品。 */
 
 export type RequestPriority = "interactive" | "background";
@@ -144,19 +146,6 @@ async function readLimited(response: Response, maxBytes: number): Promise<Uint8A
   return body;
 }
 
-/** 解析 JSON 对象；不是对象时按平台接口变了处理，不带原文。 */
-export function parseJsonObject(body: Uint8Array): Record<string, unknown> {
-  try {
-    const value: unknown = JSON.parse(new TextDecoder().decode(body));
-    if (value && typeof value === "object" && !Array.isArray(value)) {
-      return value as Record<string, unknown>;
-    }
-  } catch {
-    // 与下面同样处理：网关错误页、截断的响应都读不出对象。
-  }
-  throw new ConnectorError("platform-changed");
-}
-
 const MAX_REDIRECTS = 3;
 
 /**
@@ -181,7 +170,8 @@ export async function downloadAttachment(
   throw new ConnectorError("platform-failed");
 }
 
-export function isPublicHttpsUrl(value: string): boolean {
+/** 只看域名本身，不解析它指向哪里：解析结果和真正连接时的可能不同，查了也不算数。 */
+function isPublicHttpsUrl(value: string): boolean {
   let url: URL;
   try {
     url = new URL(value);
@@ -189,7 +179,11 @@ export function isPublicHttpsUrl(value: string): boolean {
     return false;
   }
   if (url.protocol !== "https:" || url.username || url.password) return false;
-  const host = url.hostname.toLowerCase().replace(/^\[|\]$/gu, "");
+  // 结尾带点的是同一个域名，不去掉会躲过下面的检查。
+  const host = url.hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/gu, "")
+    .replace(/\.$/u, "");
   if (host === "localhost" || /\.(?:localhost|local|internal|lan|home\.arpa)$/u.test(host)) {
     return false;
   }

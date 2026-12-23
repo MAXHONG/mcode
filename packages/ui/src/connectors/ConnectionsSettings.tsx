@@ -3,7 +3,6 @@ import type { IConnectorsService } from "@mcode/services";
 import type { ConnectorsOverview } from "@mcode/shared";
 import { TID_CONNECTIONS_PAGE } from "@mcode/shared/test-ids";
 import { Button } from "@/components/ui/button.js";
-import { Spinner } from "@/components/ui/spinner.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PanelEmpty, PanelNotice } from "@/panel-kit/index.js";
 import { ConnectionsDialogs } from "./ConnectionsDialogs.js";
@@ -11,15 +10,17 @@ import { ConnectorCard } from "./ConnectorCard.js";
 import type { ConnectionsSettingsProps } from "./contract.js";
 import { ConnectionsContext, useConnectionsController } from "./connectionsController.js";
 import { connectorIssueText } from "./connectorErrors.js";
-import { useConnectorsOverview } from "./connectorsOverviewStore.js";
+import { useConnectorsOverview, useLibraryCountsRefresh } from "./connectorsOverviewStore.js";
 import { groupByConnector } from "./connectorView.js";
 import { useConnectorServices } from "./useConnectorServices.js";
+import { WaitingText } from "./WaitingText.js";
 
 /** 设置 › 连接。 */
 export function ConnectionsSettings({ onOpenLibrary }: ConnectionsSettingsProps) {
   const { intl } = useMcodeIntl();
   const { connectors } = useConnectorServices();
   const { state, refresh } = useConnectorsOverview();
+  useLibraryCountsRefresh();
   const text = (id: string) => intl.formatMessage({ id: `connections.${id}` });
 
   return (
@@ -51,10 +52,7 @@ export function ConnectionsSettings({ onOpenLibrary }: ConnectionsSettingsProps)
           )}
         </PanelNotice>
       ) : state.status === "loading" ? (
-        <div className="flex items-center gap-2 py-8 text-ui-base text-foreground-subtle">
-          <Spinner />
-          {intl.formatMessage({ id: "common.loading" })}
-        </div>
+        <WaitingText className="py-8">{intl.formatMessage({ id: "common.loading" })}</WaitingText>
       ) : (
         <PanelEmpty
           icon={CloudOffIcon}
@@ -75,7 +73,7 @@ function ConnectionsContent({
   service: IConnectorsService;
   overview: ConnectorsOverview;
   refresh(): Promise<void>;
-  onOpenLibrary: (() => void) | null;
+  onOpenLibrary: NonNullable<ConnectionsSettingsProps["onOpenLibrary"]> | null;
 }) {
   const { intl } = useMcodeIntl();
   const controller = useConnectionsController({ service, overview, refresh, onOpenLibrary });

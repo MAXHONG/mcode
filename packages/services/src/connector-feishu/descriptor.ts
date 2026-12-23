@@ -8,7 +8,10 @@ export function feishuDescriptor(options: FeishuDriverOptions): ConnectorDescrip
     id: "feishu",
     title: { "zh-CN": "飞书", "en-US": "Feishu / Lark" },
     icon: "feishu",
-    capabilities: { documents: { listing: "complete", changes: "poll" }, messages: null },
+    capabilities: {
+      documents: { listing: "complete", changes: "poll", search: true },
+      messages: null,
+    },
     identity: "user",
     approval: {
       "zh-CN": "本人扫码同意；企业开启了应用审核时，还要等管理员通过。",
@@ -46,6 +49,12 @@ export function feishuDescriptor(options: FeishuDriverOptions): ConnectorDescrip
       },
       {
         "zh-CN":
+          "电子表格里引用其他表格的单元格和数组公式的结果，飞书不提供，读出来是空的或公式本身。",
+        "en-US":
+          "Feishu does not provide the results of cells that reference another spreadsheet or of array formulas. They come back empty or as the formula itself.",
+      },
+      {
+        "zh-CN":
           "退出登录会撤销授权，但创建的应用还留在飞书里；不再使用时，可以到飞书开放平台删除。",
         "en-US":
           "Signing out revokes access, but the app you created stays in Feishu. Delete it in the Feishu Open Platform if you no longer need it.",
@@ -59,7 +68,7 @@ export function feishuDescriptor(options: FeishuDriverOptions): ConnectorDescrip
         description: {
           "zh-CN": "读取你有权限查看的知识库、云文档、电子表格、多维表格和文件。",
           "en-US":
-            "Read the wikis, docs, sheets, bases and files that you already have permission to view.",
+            "Read the knowledge bases, docs, sheets, bases and files that you already have permission to view.",
         },
         feature: "documents",
         required: true,

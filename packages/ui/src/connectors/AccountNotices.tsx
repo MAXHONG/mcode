@@ -4,7 +4,12 @@ import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PanelNotice } from "@/panel-kit/index.js";
 import { useConnections, usePending } from "./connectionsController.js";
 import { useGrantNames } from "./connectorText.js";
-import { grantStateOf, reloginGrants, requestableGrants } from "./connectorView.js";
+import {
+  grantStateOf,
+  isSignedOutByUser,
+  reloginGrants,
+  requestableGrants,
+} from "./connectorView.js";
 import { IssueText } from "./IssueText.js";
 
 /** 需要用户处理或知道的事：登录失效、同步出错、缺授权、已停用、由另一个 Mcode 同步。 */
@@ -21,13 +26,15 @@ export function AccountNotices({
   const text = (id: string) => intl.formatMessage({ id: `connections.${id}` });
 
   if (!account.signedIn) {
+    const byUser = isSignedOutByUser(account);
     return (
       <PanelNotice
-        tone="warning"
+        tone={byUser ? "neutral" : "warning"}
         action={
           connector ? (
             <Button
               type="button"
+              variant={byUser ? "outline" : "default"}
               disabled={pending}
               onClick={() =>
                 void track(() =>
@@ -44,7 +51,7 @@ export function AccountNotices({
           ) : null
         }
       >
-        <IssueText issue={account.issue ?? { code: "signed-out" }} />
+        {account.issue ? <IssueText issue={account.issue} /> : text("account.endedNote")}
       </PanelNotice>
     );
   }

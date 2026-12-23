@@ -1,9 +1,10 @@
+import { plainLabel } from "@mcode/shared";
 import { z } from "zod";
-import { isWebUrl, MAX_URL_CHARS } from "./inputSchemas.js";
+import { isWebUrl, MAX_URL_CHARS, parseInput } from "./inputSchemas.js";
 import type { RemoteItem, RemoteScopeInput } from "./remote.js";
 import { remoteFileName } from "./remoteStore.js";
 
-/** 连接器登记的内容都来自平台，按不可信数据校验：标识不对拒绝整批，只用于显示的截短或去掉。 */
+/** 连接器登记的内容都来自平台，按不可信数据校验：标识不对的跳过，只用于显示的清理并截短。 */
 
 const MAX_ID_CHARS = 1_000;
 const MAX_PATH_CHARS = 2_000;
@@ -27,27 +28,31 @@ export const identifiersSchema = z.array(identifier);
 export const scopeInputSchema: z.ZodType<RemoteScopeInput> = z.object({
   ...accountFields,
   remoteId: identifier,
-  name: z.string().transform((name) => remoteFileName(name).slice(0, MAX_NAME_CHARS)),
+  name: z.string().transform((name) => plainLabel(name, MAX_NAME_CHARS)),
   url: displayUrl,
   readPolicy,
 });
 
-export const itemsSchema: z.ZodType<RemoteItem[]> = z
-  .array(
-    z.object({
-      remoteId: identifier,
-      remoteType: identifier,
-      title: z.string().transform(remoteFileName),
-      url: displayUrl,
-      format: z.enum(["markdown", "text", "html", "csv", "docx", "xlsx", "pdf"]),
-      version: identifier,
-      modifiedAt: z.number().int().min(0),
-      sizeBytes: z.number().int().min(0).optional(),
-      path: z.string().transform((path) => path.slice(0, MAX_PATH_CHARS)),
-      unreadable: z.literal(true).optional(),
-    }),
-  )
-  .max(MAX_SYNC_BATCH);
+const itemSchema: z.ZodType<RemoteItem> = z.object({
+  remoteId: identifier,
+  remoteType: identifier,
+  title: z.string().transform(remoteFileName),
+  url: displayUrl,
+  format: z.enum(["markdown", "text", "html", "csv", "docx", "xlsx", "pdf"]),
+  version: identifier,
+  modifiedAt: z.number().int().min(0),
+  sizeBytes: z.number().int().min(0).optional(),
+  path: z.string().transform((path) => plainLabel(path, MAX_PATH_CHARS)),
+  unreadable: z.literal(true).optional(),
+});
+const batchSchema = z.array(z.unknown()).max(MAX_SYNC_BATCH);
+
+/** 逐篇校验：一篇不合格时其余的照常登记，只记下有几篇。 */
+export function parseItems(batch: unknown): { items: RemoteItem[]; invalid: number } {
+  const parsed = parseInput(batchSchema, batch).map((item) => itemSchema.safeParse(item));
+  const items = parsed.flatMap(({ data }) => (data ? [data] : []));
+  return { items, invalid: parsed.length - items.length };
+}
 
 export const reportsSchema = z
   .array(

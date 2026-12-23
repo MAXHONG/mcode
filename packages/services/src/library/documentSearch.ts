@@ -159,6 +159,18 @@ export function countUnknownDocuments(db: LibraryDb, query: ListQuery): number {
   return countDocuments(db, query, true) - countDocuments(db, query, false);
 }
 
+/**
+ * 标题符合、但没有权限读的文档数，回答时要说明。只看标题：以前整理过的内容也不能再用。
+ * 没整理过的没有日期和部门，按可能符合算。
+ */
+export function countRefusedDocuments(db: LibraryDb, query: ListQuery): number {
+  const wanted: ListQuery = { ...query, status: "no-access", readableOnly: false };
+  const { terms, params, matched } = listedDocuments(wanted, true);
+  if (terms.length === 0) return 0;
+  const row = db.prepare(`SELECT COUNT(*) AS total ${matched} AND title_hits > 0`).get(params);
+  return (row as { total: number }).total;
+}
+
 export function listDocuments(db: LibraryDb, query: ListQuery): LibraryListResult {
   const { terms, params, matched } = listedDocuments(query, false);
   const total = countDocuments(db, query, false);

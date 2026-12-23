@@ -1,12 +1,13 @@
 import type { LibraryDb } from "./database.js";
 import { REQUEUE } from "./documentStore.js";
 import { liveClaimEndsAt, SETTLED_AT } from "./readingClaims.js";
+import type { AutomaticHold } from "./remoteOriginals.js";
 import { withdrawReading } from "./remoteStore.js";
-import { readSettings } from "./settingsStore.js";
+import { readAutomaticReads, readSettings, writeAutomaticReads } from "./settingsStore.js";
 
 /**
  * 哪些在线文档进队列。自动整理不预先排队：队列空下来时才取最该整理的一篇，因此新导入的本机文件、
- * 用户点名的文档总在前面，随时改成“只登记标题”也没有积压。每天的数量按库里的记录算，重启和
+ * 用户点名的文档总在前面，随时改成“只登记标题”也没有积压。每天的数量记在库里，重启和
  * 另一个进程都看得到。
  */
 
@@ -16,10 +17,13 @@ const DENIED_RECHECK_MS = 7 * 24 * 60 * 60_000;
 
 /**
  * 可以自动整理的文档和最早的开始时间：自动整理的来源里还没读过的，以及读过之后又有更新的。
- * 同一篇一天只自动整理一次，编辑停下 10 分钟后才开始。
+ * 同一篇一天只自动整理一次，编辑停下 10 分钟后才开始。只登记标题的来源不在其中，读过的也一样：
+ * 用户没有同意把以后的更新发给模型，只标为原文有更新，再次用到时才读。
  */
 const CANDIDATES = `SELECT d.id, d.source_modified_at, d.source_state = 'no-access' AS denied,
     MAX(${SETTLED_AT}, COALESCE(a.blocked_until, 0), COALESCE(r.denied_at + ${DENIED_RECHECK_MS}, 0),
+      COALESCE((SELECT MAX(value ->> 'until') FROM json_each(:holds)
+        WHERE value ->> 'connector' = r.connector AND value ->> 'accountId' = r.account_id), 0),
       CASE WHEN r.auto_read_at >= :today THEN :tomorrow ELSE 0 END) AS ready_at
   FROM documents d JOIN remote_documents r ON r.document_id = d.id
   LEFT JOIN remote_accounts a ON a.connector = r.connector AND a.account_id = r.account_id
@@ -29,7 +33,7 @@ const CANDIDATES = `SELECT d.id, d.source_modified_at, d.source_state = 'no-acce
     AND (d.source_state = 'changed' OR (d.source_state = 'current' AND d.status = 'listed')
       OR (d.source_state = 'no-access' AND r.denied_at IS NOT NULL))
     AND EXISTS (SELECT 1 FROM remote_memberships m JOIN remote_scopes s ON s.id = m.scope_id
-      WHERE m.document_id = d.id AND (d.read_hash IS NOT NULL OR s.read_policy = 'auto'))`;
+      WHERE m.document_id = d.id AND s.read_policy = 'auto')`;
 
 interface AutomaticReading {
   documentId: string;
@@ -41,18 +45,27 @@ interface AutomaticReading {
 export function nextAutomatic(
   db: LibraryDb,
   connectors: readonly string[],
+  holds: readonly AutomaticHold[],
   now: number,
 ): AutomaticReading | null {
   if (connectors.length === 0 || !readSettings(db).readerModel) return null;
   // 模型正在出错：先等排队中的那篇重试，避免一次服务中断让很多篇都用掉当天的机会。
+  // 平台没给出某一篇时不等：可能只有那一篇读不出来，后面的照常整理。
   const retrying = db
     .prepare(
-      "SELECT 1 FROM documents WHERE status = 'queued' AND attempts > 0 AND retry_at > ? LIMIT 1",
+      `SELECT 1 FROM documents WHERE status = 'queued' AND attempts > 0 AND retry_at > ?
+        AND issue_code IS NOT 'open-failed' LIMIT 1`,
     )
     .get(now);
   if (retrying) return null;
   const { today, tomorrow } = localDay(now);
-  const params = { connectors: JSON.stringify(connectors), today, tomorrow, now };
+  const params = {
+    connectors: JSON.stringify(connectors),
+    holds: JSON.stringify(holds),
+    today,
+    tomorrow,
+    now,
+  };
   const candidates = `SELECT id AS documentId, ready_at AS readyAt FROM (${CANDIDATES})`;
   if (remainingToday(db, now) === 0) {
     const waiting = db.prepare(`${candidates} LIMIT 1`).get(params);
@@ -68,9 +81,14 @@ export function nextAutomatic(
 }
 
 /** 没有别的可整理时补一篇；返回是否补了。别的进程正在整理时由它自己补。 */
-export function admitAutomatic(db: LibraryDb, connectors: readonly string[], now: number): boolean {
+export function admitAutomatic(
+  db: LibraryDb,
+  connectors: readonly string[],
+  holds: readonly AutomaticHold[],
+  now: number,
+): boolean {
   if (liveClaimEndsAt(db, now) !== null) return false;
-  const next = nextAutomatic(db, connectors, now);
+  const next = nextAutomatic(db, connectors, holds, now);
   if (!next || next.readyAt > now) return false;
   enqueue(db, [next.documentId], "auto", now);
   countAutomatic(db, [next.documentId], now);
@@ -78,13 +96,13 @@ export function admitAutomatic(db: LibraryDb, connectors: readonly string[], now
 }
 
 function remainingToday(db: LibraryDb, now: number): number {
-  const { count } = db
-    .prepare("SELECT COUNT(*) AS count FROM remote_documents WHERE auto_read_at >= ?")
-    .get(localDay(now).today) as { count: number };
-  return Math.max(0, AUTO_READS_PER_DAY - count);
+  return Math.max(0, AUTO_READS_PER_DAY - readAutomaticReads(db, localDay(now).name));
 }
 
 function countAutomatic(db: LibraryDb, ids: readonly string[], now: number): void {
+  if (ids.length === 0) return;
+  const { name } = localDay(now);
+  writeAutomaticReads(db, name, readAutomaticReads(db, name) + ids.length);
   db.prepare(
     `UPDATE remote_documents SET auto_read_at = ?
     WHERE document_id IN (SELECT value FROM json_each(?))`,
@@ -92,12 +110,13 @@ function countAutomatic(db: LibraryDb, ids: readonly string[], now: number): voi
 }
 
 /** 本地时区的一天。用日历加一天，夏令时切换那天不是 24 小时。 */
-function localDay(now: number): { today: number; tomorrow: number } {
+function localDay(now: number): { name: string; today: number; tomorrow: number } {
   const start = new Date(now);
   start.setHours(0, 0, 0, 0);
   const today = start.getTime();
+  const name = [start.getFullYear(), start.getMonth() + 1, start.getDate()].join("-");
   start.setDate(start.getDate() + 1);
-  return { today, tomorrow: start.getTime() };
+  return { name, today, tomorrow: start.getTime() };
 }
 
 /** 把整个来源里只登记了标题的文档排队，从最近更新的开始；不受每日上限约束。返回排了几篇。 */
@@ -125,16 +144,22 @@ export function requestDocumentReading(
   return ids.length;
 }
 
-/** 回答引用到的文档：同样提前，但没有用户点名，所以算进每日上限；没有指定模型时不排队。 */
+/**
+ * 回答引用到的文档：还没整理过的，以及整理之后又有更新的，读一次。内容刚刚已经为这个问题发给过
+ * 同一方，整理好以后再问就能按要点查到；之后的更新要等再次引用。同样提前，但没有用户点名，
+ * 所以算进每日上限，更新的一篇一天最多一次；没有指定模型时不排队。
+ */
 export function requestCitedReading(
   db: LibraryDb,
   documentIds: readonly string[],
   now: number,
 ): number {
   if (!readSettings(db).readerModel) return 0;
-  const ids = selectIds(db, `${READABLE} AND d.id IN (SELECT value FROM json_each(:ids))`, {
-    ids: JSON.stringify(documentIds),
-  }).slice(0, remainingToday(db, now));
+  const ids = selectIds(
+    db,
+    `(${READABLE} OR ${OUTDATED}) AND d.id IN (SELECT value FROM json_each(:ids))`,
+    { ids: JSON.stringify(documentIds), today: localDay(now).today },
+  ).slice(0, remainingToday(db, now));
   advance(db, documentIds, now);
   enqueue(db, ids, null, now);
   countAutomatic(db, ids, now);
@@ -177,8 +202,15 @@ export function forgetReading(db: LibraryDb, documentIds: readonly string[]): vo
 }
 
 const READABLE = "d.status = 'listed' AND d.source_state = 'current' AND d.issue_code IS NULL";
+const OUTDATED = `d.status IN ('ready', 'partial') AND d.source_state = 'changed'
+  AND EXISTS (SELECT 1 FROM remote_documents r
+    WHERE r.document_id = d.id AND COALESCE(r.auto_read_at, 0) < :today)`;
 
-function selectIds(db: LibraryDb, condition: string, params: Record<string, string>): string[] {
+function selectIds(
+  db: LibraryDb,
+  condition: string,
+  params: Record<string, string | number>,
+): string[] {
   const rows = db.prepare(`SELECT d.id FROM documents d WHERE ${condition}`).all(params);
   return (rows as Array<{ id: string }>).map((row) => row.id);
 }

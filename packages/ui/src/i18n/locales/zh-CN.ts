@@ -8991,7 +8991,7 @@ const zhCN: Record<string, string> = {
   "library.guide.model.title": "选择模型",
   "library.guide.model.description": "文档内容和你的问题会发给这个模型的服务商。",
   "library.guide.import.title": "导入文档",
-  "library.guide.import.description":
+  "library.guide.import.filesDescription":
     "先从钉钉或飞书把文档导出成 Word、Excel 或 PDF，再导入这里。也可以直接拖进来。",
   "library.guide.ask.title": "提问",
   "library.guide.ask.description": "答案会标明出自哪份文档的哪一节。",
@@ -9042,6 +9042,8 @@ const zhCN: Record<string, string> = {
   "library.status.partial.hint": "有一部分内容没有整理好，回答时可能漏掉。",
   "library.status.changed": "原文已更新",
   "library.status.changed.hint": "现在的要点来自旧内容，会自动重新整理。也可以现在就重新整理。",
+  "library.status.changed.onlineHint":
+    "现在的要点来自旧内容。自动整理的来源稍后会重新整理，只登记标题的来源再次用到时才整理。也可以现在就重新整理。",
   "library.status.missing": "找不到原文",
   "library.status.missing.hint":
     "原文件可能被移动、改名或删除了。已有要点还能查，但不能核对原文。请放回原处或重新导入。",
@@ -9117,6 +9119,7 @@ const zhCN: Record<string, string> = {
   "library.original.title": "原文",
   "library.original.loading": "正在读取原文…",
   "library.original.empty": "这里没有可以显示的文字。",
+  "library.original.truncated": "原文内容太多，只读到了前面一部分。",
   "library.original.moreBefore": "前面还有内容，没有全部显示",
   "library.original.moreAfter": "后面还有内容，没有全部显示",
   "library.original.openUrl": "打开来源链接",
@@ -9325,6 +9328,9 @@ const zhCN: Record<string, string> = {
   "library.status.noAccess": "没有权限",
   "library.status.noAccess.hint":
     "你没有这份文档的阅读权限，它的要点也不再用来回答问题。可以在{product}里向文档负责人申请，开通后点“再试一次”。",
+  "library.status.notAuthorized": "没有授权",
+  "library.status.notAuthorized.hint":
+    "你的{product}账号还没有授权 Mcode 读取这类文档，或者授权在等管理员审核。请到设置 › 连接里补授权，补上后再试一次。",
   "library.status.restricted": "不允许下载",
   "library.status.restricted.hint":
     "文档所有者不允许下载或复制，所以读不到内容，回答问题时也用不到它。可以在{product}里打开查看。",
@@ -9350,9 +9356,19 @@ const zhCN: Record<string, string> = {
   "library.guide.import.connect": "连接{products}",
   "library.guide.import.connectDescription":
     "可以导入 Word、Excel、PDF 等文件，或直接拖进来。也可以连接账号，让选中的知识库自动登记进来。",
+  "library.guide.import.signedOutDescription":
+    "连接的账号已经退出登录，重新登录后才会继续登记文档。也可以直接导入文件。",
+  "library.guide.import.chooseSources": "选择要同步的知识库",
+  "library.guide.import.chooseSourcesDescription":
+    "已连接{products}，还没有选择要同步的知识库。选好后，文档会自动登记进来。也可以直接导入文件。",
+  "library.guide.import.registeringDescription":
+    "正在登记所选知识库里的文档，登记好会出现在这里。一直没有出现时，请到连接设置里查看原因。",
+  "library.guide.import.connectedDescription":
+    "知识库里的文档会自动登记进来。也可以导入 Word、Excel、PDF 等文件，或直接拖进来。",
   "library.citation.offline": "没连上，未核对",
   "library.coverage.noAccess": "{count} 份你没有权限读",
   "library.coverage.listed": "{count} 份只登记了标题，没有逐篇整理",
+  "library.coverage.incompleteTables": "统计用到的表格有 {count} 份没有读全，实际数量可能更多。",
   "library.coverage.offline": "这次没有连上",
   "library.coverage.offlineNote": "。相关内容来自以前整理的要点，没有核对原文。",
   "library.issue.source-signed-out":
@@ -9361,6 +9377,9 @@ const zhCN: Record<string, string> = {
   "library.issue.source-rate-limited": "读取太频繁，平台暂时限制了访问。请过几分钟再试。",
   "library.issue.source-quota-exceeded":
     "本月能读取的次数已经用完，下个月会恢复。可以先打开链接查看。",
+  "library.issue.open-failed": "平台这次没有给出这份文档的内容。请稍后再试，也可以打开链接查看。",
+  "library.issue.source-not-authorized":
+    "你的账号还没有授权 Mcode 读取这类文档。请在设置 › 连接里补授权。",
   "library.issue.source-forbidden":
     "你没有这份文档的阅读权限。请向文档负责人申请，开通后再试一次。",
   "library.issue.source-restricted":
@@ -9400,9 +9419,8 @@ const zhCN: Record<string, string> = {
   "connections.identity.user": "用你本人的账号，只能读到你自己有权限看的内容。",
   "connections.identity.bot": "用机器人的账号，只能读到分享给机器人的内容。",
   "connections.identity.app": "用企业应用的身份，能读到什么由管理员决定。",
-  "connections.listing.complete": "能完整列出你有权限的文档。",
+  "connections.listing.complete": "能完整列出所选知识库里的文档。",
   "connections.listing.search": "只能靠搜索找文档，列不全，也看不出少了哪些。",
-  "connections.changes.poll": "定时检查更新。",
   "connections.changes.push": "文档有变化时立即更新。",
   "connections.receive.poll": "定时查看新消息。",
   "connections.receive.push": "有新消息时立即收到。",
@@ -9450,13 +9468,20 @@ const zhCN: Record<string, string> = {
   "connections.login.failed": "登录没有完成。",
   "connections.login.succeeded": "登录成功。",
   "connections.login.missingGrants": "还没有拿到这些授权：{grants}。",
-  "connections.account.unnamed": "已登录的账号",
+  "connections.login.platformNote": "平台给的说明",
+  "connections.login.grantMismatch":
+    "有的授权选了另一个账号或组织，没有保存。请补授权，并选择同一个组织。",
+  "connections.login.unverified": "平台没有说明这次登录的是谁，请确认用的是原来的账号。",
+  "connections.account.unnamed": "{time} 连接的账号",
+  "connections.account.fullName": "{name}，{organization}",
   "connections.account.connected": "已连接",
   "connections.account.signedOut": "需要重新登录",
+  "connections.account.ended": "已退出登录",
+  "connections.account.endedNote": "已退出登录，不再同步。文档和整理好的要点都还在。",
   "connections.account.paused": "已停用",
   "connections.account.syncing": "正在同步",
   "connections.account.attention": "同步有问题",
-  "connections.account.menu": "更多操作",
+  "connections.account.menu": "{name}：更多操作",
   "connections.account.relogin": "重新登录",
   "connections.account.pause": "停用同步",
   "connections.account.resume": "恢复同步",
@@ -9478,9 +9503,14 @@ const zhCN: Record<string, string> = {
   "connections.source.count.ready": "已整理 {count} 篇",
   "connections.source.count.waiting": "等待整理 {count} 篇",
   "connections.source.count.listed": "只登记标题 {count} 篇",
+  "connections.source.count.unread": "未整理 {count} 篇",
+  "connections.source.count.unreadable": "读不了内容 {count} 篇",
   "connections.source.count.noAccess": "没权限 {count} 篇",
+  "connections.source.count.failed": "没整理好或找不到原文 {count} 篇",
+  "connections.source.showAttention": "查看需要处理的文档",
   "connections.source.neverSynced": "还没有列完过一遍",
   "connections.source.incomplete": "上次没有列完，已登记的文档照常可用。",
+  "connections.source.goneHint": "不再需要时，可以停止同步它。",
   "connections.policy.label": "整理方式",
   "connections.policy.auto": "自动整理",
   "connections.policy.listed": "只登记标题",
@@ -9510,8 +9540,12 @@ const zhCN: Record<string, string> = {
   "connections.picker.loading": "正在读取列表…",
   "connections.picker.listIncomplete": "列表没有读完。",
   "connections.picker.empty": "没有读到可以添加的知识库。可以粘贴链接来添加。",
+  "connections.picker.grantMissing": "还没有“{grant}”授权，读不到这里的内容。",
+  "connections.picker.grantReviewing": "“{grant}”授权在等企业管理员审核，通过后再来选。",
+  "connections.picker.linkInstead": "也可以直接粘贴知识库链接。",
   "connections.picker.more": "再显示一些",
   "connections.picker.already": "已添加",
+  "connections.picker.addedByOther": "“{name}”已经在同步它。再加一次，里面的文档会登记两份。",
   "connections.picker.kind.library": "知识库",
   "connections.picker.kind.folder": "文件夹",
   "connections.picker.kind.document": "文档",
@@ -9526,7 +9560,7 @@ const zhCN: Record<string, string> = {
   "connections.removal.sourceConfirm": "停止同步",
   "connections.removal.accountTitle": "移除这个账号？",
   "connections.removal.accountDescription":
-    "会停止全部同步，并删除这台电脑上的登录信息。平台上的原文不会变。",
+    "会停止全部同步，删除这台电脑上的登录信息，并请平台撤销授权。平台不支持撤销或没有撤销成功时，授权会留在平台那边，需要收回时请联系企业管理员。平台上的原文不会变。",
   "connections.removal.accountConfirm": "移除账号",
   "connections.removal.counting": "正在统计文档…",
   "connections.removal.previewFailed": "没有统计出会影响多少文档，暂时不能继续。{reason}",
@@ -9542,7 +9576,7 @@ const zhCN: Record<string, string> = {
   "connections.signOut.open": "退出登录…",
   "connections.signOut.title": "退出登录？",
   "connections.signOut.description":
-    "会停止同步，并删除这台电脑上的登录信息。已经登记的文档和要点都会保留。需要彻底收回授权时，还可以到平台的授权管理里撤销。",
+    "会停止同步，删除这台电脑上的登录信息，并请平台撤销授权。平台不支持撤销或没有撤销成功时，授权会留在平台那边，需要收回时请联系企业管理员。已经登记的文档和要点都会保留。",
   "connections.signOut.confirm": "退出登录",
   "connections.settings.open": "同步设置…",
   "connections.settings.title": "同步设置",
@@ -9553,7 +9587,7 @@ const zhCN: Record<string, string> = {
   "connections.settings.budget": "后台同步每月最多调用",
   "connections.settings.budgetNone": "不限",
   "connections.settings.budgetDescription":
-    "按次数填写，留空表示不限。快用完时会自动放慢。本月已用约 {used} 次。",
+    "按次数填写，留空表示不限。快用完时会自动放慢；用完后定时同步和自动整理停到下个月，打开原文、提问和你点名的整理不受影响。本月已用约 {used} 次。",
   "connections.settings.budgetInvalid": "请填写大于 0 的数字。不想同步时，请用“停用同步”。",
   "connections.excluded.open": "恢复移除过的文档…",
   "connections.excluded.title": "恢复移除过的文档",
@@ -9569,7 +9603,7 @@ const zhCN: Record<string, string> = {
   "connections.issue.rate-limited": "平台限制了访问频率，需要等一会儿。",
   "connections.issue.quota-exceeded": "平台给的接口次数用完了，恢复之前不能同步。",
   "connections.issue.budget-reached":
-    "后台同步到了你设的每月上限，下个月继续。也可以在同步设置里调高。",
+    "到了你设的每月上限，定时同步和自动整理停到下个月。也可以在同步设置里调高。",
   "connections.issue.permission-missing": "缺少需要的授权，请补授权。",
   "connections.issue.blocked-by-admin": "企业管理员没有开放这项授权，请联系管理员。",
   "connections.issue.platform-changed": "平台的接口有变化，这个版本读不懂。请更新 Mcode。",
@@ -9599,6 +9633,8 @@ const zhCN: Record<string, string> = {
   "connections.issue.invalid-request": "填写的内容不对，请检查后再试。",
   "connections.issue.internal": "出错了，请再试一次。",
   "library.issue.online.file-too-large": "内容太多，读不了这份文档。可以打开链接查看。",
+  "library.issue.online.file-corrupt":
+    "平台上的这个文件损坏了，或内容和扩展名不一致。请在平台上换成完好的文件，更新后会重新读取。",
   "library.issue.online.file-empty": "这份文档里没有可以整理的文字。",
   "library.issue.online.needs-ocr": "这是扫描件，读不出文字。可以打开链接查看。",
   "library.issue.online.parse-timeout": "内容太多，或平台响应太慢，没有读完。请稍后再试。",

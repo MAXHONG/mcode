@@ -1,6 +1,8 @@
 /**
  * library-ui 对外契约：资料库主视图，以及新任务输入框里的“公司资料”开关。
  */
+import type { ConnectionsLibrarySource } from "@/connectors/contract.js";
+
 export type LibraryTab = "documents" | "answers" | "rules";
 
 /** 从别处打开资料库时要停在哪里；每次打开传新的 key，相同内容也会重新定位。 */
@@ -9,6 +11,8 @@ export interface LibraryNavigationTarget {
   tab: LibraryTab;
   conversationId?: string;
   documentId?: string;
+  /** 只列出这个在线来源里需要处理的文档。 */
+  attention?: ConnectionsLibrarySource;
 }
 
 export interface LibraryPageProps {

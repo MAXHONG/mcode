@@ -137,6 +137,8 @@ function LibraryWorkspace({
     setOriginal(null);
     setTab(target.tab);
     if (target.tab === "documents") setDocumentId(target.documentId ?? null);
+    if (target.attention)
+      setFilters({ ...NO_LIBRARY_FILTERS, status: "attention", source: target.attention });
     if (target.tab === "answers") setConversationId(target.conversationId ?? null);
   }, [handledTarget, setConversationId, setDocumentId, setHandledTarget, setTab, target]);
 

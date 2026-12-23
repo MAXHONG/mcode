@@ -108,7 +108,8 @@ export interface WorkspaceSettingsLayerProps {
   isDesktop?: boolean;
   isMacDesktop?: boolean;
   isWindowsDesktop?: boolean;
-  isWebRemoteControl?: boolean;
+  /** 必传：手机远控据此隐藏“连接”等入口。以前是可选的，工作区里打开设置时漏传而没有生效。 */
+  isWebRemoteControl: boolean;
   windowsWindowControlsRightPaddingPx?: number;
   captionWorkspacePath?: string | null;
   onBack?: () => void;

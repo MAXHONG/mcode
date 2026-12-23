@@ -123,8 +123,11 @@ async function readEmbedded(
   if (!sheet) return null;
   const rows = [...(sheet.columns ? [sheet.columns] : []), ...sheet.rows];
   const cells = rows.map((row) => row.map(markdownText));
+  const blocks = mergedTable(cells, sheet.merges ? [...sheet.merges] : []);
+  const { brand } = await api.account(scope);
   return {
-    blocks: mergedTable(cells, sheet.merges ? [...sheet.merges] : []),
+    // 写成 Markdown 之后看不出这张表少了行，要在表后面说明。
+    blocks: sheet.truncated ? [...blocks, labelsOf(brand).partialTable] : blocks,
     unread: unread + (sheet.truncated ? 1 : 0),
   };
 }
