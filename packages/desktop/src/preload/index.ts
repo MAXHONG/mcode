@@ -957,6 +957,8 @@ contextBridge.exposeInMainWorld("zcode", {
   /** 清理内置浏览器缓存或全部站点数据。 */
   clearEmbeddedBrowserData: (mode: "cache" | "all") =>
     ipcRenderer.invoke(PlatformChannels.ClearEmbeddedBrowserData, mode),
+  /** 退出公司网址的登录，不影响通用内置浏览器。 */
+  clearCompanySites: () => ipcRenderer.invoke(PlatformChannels.ClearCompanySites),
   /** 读取 Chrome 扩展连接器状态。 */
   getChromeExtensionBridgeStatus: (): Promise<
     import("@mcode/shared").ChromeExtensionBridgeStatus

@@ -136,6 +136,8 @@ overLimit = count(logical tabs in BrowserWindow) > 32
 - local 与 remote workspace 只共享物理窗口计数，不共享 tab 内容、命令或 scope。
 - 无 guest 的短暂 crash replacement 仍属于同一个 logical tab，不能绕过计数。
 - 已 closed/tombstone 的 tab 不计数；迟到 attach 不得复活被上限关闭的 tab。
+- [公司网址标签页](./2026-12-23-company-sites-spec.md)不登记到 main，不计入这 32 个，也不参与常驻数量控制和自动回收；它自己最多同时开 8 个，
+  到了上限提示用户先关闭，不自动关。
 
 ## 5. 保护集合与关闭顺序
 

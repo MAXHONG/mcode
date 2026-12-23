@@ -26,6 +26,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { showAboutDialog } from "./about.js";
 import { checkForUpdateMenuClick } from "./autoUpdater.js";
+import { companySitePopupHost } from "./company-sites/index.js";
 import { resolveCuaOsSupport } from "./cuaOsSupport.js";
 import { relaunchAppPreservingPrivileges } from "./linux-update-installer/index.js";
 import { syncWindowControlsOverlayForZoomLevel } from "./desktopWindowButtonPosition.js";
@@ -257,7 +258,8 @@ async function clearAllDataAndRelaunch(options: {
   }
 
   try {
-    const session = BrowserWindow.getAllWindows()[0]?.webContents.session;
+    const session = BrowserWindow.getAllWindows().find((win) => !companySitePopupHost(win))
+      ?.webContents.session;
     if (session) {
       await session.clearStorageData();
       options.logger.info("[clear-all-data] cleared session storage data");
@@ -644,7 +646,18 @@ export async function executeDesktopCommand(options: {
   /** 远控诊断：向已配对手机拉取日志并导出（窗口 id 为命令来源窗口）。 */
   pullMobileLogs?: (windowId: number | undefined) => Promise<unknown>;
 }) {
-  const targetWindow = resolveTargetWindow(options.senderWindow);
+  const requestedWindow = resolveTargetWindow(options.senderWindow);
+  const popupHost = requestedWindow && companySitePopupHost(requestedWindow);
+  if (
+    popupHost &&
+    (options.command === DesktopCommandIds.CloseActiveContext ||
+      options.command === DesktopCommandIds.CloseWindow)
+  ) {
+    // 登录小窗口在前面时，关闭命令只关它，不关主窗口里的内容。
+    requestedWindow.close();
+    return;
+  }
+  const targetWindow = popupHost || requestedWindow;
   options.logger.info(
     `[desktop-command] execute ${options.command} windowId=${targetWindow?.id ?? "<none>"}`,
   );

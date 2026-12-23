@@ -26,6 +26,7 @@ import {
   type BrowserViewRestoredTabShell,
   type BrowserViewportSize,
 } from "@mcode/shared";
+import { isCompanySiteContents } from "../company-sites/index.js";
 import { executeBrowserCommandOnView, type ControlledView } from "./browserCommandExecutor.js";
 import { sanitizeBrowserMetaUrl } from "./browserCommandState.js";
 import type { ControlledViewKeyInputEvent } from "./browserCommandTypes.js";
@@ -641,6 +642,12 @@ export class BrowserGuestManager {
         reason: guest ? "destroyed" : "not-found",
         recoveryRequested,
       };
+    }
+    if (isCompanySiteContents(guest)) {
+      // 公司网址标签页不建记录、不接调试通道，AI 的工具只查这里的记录，因此看不到它。
+      // 页面本身由界面正常使用，不能像其他拒绝那样关闭。
+      this.log?.(`[browser-use] attachGuest rejected id=${webContentsId} reason=private-session`);
+      return { ok: false, reason: "private-session", recoveryRequested: false };
     }
     if (guest.getType() !== "webview") {
       // fromId 接受进程内任意 WebContents id；若 renderer 误传主窗口 id，后续

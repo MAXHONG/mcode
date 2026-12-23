@@ -6,6 +6,7 @@ import {
   mkdir,
   mkdtemp,
   open,
+  readFile,
   readdir,
   realpath,
   rm,
@@ -31,6 +32,7 @@ import {
   getFeedbackLogArchiveDir as getDefaultFeedbackLogArchiveDir,
 } from "@mcode/services/node";
 import { createAboutSnapshot, formatAboutDetail, readBuildMetadata } from "./about.js";
+import { isSettingsArchivePath, settingsForLogArchive } from "./company-sites/index.js";
 import { logger } from "./logger.js";
 
 function getMcodeDataDir() {
@@ -940,6 +942,19 @@ async function copyLogArchiveFilesToDirectory(
     }
 
     try {
+      if (isSettingsArchivePath(file.archivePath)) {
+        const settings = settingsForLogArchive(await readFile(file.absolutePath, "utf8"));
+        if (settings === null) {
+          skippedFiles.push({
+            absolutePath: file.absolutePath,
+            archivePath: file.archivePath,
+            error: "contains company sites",
+          });
+        } else {
+          await writeFile(destinationPath, sanitizeSensitiveLogChunk(settings), "utf8");
+        }
+        continue;
+      }
       // 这里改为“采样识别编码 + 流式脱敏”，避免全量 readFile 带来的大文件内存峰值。
       // 同时显式支持 UTF-16 文本（含 BOM/无 BOM 常见形态），防止被误判成二进制后原样泄露敏感字段。
       const sourceSample = await readFileSample(file.absolutePath);

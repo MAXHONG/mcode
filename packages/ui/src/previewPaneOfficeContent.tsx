@@ -1,5 +1,6 @@
 import { Component, lazy, Suspense, useMemo, type ErrorInfo, type ReactNode } from "react";
 import type { FileBinaryPreview } from "@mcode/shared";
+import { useOpenClickedLink } from "@/company-sites/links.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { decodeBase64ToArrayBuffer, type OfficeFilePreviewKind } from "@/lib/officeFilePreview.js";
 import { logger } from "@/logger.js";
@@ -87,6 +88,7 @@ export function PreviewPaneOfficeContent({
   sourcePath: string;
 }) {
   const { intl } = useMcodeIntl();
+  const openLink = useOpenClickedLink(onOpenBrowserUrl);
   const errorMessage = intl.formatMessage({
     id: "codeViewer.officeUnavailable",
   });
@@ -115,21 +117,21 @@ export function PreviewPaneOfficeContent({
             buffer={buffer}
             errorMessage={errorMessage}
             isDark={resolvedTheme === "dark"}
-            onOpenBrowserUrl={onOpenBrowserUrl}
+            onOpenBrowserUrl={openLink}
             sourcePath={sourcePath}
           />
         ) : kind === "docx" ? (
           <LazyDocxContent
             buffer={buffer}
             errorMessage={errorMessage}
-            onOpenBrowserUrl={onOpenBrowserUrl}
+            onOpenBrowserUrl={openLink}
             sourcePath={sourcePath}
           />
         ) : (
           <LazyLegacyDocContent
             buffer={buffer}
             errorMessage={errorMessage}
-            onOpenBrowserUrl={onOpenBrowserUrl}
+            onOpenBrowserUrl={openLink}
             sourcePath={sourcePath}
           />
         )}

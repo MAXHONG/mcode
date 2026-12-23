@@ -13,6 +13,7 @@ import {
  * 所以桌面顶栏只剩空拖拽区；这里让工作区入口复用设置页的同一套面包屑合同。
  */
 export function AutomationsMainBreadcrumbFrame({
+  actions,
   ariaLabel,
   children,
   isDesktop,
@@ -20,6 +21,8 @@ export function AutomationsMainBreadcrumbFrame({
   sectionLabel,
   showWindowControls,
 }: {
+  /** 帮助和窗控之间的按钮，目前只有资料库的右侧面板开关。 */
+  actions?: ReactNode;
   ariaLabel: string;
   children: ReactNode;
   isDesktop: boolean;
@@ -51,9 +54,10 @@ export function AutomationsMainBreadcrumbFrame({
             {/* Bug 原因：自动化、插件市场主视图不渲染 WorkspaceHeader，帮助入口和 Windows/Linux
                 自绘窗控（主窗口 frame:false）随之消失，用户无法最小化、最大化或关闭窗口。
                 这里只补帮助和窗控；pr-2 与 gap-0.5 对齐 WorkspaceHeader 的 p-2 与按钮间距，
-                窗控与对话页位置重合。这两页没有终端和侧栏面板，不放对应开关。 */}
+                窗控与对话页位置重合。这几页没有终端，不放对应开关。 */}
             <div className="flex shrink-0 items-center gap-0.5 pr-2 [app-region:no-drag]">
               <WorkspaceHelpMenuButton isDesktop={isDesktop} />
+              {actions}
               {showWindowControls ? <DesktopWindowControls /> : null}
             </div>
           </div>

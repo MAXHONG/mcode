@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "caseName": "company-site-phone-remote",
+  "spec": "./test/e2e/browser/company-sites/company-site-phone-remote.test.ts",
+  "fixtures": [
+    {
+      "id": "company-site-phone-remote-reply",
+      "description": "固定正文：一条钉钉文档链接，供手机远控点开。",
+      "metadata": {
+        "kind": "main",
+        "source": "synthetic",
+        "timingPolicy": "fast-text",
+        "syntheticReason": "公司文档链接只需出现在固定正文里，验证手机上点开它的去向，不评估模型回答质量。"
+      },
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "lastUserMessageIncludes": ["E2E_COMPANY_SITE_PHONE"],
+        "bodyExcludes": ["Generate a concise title", "CRITICAL: Respond with TEXT ONLY"]
+      },
+      "response": {
+        "statusCode": 200,
+        "text": {
+          "id": "company-site-phone-remote-reply",
+          "inputTokens": 64,
+          "outputTokens": 24,
+          "text": "E2E_COMPANY_SITE_PHONE_DONE\n\n原文在这里：[星河科技销售周报](https://alidocs.dingtalk.com/i/nodes/e2eXingheWeekly?from=chat)"
+        }
+      }
+    },
+    {
+      "id": "company-site-phone-remote-title",
+      "description": "标题固定响应。",
+      "metadata": {
+        "kind": "common",
+        "source": "synthetic",
+        "timingPolicy": "fast-text",
+        "syntheticReason": "标题不属于链接打开语义，只需避免标题请求误命中业务 fixture。"
+      },
+      "maxMatches": 20,
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "bodyIncludes": ["Generate a concise title", "E2E_COMPANY_SITE_PHONE"]
+      },
+      "response": {
+        "statusCode": 200,
+        "text": {
+          "id": "company-site-phone-remote-title",
+          "inputTokens": 64,
+          "outputTokens": 8,
+          "text": "{\"title\":\"公司网址手机远控\"}"
+        }
+      }
+    }
+  ]
+}

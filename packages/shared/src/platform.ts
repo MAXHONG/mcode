@@ -54,6 +54,7 @@ import type {
 } from "./cuaAccessibilitySettings.js";
 import type { BrowserViewportSize } from "./browser-use/command-metadata.js";
 import type { BrowserUseExtensionBrowser } from "./browser-use/backend.js";
+import type { CompanySiteProfile } from "./company-sites/index.js";
 import type {
   PostUpdateReleaseNotesPayload,
   UpdateCheckResultPayload,
@@ -260,6 +261,8 @@ export type BrowserGuestAttachRejectReason =
   | "not-found"
   | "destroyed"
   | "not-webview"
+  /** 公司网址标签页：AI 看不到，main 永远不登记。 */
+  | "private-session"
   | "closed"
   | "window-mismatch"
   | "workspace-mismatch"
@@ -424,7 +427,7 @@ export interface CaptureBrowserGuestPageResult {
   success: boolean;
   /** PNG 字节；success 时存在 */
   data?: ArrayBuffer;
-  /** "guest_not_found" | "guest_not_owned" | "capture_in_progress" | "capture_timeout" | "capture_failed" | "clip_out_of_view" */
+  /** "guest_not_found" | "guest_not_owned" | "private_session" | "capture_in_progress" | "capture_timeout" | "capture_failed" | "clip_out_of_view" */
   error?: string;
 }
 
@@ -654,6 +657,8 @@ export interface EmbeddedBrowserOpenUrlRequest {
   browserId?: string;
   browserGeneration?: number;
   sourceTabId?: string;
+  /** 公司网址页面打开的新标签页；有这个标记时没有 browser-use 归属字段。 */
+  profile?: CompanySiteProfile;
 }
 
 export interface EmbeddedBrowserPermissionDeviceOption {
@@ -1379,8 +1384,11 @@ export interface IPlatformService {
     options?: ChromeBrowserDataImportOptions,
   ): Promise<ChromeBrowserDataImportResult>;
 
-  /** 清理内置浏览器持久化分区；cache 模式保留认证数据，all 模式清理全部站点数据。 */
+  /** 清理内置浏览器持久化分区；cache 模式保留认证数据，all 模式清理全部站点数据，公司网址的登录也一起清掉。 */
   clearEmbeddedBrowserData?(mode: "cache" | "all"): Promise<EmbeddedBrowserDataClearResult>;
+
+  /** 退出公司网址的登录：只清公司网址分区，不影响通用内置浏览器。没有这个方法时不提供公司网址标签页。 */
+  clearCompanySites?(): Promise<EmbeddedBrowserDataClearResult>;
 
   /** Chrome 扩展连接器状态；仅桌面端提供。 */
   getChromeExtensionBridgeStatus?(): Promise<ChromeExtensionBridgeStatus>;

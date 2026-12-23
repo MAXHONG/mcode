@@ -15,7 +15,7 @@ import {
 } from "@/lib/workspaceSidePane.js";
 /* eslint-disable max-lines */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { BROWSER_VIEW_DRAFT_SESSION_ID, createUuid } from "@mcode/shared";
+import { BROWSER_VIEW_DRAFT_SESSION_ID, COMPANY_SITE_PROFILE, createUuid } from "@mcode/shared";
 import type { EmbeddedBrowserOpenUrlRequest, IPlatformService } from "@mcode/shared";
 import type { CodeViewerSource } from "@/lib/codeViewer.js";
 // 保活：side pane terminal 跨 workspace 会话上移到模块级 registry。
@@ -53,7 +53,7 @@ import {
   openAttachmentPreviewSidePane,
   activateDeveloperToolsSidePane,
   activateExtensionViewSidePane,
-  moveAppScopedExtensionViewTabs,
+  moveWorkspaceFollowingTabs,
   activateExtensionLogsSidePane,
   activatePluginMarketSidePane,
   activateNewTabSidePane,
@@ -107,6 +107,7 @@ import {
   usePluginUiPaneTarget,
 } from "@/plugin-ui/index.js";
 import type { OpenPluginUiSideTabRequest } from "@/plugin-ui/contract.js";
+import { getShownCompanySiteTabId, useCompanySitePane } from "@/company-sites/index.js";
 import type { ExtensionViewSidePaneTab } from "@/extension-slots/contract.js";
 import { buildFileViewerTab, useFileViewerRouter } from "@/extension-slots/index.js";
 import {
@@ -452,9 +453,13 @@ export function useAppPanels(options: {
     // tabs/折叠态已在提交时保存，切换只恢复目标 workspace，不再用旧组件快照覆盖 memory。
     // 同一 workspace 内切换 task 不应该影响 side pane，所以 key 已经不再按 task 维度切分。
     const restored = readTaskSidePaneMemoryState(sidePaneMemoryKey);
-    // app 作用域的扩展视图标签（docs/plugins/extension-host.md §18.1 H5）跟着当前工作区走：
+    const shownCompanySiteTabId = getShownCompanySiteTabId(
+      latestSidePaneMemoryRef.current.sidePaneState,
+      latestSidePaneMemoryRef.current.isSidePaneCollapsed,
+    );
+    // app 作用域的扩展视图标签（docs/plugins/extension-host.md §18.1 H5）和公司网址跟着当前工作区走：
     // 从旧工作区的记录移走、接到新工作区，标签 id 不变，内容不卸载，实例不重建。
-    const moved = moveAppScopedExtensionViewTabs(
+    const moved = moveWorkspaceFollowingTabs(
       latestSidePaneMemoryRef.current.sidePaneState,
       restored.sidePaneState,
       activeWorkspaceKeyRef.current,
@@ -462,15 +467,21 @@ export function useAppPanels(options: {
     if (moved) {
       saveTaskSidePaneMemoryState(previousKey, { sidePaneState: moved.previous });
       logger.info(
-        `[App] 右侧面板 app 视图标签随工作区移动 count=${(moved.next?.tabs.length ?? 0) - (restored.sidePaneState?.tabs.length ?? 0)}`,
+        `[App] 右侧面板标签随工作区移动 count=${(moved.next?.tabs.length ?? 0) - (restored.sidePaneState?.tabs.length ?? 0)}`,
       );
     }
     activeSidePaneMemoryKeyRef.current = sidePaneMemoryKey;
-    const collapsed =
-      getSidePaneCollapsedPreference(restored, sidePaneOwnerIdRef.current) ??
-      restored.isSidePaneCollapsed;
+    const collapsed = shownCompanySiteTabId
+      ? false
+      : (getSidePaneCollapsedPreference(restored, sidePaneOwnerIdRef.current) ??
+        restored.isSidePaneCollapsed);
     setIsSidePaneCollapsed(collapsed);
-    commitSidePaneState(() => (moved ? moved.next : restored.sidePaneState));
+    commitSidePaneState(() => {
+      if (!moved) return restored.sidePaneState;
+      return moved.next && shownCompanySiteTabId
+        ? { ...moved.next, activeTabId: shownCompanySiteTabId }
+        : moved.next;
+    });
   }, [commitSidePaneState, sidePaneMemoryKey]);
 
   const markSidePaneDraftPromotion = useCallback((sessionId: string) => {
@@ -507,6 +518,11 @@ export function useAppPanels(options: {
         : null;
     let adoptedTabs: WorkspaceSidePaneTab[] = [];
     const draftCollapsed = latestSidePaneMemoryRef.current.isSidePaneCollapsed;
+    // 正在看的公司网址不属于某个对话，换对话或新建草稿时继续显示。
+    const shownCompanySiteTabId = getShownCompanySiteTabId(
+      latestSidePaneMemoryRef.current.sidePaneState,
+      draftCollapsed,
+    );
     commitSidePaneState((current) => {
       let next = current;
       let draftPreferredTabId: string | undefined;
@@ -520,10 +536,22 @@ export function useAppPanels(options: {
         draftPreferredTabId = activeTabByOwnerRef.current.get(`${activeWorkspaceKey}::__draft__`);
       }
       const scopeKey = `${activeWorkspaceKey}::${sidePaneOwnerId ?? "__draft__"}`;
+      const visibleScope = {
+        workspaceKey: activeWorkspaceKey,
+        ownerTaskId: sidePaneOwnerId,
+        ...pluginUiScopeRef.current,
+      };
       const preferredTabId =
+        shownCompanySiteTabId ??
         draftPreferredTabId ??
         activeTabByOwnerRef.current.get(scopeKey) ??
-        (activeTaskId ? lastActiveSubagentTabByRootRef.current.get(activeTaskId) : undefined);
+        (activeTaskId ? lastActiveSubagentTabByRootRef.current.get(activeTaskId) : undefined) ??
+        // 没在看的公司网址在每个对话里都可见，不能排到这个对话自己的标签前面。
+        (enteredScope && getActiveSidePaneTab(next)?.type === "company-site"
+          ? getVisibleSidePaneTabs(next?.tabs ?? [], visibleScope).findLast(
+              (tab) => tab.type !== "company-site",
+            )?.id
+          : undefined);
       // Bug 根因：首发迁移后固定写入“展开”偏好，新任务又没有自己的偏好，草稿里收起的 tab
       // 一发送就弹开。首发时新任务改为继承草稿当时的折叠态，有可见 tab 才写成新任务的偏好。
       const collapsedPreference = adoptionSessionId
@@ -534,11 +562,7 @@ export function useAppPanels(options: {
           );
       const resolved = resolveSidePaneScopeState(
         next,
-        {
-          workspaceKey: activeWorkspaceKey,
-          ownerTaskId: sidePaneOwnerId,
-          ...pluginUiScopeRef.current,
-        },
+        visibleScope,
         preferredTabId,
         collapsedPreference,
       );
@@ -556,9 +580,14 @@ export function useAppPanels(options: {
         sidePaneOwnerId === null &&
         Boolean(resolved.sidePaneState?.activeTabId) &&
         activeTab?.type !== "plugin-ui";
-      const isSidePaneCollapsed = keepDraftCollapsed
-        ? latestSidePaneMemoryRef.current.isSidePaneCollapsed
-        : resolved.isSidePaneCollapsed;
+      const isSidePaneCollapsed = shownCompanySiteTabId
+        ? false
+        : keepDraftCollapsed
+          ? latestSidePaneMemoryRef.current.isSidePaneCollapsed
+          : // 后台只剩公司网址时不替用户展开面板。
+            activeTab?.type === "company-site"
+            ? resolved.isSidePaneCollapsed || (collapsedPreference ?? true)
+            : resolved.isSidePaneCollapsed;
       setIsSidePaneCollapsed(isSidePaneCollapsed);
       logger.debug("[App] 同步对话右侧面板 scope", {
         activeTabId: resolved.sidePaneState?.activeTabId ?? null,
@@ -942,6 +971,15 @@ export function useAppPanels(options: {
     ],
   );
 
+  const readSidePaneState = useCallback(() => latestSidePaneMemoryRef.current.sidePaneState, []);
+  const { handleOpenCompanySite, handleCompanySitePageChange, handleCompanySiteDownloadOnly } =
+    useCompanySitePane({
+      readState: readSidePaneState,
+      commitState: commitSidePaneState,
+      commitOpenedState: commitOpenedSidePaneState,
+      reveal: revealSidePaneForCurrentOwner,
+    });
+
   const handleToggleBrowser = useCallback(() => {
     if (!supportsEmbeddedBrowser) {
       // 能力边界：Web/mobile 当前不支持 Electron webview，不创建 Browser side pane。
@@ -1026,6 +1064,11 @@ export function useAppPanels(options: {
     }
 
     return platform.onOpenBrowserUrl((request) => {
+      // 公司网址页面自己打开的新标签页：留在同一个登录分区里，网址不进日志。
+      if (request.profile === COMPANY_SITE_PROFILE) {
+        handleOpenCompanySite({ url: request.url, fromPage: true });
+        return;
+      }
       // webview 内 target=_blank/window.open 原来要么被 popup 策略吞掉，
       // 要么交给 Electron 默认创建 BrowserWindow。main 进程已拦截并校验 URL，
       // renderer 这里只把受控请求落到当前可见 workspace 的右侧 Browser tab。
@@ -1034,7 +1077,14 @@ export function useAppPanels(options: {
       );
       handleOpenBrowserUrl(request);
     });
-  }, [handleOpenBrowserUrl, isDesktop, platform, supportsEmbeddedBrowser, workspaceAbsPath]);
+  }, [
+    handleOpenBrowserUrl,
+    handleOpenCompanySite,
+    isDesktop,
+    platform,
+    supportsEmbeddedBrowser,
+    workspaceAbsPath,
+  ]);
 
   // Browser Use 事件携带创建时冻结的 workspace/session，迟到事件只后台挂载，不能抢当前对话焦点。
   const handleBrowserViewReady = useCallback(
@@ -1922,7 +1972,11 @@ export function useAppPanels(options: {
   const rememberClosedSidePaneTabs = useCallback((tabs: WorkspaceSidePaneTab[]) => {
     const restorableTabs = tabs.filter(
       (tab) =>
-        tab.type !== "selection-side-chat" && tab.type !== "browser-use" && tab.type !== "new-tab",
+        tab.type !== "selection-side-chat" &&
+        tab.type !== "browser-use" &&
+        tab.type !== "new-tab" &&
+        // 公司网址不留痕，也不能从这里绕过同时打开的上限。
+        tab.type !== "company-site",
     );
     if (restorableTabs.length === 0) {
       return;
@@ -2152,6 +2206,9 @@ export function useAppPanels(options: {
     handleOpenCodeViewer,
     handleOpenCodeViewers,
     handleOpenBrowserUrl,
+    handleOpenCompanySite,
+    handleCompanySitePageChange,
+    handleCompanySiteDownloadOnly,
     handleToggleBrowser,
     handleOpenBrowserTab,
     handleOpenBrowserPermissionSettings,

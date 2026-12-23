@@ -9,9 +9,11 @@ import {
   IWindowRemoteProjectService,
   IWindowProjectChangesService,
   IMcpSyncService,
+  ISettingService,
   IFeedbackService,
   IGenUiService,
   IHighspeedCardService,
+  createMobileSettingService,
   createWindowProjectChangesService,
   type ServiceExposurePolicy,
   type McodeAgentV4ClientMode,
@@ -125,9 +127,13 @@ function resolveAttachmentOverrides(
   const mcpSync =
     (overrides?.get(IMcpSyncService.channelName) as IMcpSyncService | undefined) ??
     services.getOptional(IMcpSyncService);
-  if (!mcpSync) return overrides;
+  const settings =
+    (overrides?.get(ISettingService.channelName) as ISettingService | undefined) ??
+    services.getOptional(ISettingService);
+  if (!mcpSync && !settings) return overrides;
   const scoped = new Map(overrides);
   if (mcpSync) scoped.set(IMcpSyncService.channelName, scopeMcpSyncServiceForMobile(mcpSync));
+  if (settings) scoped.set(ISettingService.channelName, createMobileSettingService(settings));
   return scoped;
 }
 

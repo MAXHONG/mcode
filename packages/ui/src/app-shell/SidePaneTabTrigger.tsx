@@ -15,6 +15,7 @@ import {
   PuzzleIcon,
   BotMessageSquareIcon,
   BugIcon,
+  Building2Icon,
   FileIcon,
   FileCode2Icon,
   FileDiffIcon,
@@ -336,6 +337,9 @@ export function SidePaneTabIcon({ tab }: { tab: WorkspaceSidePaneTab }) {
     return <BrowserTabFavicon faviconUrl={tab.faviconUrl} />;
   }
 
+  // 固定图标：网站图标要由界面自己去请求，会离开公司网址单独的登录分区。
+  if (tab.type === "company-site") return <Building2Icon className="size-4" />;
+
   if (tab.type === "browser-permissions") {
     return <ShieldCheckIcon className="size-4" />;
   }
@@ -554,6 +558,10 @@ export function getSidePaneTabTitle(
   if (tab.type === "browser") {
     const pageTitle = tab.title?.trim();
     return pageTitle || formatMessage({ id: "browser.title" });
+  }
+
+  if (tab.type === "company-site") {
+    return tab.title?.trim() || formatMessage({ id: "companySites.title" });
   }
 
   if (tab.type === "browser-permissions") {

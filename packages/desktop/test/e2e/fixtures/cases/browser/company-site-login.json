@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "caseName": "company-site-login",
+  "spec": "./test/e2e/browser/company-sites/company-site-login.test.ts",
+  "providerFixtures": [
+    "./test/e2e/fixtures/upstream/common.json",
+    "./test/e2e/fixtures/upstream/browser/company-site-login.json"
+  ],
+  "providerRequestPolicy": "none",
+  "fileFixtures": [],
+  "requests": []
+}

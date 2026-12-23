@@ -16,6 +16,7 @@ import {
   parseAgentProcessSpawnDiagnostic,
   sanitizeAgentCrashDetail,
 } from "@mcode/shared/agent-crash-diagnostic";
+import { loggableContentsUrl } from "./company-sites/index.js";
 import type { CrashCapturePaths } from "./desktopCrashCapture.js";
 import { registerCrashEventMonitor as registerBaseCrashEventMonitor } from "./desktopCrashCapture.js";
 import { getResourceManagerWindowId } from "./resourceManagerWindow.js";
@@ -646,7 +647,7 @@ function attachWebContentsStabilityWatch(
     logger.warn("[stability] webContents unresponsive", {
       windowId: win.id,
       webContentsId,
-      url: webContents.getURL(),
+      url: loggableContentsUrl(webContents),
     });
     pollUnresponsiveState(state, logger);
   });

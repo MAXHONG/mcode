@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "caseName": "company-site-side-pane",
+  "spec": "./test/e2e/browser/company-sites/company-site-side-pane.test.ts",
+  "providerFixtures": [
+    "./test/e2e/fixtures/upstream/common.json",
+    "./test/e2e/fixtures/upstream/browser/company-site-side-pane.json"
+  ],
+  "providerRequestPolicy": "none",
+  "fileFixtures": [],
+  "requests": []
+}

@@ -11,6 +11,7 @@ import {
   type BrowserViewRestoreTabsRequest,
   type BrowserViewportSize,
   type BrowserViewScreenshotSurfaceReadyPayload,
+  type CompanySite,
 } from "@mcode/shared";
 import { registerBrowserDataIpcHandlers } from "./desktopBrowserDataIpc.js";
 
@@ -279,6 +280,7 @@ export function registerDesktopBrowserIpcHandlers(
     info: (...args: unknown[]) => void;
     warn: (...args: unknown[]) => void;
   },
+  loadCompanySites: () => Promise<readonly CompanySite[]>,
   reportBrowserScreenshotSurfaceReady?: ReportBrowserScreenshotSurfaceReady,
   residencyHandlers?: BrowserViewResidencyIpcHandlers,
 ) {
@@ -288,7 +290,7 @@ export function registerDesktopBrowserIpcHandlers(
     reportBrowserScreenshotSurfaceReady,
     residencyHandlers,
   );
-  registerBrowserDataIpcHandlers(logger);
+  registerBrowserDataIpcHandlers(logger, loadCompanySites);
 }
 
 function parseBrowserTabScope(payload: BrowserViewCloseTabRequest): BrowserViewCloseTabRequest {

@@ -38,6 +38,8 @@ interface BrowserSettingsSectionProps {
   workspaceIdentity?: string;
   embeddedBrowserAllowInsecureCertificates?: boolean;
   onEmbeddedBrowserAllowInsecureCertificatesChange?: (enabled: boolean) => Promise<void>;
+  /** 公司网址的设置块，由宿主决定这里能不能管理。 */
+  companySites?: ReactNode;
 }
 
 type BrowserDataOperation = "import" | "clear-cache" | "clear-all" | null;
@@ -80,6 +82,7 @@ export function BrowserSettingsSection({
   workspaceIdentity,
   embeddedBrowserAllowInsecureCertificates = false,
   onEmbeddedBrowserAllowInsecureCertificatesChange = async () => {},
+  companySites = null,
 }: BrowserSettingsSectionProps) {
   const { intl } = useMcodeIntl();
   const platform = usePlatform();
@@ -267,6 +270,8 @@ export function BrowserSettingsSection({
           {isDesktop ? <DefaultBrowserSettings /> : null}
         </SettingsGroupCard>
       </section>
+
+      {companySites}
 
       {/* 文件树 HTML 打开方式只在桌面端有内置浏览器时有意义。 */}
       {isDesktop ? (

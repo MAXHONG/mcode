@@ -1,3 +1,4 @@
+import type { CompanySiteOpenRequest, CompanySitePageChange } from "@/company-sites/contract.js";
 import type { FileManagerTarget } from "@/lib/workspaceSidePane.js";
 import type { ComposerDraftHandoff } from "@/v4/composer/composerDraftWorkspaceTransfer.js";
 import type { RefObject } from "react";
@@ -354,6 +355,9 @@ export interface WorkspaceShellLayoutProps extends Omit<AppProps, "baseFeedbackS
   handleOpenGitReview: (sourceId?: GitChangeSourceId) => void;
   handleToggleSidePane: () => void;
   handleOpenBrowserUrl: (url: string) => void;
+  handleOpenCompanySite: (request: CompanySiteOpenRequest) => void;
+  handleCompanySitePageChange: (tabId: string, change: CompanySitePageChange) => void;
+  handleCompanySiteDownloadOnly: (tabId: string) => void;
   handleOpenCodeViewer: (source: CodeViewerSource) => void;
   handleAutoOpenAssistantPptx: (request: AssistantPreviewCardsAutoOpenRequest) => void;
   handleOpenBackgroundBash: (request: OpenBackgroundBashSideTabRequest) => void;

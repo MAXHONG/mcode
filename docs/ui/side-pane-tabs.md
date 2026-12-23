@@ -2,7 +2,7 @@
 
 ## New tab 增量内容
 
-保留现有工具能力、应用插件推荐和扩展区。按以下顺序增加内容：搜索框、工具区（内置应用入口）、最近打开的网站、插件推荐、扩展。
+保留现有工具能力、应用插件推荐和扩展区。按以下顺序增加内容：搜索框、工具区（内置应用入口）、公司网址、最近打开的网站、插件推荐、扩展。
 
 ### 展示与交互
 
@@ -12,6 +12,7 @@
 - 工具复用 SidePaneLauncherRow，工具顺序为 Files、Browser、Terminal、Review、Sites、Side conversation；办公模式隐藏 Terminal、Review。辅助对话仅在有 activeTaskId、非 mobileOverlay 且非手机输入视口时显示；Sites 还要求本地工作区。草稿编码模式四项、办公模式两项；本地正式任务满足条件时分别六项、四项，不限制四项，不提供更多菜单、眼睛开关或自定义排序。原 localStorage 显示偏好不再读取；开发者工具开关仍控制额外调试入口。
 - 点击入口沿用既有打开回调和标签复用规则。Sites / Side conversation 不满足显示条件时直接隐藏，不再提供“先打开任务”的点击提示。办公模式沿用 MODE-03 的新建入口过滤，不关闭已打开的终端和 Review。Browser 在平台不支持时仍显示，点击提示当前环境不支持；不因已有 Review 标签隐藏入口。
 - 搜索和最近网站分区保留。
+- 公司网址区列出设置里保存的网址，点击打开对应的公司网址标签；没有保存过时只有一行添加入口，可以就地填写名称和网址。输入框里输入公司网址也打开公司网址标签。手机远控不显示这一区。
 - 最近打开默认在 4 列时最多显示 8 个网站卡片，1 列时最多显示 3 个、2/3 列时最多显示 6 个，更多可展开。收起时随容器列数即时切换数量；展开状态跨宽度变化保持，显示全部历史（最多 20 条）。仅当有超出当前默认数量的记录时显示“展开更多”；展开后保留“收起”入口。预览优先使用上次访问时缓存的网页缩略图；无预览或加载失败时显示 favicon，再回退地球。图片请求不发送 Referer，图片不可原生拖出；截图采集和缓存边界见浏览器最近访问规格。支持移除单条记录，搜索下拉同步更新。卡片删除按钮为 24×24、图标 16×16、全圆角，使用 50% 黑色背景和白色图标（悬停 65% 黑色），深浅主题一致。无历史时整个最近打开分区隐藏，包括标题和空态文案；移除最后一条记录后也隐藏。搜索下拉仍保留无历史提示。
 - 最近打开的网格按 launcher 容器宽度响应：默认 1 列，达到 24rem / 36rem / 48rem 时分别为 2 / 3 / 4 列，每行最多 4 个。以面板宽度而非窗口宽度决定列数，拖窄侧栏时同步减少列数；不足一行的卡片保持该列宽，长标题和 URL 不撑宽网格。
 - 文案中英文国际化，深浅主题使用现有 token，长标题/路径截断。窄屏保留搜索和操作能力。无嵌入浏览器能力的平台只展示文件搜索，Browser 入口仍显示，点击提示当前环境不支持。
@@ -50,7 +51,7 @@ flowchart TD
 - Diff 使用 singleton tab，重复点击只激活或关闭当前 tab
 - Browser 支持多实例 tab；主入口的 Browser fallback 会优先切换到已有 Browser，而 新标签页里的 Browser 会新建独立 tab
 - Code Viewer 按稳定 `sourceKey` 复用 tab，避免同一文件重复堆叠
-- 各 workspace 的 tab registry 分开缓存在内存，切换时恢复对应 registry，不跨工作区搬迁 tab。
+- 各 workspace 的 tab registry 分开缓存在内存，切换时恢复对应 registry。只有公司网址标签和全应用插件面板跟着当前工作区走，其他 tab 不跨工作区搬迁。
 
 ## 归属与操作契约
 
@@ -58,7 +59,7 @@ flowchart TD
 
 - 先匹配工作区（`workspaceIdentity?.trim() || workspacePath`）；旧的未标记工作区 tab 沿用所在 registry。
 - 新 tab 提交时独立补齐缺失的工作区和 owner；已有 owner 不得覆盖，但不能因已有 owner 而漏掉工作区。
-- Git、Developer Tools、Treemapping 是工作区公共 tab；其他 tab 归属打开时的对话/草稿。
+- Git、Developer Tools、Treemapping 是工作区公共 tab；公司网址标签在所有对话、草稿和工作区都可见；其他 tab 归属打开时的对话/草稿。
 - browser-use 使用 `sessionId`；Subagent/Bash 使用 `rootSessionId`；侧边聊天、Plan、Workflow、插件面板使用 `parentSessionId`；其余使用冻结的 `ownerTaskId`。未标记 owner 与 null 保持草稿语义。
 - 关闭菜单只选择当前可见 tab。关闭后只激活当前 scope 的剩余 tab；展开时没有可见 tab 则创建当前 scope 的新标签页，保持展开；主动收起不变。隐藏 tab 保留。
 - 「进入草稿默认收起」只在进入 scope 时生效：首次同步，或 `workspaceKey` / `ownerTaskId` 变化。草稿 scope 内只有插件面板 scope（`pluginUiSessionId` / 插件工作区）变化时，只重新选择活动 tab，展开/收起保持当前值；没有可见 tab 时仍收起，活动 tab 为插件面板及已有任务的规则不变。草稿 runtime 的插件 session id 在草稿创建后才异步到达；这条变化不是重新进入草稿，不能收起用户刚在草稿里打开的文件树、浏览器等 tab（MPS01 回归）。
@@ -66,6 +67,19 @@ flowchart TD
 - Browser 仍先由 main 确认关闭，再删除 UI 壳。异步关闭仅处理点击时选中的 tab id；等待期间新开的 tab 不在关闭范围。完成时更新原工作区，当前对话的激活/折叠态按完成时的 scope 解析，不能被旧操作覆盖。
 - 任务归档或永久删除后，它名下的全部 tab 都关闭（任务专属 tab：在该任务 scope 可见、在草稿 scope 不可见；工作区公共 tab 与草稿 tab 不动）。桌面由 Window Host Controller 在其 source 发出带 taskId 的 `task_archived` / `task_deleted` 事件时转发实时信号 `onDynamicTasksRemovedSignal`（含被移除的 taskIds，覆盖窗口内所有工作区；手动、手机、自动归档与 CLI 删除都走这条事实流）。该信号发给每个 Controller attachment（桌面窗口与手机远控各自清理自己的 registry，处理幂等），不沿用未读信号「只发给桌面 base attachment」的限制；Web 没有 Controller，退回当前工作区带 taskId 的 `task_archived` / `task_deleted` 事件（批量永久删除只作用于已归档任务，归档时已处理）。两者由 `subscribeTasksRemoved` 按环境注入，每个环境只有一个来源。renderer 按信号里的工作区更新对应 registry，非当前工作区写入其持久化 memory。Browser / browser-use 由 host 经 main 关闭 guest，再经 `BrowserViewCloseTab` 移除壳，renderer 不重复关闭；其余 tab 由 renderer 关闭，并照常释放终端会话与侧边聊天 runtime。这些 tab 不进入最近关闭。取消归档不恢复已关闭的 tab。
 - 除上面的归档/删除信号与下面「草稿首发迁移」的 owner 升级外，不增加 tab 状态源、权限队列、超时、持久化格式或跨进程协议；桌面/手机共用 UI 归属逻辑，Browser main authority 和 continuous/replayable 消息边界不变。
+
+### 公司网址标签
+
+产品规则见[公司网址标签页 Spec](../browser-use/2026-12-23-company-sites-spec.md)，实现在 `packages/ui/src/company-sites`。
+
+- 类型是 `company-site`，与 `browser` 分开，所以不进最近关闭、最近访问和缩略图，AI 的浏览器工具也看不到它。
+- 切换对话、草稿和工作区时标签跟着走，页面不卸载、不重新加载。正显示着的公司网址继续显示并保持展开；在后台的不会因为切换而展开面板，也不抢当前对话自己的标签。切回 AI 开过网页的对话时，面板先显示 AI 的网页（页面重新接入时会选中它），公司网址仍在标签栏里。
+- 在普通浏览器标签的地址栏里输入公司网址时，改开公司网址标签，原来的标签不动。
+- 最多同时 8 个，到了上限提示用户先关闭。
+- 从没显示过页面、内容直接变成下载的标签自动关闭，回到打开它时正显示的标签（`openerTabId`），那个标签已经关掉时按普通关闭处理。
+- 资料库也显示右侧面板，但只显示这种标签：没有「+」和最近关闭，「关闭其他/全部」只关公司网址。没有打开的公司网址时不显示面板和开关。标题栏的开关在资料库和对话页共用同一个收起状态。
+- 停在登录页且面板太窄时，提示登录框可能显示不全，并提供「展开」：对话页进入全屏视图，资料库收起左侧导航并把面板拉到最宽。
+- 拖动排序不改变页面在 DOM 里的顺序，`<webview>` 换位置会重新加载。
 
 ### 草稿首发迁移
 

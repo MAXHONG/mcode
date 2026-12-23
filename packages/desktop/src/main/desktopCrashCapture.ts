@@ -16,6 +16,7 @@ import {
   readCrashDumpAnnotationsFromFile,
   summarizeCrashDumpAnnotations,
 } from "./crashDumpAnnotations.js";
+import { loggableContentsUrl } from "./company-sites/index.js";
 
 const LOCAL_ONLY_CRASH_SUBMIT_URL = "https://mcode.invalid/local-crash-only";
 const CRASH_DUMP_STABLE_AFTER_MS = 1_000;
@@ -425,7 +426,7 @@ export function registerCrashEventMonitor(
       reason: details.reason,
       exitCode: details.exitCode,
       name: webContents.getType(),
-      url: webContents.getURL(),
+      url: loggableContentsUrl(webContents),
     });
     hooks?.onRenderProcessGone?.(webContents, details);
     // 远端 crash SDK 可能会在处理后清理 live 目录里的原始 dmp。
@@ -450,7 +451,7 @@ export function registerCrashEventMonitor(
         logger.warn("[crash-capture] window became unresponsive:", {
           windowId: win.id,
           webContentsId: win.webContents.id,
-          url: win.webContents.getURL(),
+          url: loggableContentsUrl(win.webContents),
         });
       });
     }

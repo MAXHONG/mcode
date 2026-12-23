@@ -13,6 +13,7 @@
 - 命令中心不注册 `toggle-preview` 和 `add-browser-tab` 这类浏览器命令。
 - 深层 browser tab 创建回调在不支持内嵌浏览器的壳层中不创建 side pane browser tab。
 - 普通外链点击仍可在 Web 浏览器新标签中打开，不等同于 Mcode 内嵌浏览器功能。
+- 公司网址是例外：Web app 打开并排的小窗口并复用，手机在新标签页打开；新标签页里的“公司网址”和设置里的管理在 Web app 可用。规则见[公司网址标签页 Spec](../browser-use/2026-12-23-company-sites-spec.md)。
 
 ## 状态链路
 

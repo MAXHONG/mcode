@@ -12,4 +12,5 @@
 - 答案里的出处只认 `parseLibraryCitationHref` 能还原的站内锚点；
 - 在线文档不按产品分支：产品名、来源和是否接过账号只来自 `connectors-ui` 的 `useConnectorsSummary`，查不到名称时用统称，不显示内部编号；
 - 在线文档的链接由来源决定，只读；本机文件的原文地址才能改；
+- 原文链接都从 `useLibraryLinks` 打开：是公司网址就交给 `company-sites-ui`，其余用系统浏览器；
 - 覆盖说明和出处的在线字段在旧回答里没有，按 0 或未提供处理。

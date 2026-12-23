@@ -4,7 +4,7 @@
  */
 export const browserLocalPreviewModule = {
   id: "browser-local-preview",
-  requires: ["shared"],
+  requires: ["shared", "desktop-company-sites"],
   provides: ["browser-local-preview"],
   publicEntrypoints: ["index.ts", "contract.ts"],
 } as const;

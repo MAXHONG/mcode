@@ -1,6 +1,7 @@
 import { FileDisplayIcon, resolveFileDisplayDescriptor } from "@/lib/fileDisplay.js";
 import { useEffect, useId, useRef, useState } from "react";
 import { SearchIcon } from "lucide-react";
+import { useCompanySiteLinks } from "@/company-sites/index.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { Input } from "@/components/ui/input.js";
 import { Button } from "@/components/ui/button.js";
@@ -24,13 +25,15 @@ export function NewTabSearch(props: Props) {
   const listId = useId();
   const query = input.trim();
   const search = useFileSearch(query, props.workspacePath, props.workspaceIdentity, open);
+  const companySites = useCompanySiteLinks();
+  // 网页版没有内置浏览器，但公司网址有自己的打开方式。
+  const openable = (value: string | null) =>
+    value && (props.supportsBrowser || companySites?.isCompanySite(value)) ? value : null;
   // 裸文件名和域名形态重叠；必须等待当前查询，不能在文件结果到达前回车跳转网站。
-  const directUrl = props.supportsBrowser ? resolveWebUrl(query, false) : null;
+  const directUrl = openable(resolveWebUrl(query, false));
   const url =
     directUrl ??
-    (props.supportsBrowser && search.status === "ready" && !search.files.length
-      ? resolveWebUrl(query)
-      : null);
+    (search.status === "ready" && !search.files.length ? openable(resolveWebUrl(query)) : null);
   const results = [
     ...(url
       ? [

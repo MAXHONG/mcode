@@ -19,7 +19,9 @@ import {
   isTrustedCodingPlanWebviewOrigin,
   isTrustedRewardsUrl,
   PlatformChannels,
+  REWARDS_PARTITION,
 } from "@mcode/shared";
+import { EMBEDDED_BROWSER_PARTITION } from "./browserDataManager.js";
 import { loadWindow, type WindowBootstrapOptions } from "./desktopHostProcess.js";
 import {
   buildWindowsTitleBarOverlayForZoomLevel,
@@ -42,6 +44,11 @@ import {
   type DesktopWindowSize,
 } from "./desktopWindowSize.js";
 import { getPluginSandboxHost, isPluginSandboxSrc } from "./pluginSandbox/index.js";
+import {
+  attachCompanySiteGuest,
+  configureCompanySiteWebview,
+  isCompanySiteContents,
+} from "./company-sites/index.js";
 import { installEmbeddedBrowserBluetoothDeviceGuard } from "./embeddedBrowserBluetoothGuard.js";
 import { getEmbeddedBrowserDevicePicker } from "./embeddedBrowserPermissionUiBridge.js";
 // CDP-on-guest pivot：内置浏览器改回 `<webview>` 渲染，宿主 BrowserWindow 需重新开 webviewTag，
@@ -55,6 +62,12 @@ const ALLOWED_EMBEDDED_BROWSER_PROTOCOLS = new Set([
   "mcode-html:",
 ]);
 const ALLOWED_EMBEDDED_BROWSER_NEW_WINDOW_PROTOCOLS = new Set(["http:", "https:"]);
+// 分区名换个写法（大小写、路径）仍可能指向公司网址的登录目录，所以这里只放行认识的分区。
+const ALLOWED_WEBVIEW_PARTITIONS = new Set([
+  EMBEDDED_BROWSER_PARTITION,
+  REWARDS_PARTITION,
+  "persist:mcode-coding-plan",
+]);
 const EXTERNAL_BROWSER_DISPOSITIONS = new Set(["background-tab"]);
 const CODING_PLAN_ZAI_PAYPAL_RELAY_HOSTS = new Set(["api.z.ai", "api.z.ai"]);
 const embeddedBrowserJavaScriptDialogPreloadPath = join(
@@ -394,6 +407,22 @@ function shouldOpenEmbeddedBrowserRequestExternally(input: {
   );
 }
 
+function reportGuestDownloads(guestWebContents: WebContents, hostWebContents: WebContents): void {
+  // 下载响应会让 loadURL 以 ERR_FAILED 拒绝；用真实下载事件区分网络失败。
+  const downloadSession = guestWebContents.session;
+  const onDownload = (_event: Event, item: DownloadItem, contents: WebContents) => {
+    if (contents !== guestWebContents || hostWebContents.isDestroyed()) return;
+    hostWebContents.send(PlatformChannels.BrowserViewDownloadStarted, {
+      webContentsId: contents.id,
+      urls: item.getURLChain(),
+    });
+  };
+  downloadSession.on("will-download", onDownload);
+  guestWebContents.once("destroyed", () => {
+    downloadSession.removeListener("will-download", onDownload);
+  });
+}
+
 function attachEmbeddedBrowserWindowOpenHandler(options: {
   hostWebContents: WebContents;
   guestWebContents: WebContents;
@@ -411,19 +440,6 @@ function attachEmbeddedBrowserWindowOpenHandler(options: {
     | undefined;
   logger: { warn: (...args: unknown[]) => void };
 }) {
-  // 下载响应会让 loadURL 以 ERR_FAILED 拒绝；用真实下载事件区分网络失败。
-  const downloadSession = options.guestWebContents.session;
-  const onDownload = (_event: Event, item: DownloadItem, contents: WebContents) => {
-    if (contents !== options.guestWebContents || options.hostWebContents.isDestroyed()) return;
-    options.hostWebContents.send(PlatformChannels.BrowserViewDownloadStarted, {
-      webContentsId: contents.id,
-      urls: item.getURLChain(),
-    });
-  };
-  downloadSession.on("will-download", onDownload);
-  options.guestWebContents.once("destroyed", () => {
-    downloadSession.removeListener("will-download", onDownload);
-  });
   let externalBrowserModifierActive = false;
 
   options.guestWebContents.on("before-input-event", (_event, input) => {
@@ -716,6 +732,7 @@ export function createBrowserWindow(options: {
   const pendingWebviewGuestKinds: Array<
     | { kind: "browser" | "codingPlan"; isRewards: boolean }
     | { kind: "pluginSandbox"; sandboxId: string }
+    | { kind: "companySite" }
   > = [];
 
   win.webContents.once("did-finish-load", () => {
@@ -765,6 +782,22 @@ export function createBrowserWindow(options: {
         return;
       }
       pendingWebviewGuestKinds.push({ kind: "pluginSandbox", sandboxId: decision.sandboxId });
+      return;
+    }
+    // 公司网址：单独的分区，不带内置浏览器的 preload、对话框桥和支付页规则。
+    const companySite = configureCompanySiteWebview(webPreferences, params);
+    if (companySite === "blocked") {
+      options.logger.warn("[company-sites] blocked webview attach");
+      event.preventDefault();
+      return;
+    }
+    if (companySite === "ready") {
+      pendingWebviewGuestKinds.push({ kind: "companySite" });
+      return;
+    }
+    if (webPreferences.partition && !ALLOWED_WEBVIEW_PARTITIONS.has(webPreferences.partition)) {
+      options.logger.warn("[browser-pane] blocked unknown webview partition");
+      event.preventDefault();
       return;
     }
     const isCodingPlanWebview = isCodingPlanEmbeddedWebviewSrc(targetUrl);
@@ -825,6 +858,16 @@ export function createBrowserWindow(options: {
         guest: guestWebContents,
         hostWebContents: win.webContents,
         sandboxId: guestKind.sandboxId,
+      });
+      return;
+    }
+    reportGuestDownloads(guestWebContents, win.webContents);
+    if (guestKind.kind === "companySite" || isCompanySiteContents(guestWebContents)) {
+      attachCompanySiteGuest({
+        guest: guestWebContents,
+        host: win,
+        getLocale: () => options.currentApplicationLocale?.() ?? DEFAULT_LOCALE,
+        logger: options.logger,
       });
       return;
     }

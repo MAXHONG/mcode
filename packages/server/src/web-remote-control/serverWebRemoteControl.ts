@@ -26,6 +26,7 @@ import {
   IProviderProvisioningTargetService,
   ISettingService,
   createMcodeAgentConnectionScope,
+  createMobileSettingService,
   type ServiceCollection,
 } from "@mcode/services";
 import { ensureTelemetryDeviceMid } from "@mcode/services/node";
@@ -181,6 +182,8 @@ export async function createServerWebRemoteControl(options: {
     overrides.set(ILibraryService.channelName, {});
     overrides.set(ILibraryAnswerService.channelName, {});
     overrides.set(IConnectorsService.channelName, {});
+    // 保存的公司网址可能是内网地址，手机远控读不到也改不了。
+    overrides.set(ISettingService.channelName, createMobileSettingService(settingService));
     services.exposeOnChannelServer(channelServer, overrides);
     attachments.set(attachmentId, {
       port: port2,

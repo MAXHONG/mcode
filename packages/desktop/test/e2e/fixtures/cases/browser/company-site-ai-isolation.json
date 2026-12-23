@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "caseName": "company-site-ai-isolation",
+  "spec": "./test/e2e/browser/company-sites/company-site-ai-isolation.test.ts",
+  "providerFixtures": [
+    "./test/e2e/fixtures/upstream/common.json",
+    "./test/e2e/fixtures/upstream/browser/company-site-ai-isolation.json"
+  ],
+  "fileFixtures": [],
+  "requests": [
+    {
+      "id": "upstream-company-site-title",
+      "description": "固定隔离用例的异步标题响应。",
+      "kind": "common",
+      "source": "synthetic",
+      "timingPolicy": "fast-text",
+      "syntheticReason": "标题不属于本用例语义，只需与工具调用隔离。"
+    },
+    {
+      "id": "upstream-company-site-probe",
+      "description": "AI 用浏览器插件和底层通道尝试列出、接管、读取公司网址页面，并自己打开同一个网址。",
+      "kind": "main",
+      "source": "synthetic",
+      "timingPolicy": "fast-text",
+      "syntheticReason": "固定一组绕过尝试；结论由用例核对真实工具结果，不由夹具给出。"
+    },
+    {
+      "id": "upstream-company-site-probe-mcp-wait-1",
+      "description": "Browser MCP 尚未就绪时执行第 1 次有界等待，工具出现后直接进入原业务动作。",
+      "kind": "main",
+      "source": "synthetic",
+      "timingPolicy": "fast-text",
+      "syntheticReason": "首请求不等 MCP；用真实等待工具推进普通 step，保留尚未就绪、就绪后调用两条回放路径。"
+    },
+    {
+      "id": "upstream-company-site-probe-mcp-wait-2",
+      "description": "Browser MCP 尚未就绪时执行第 2 次有界等待，工具出现后直接进入原业务动作。",
+      "kind": "main",
+      "source": "synthetic",
+      "timingPolicy": "fast-text",
+      "syntheticReason": "首请求不等 MCP；用真实等待工具推进普通 step，保留尚未就绪、就绪后调用两条回放路径。"
+    },
+    {
+      "id": "upstream-company-site-probe-mcp-wait-3",
+      "description": "Browser MCP 尚未就绪时执行第 3 次有界等待，工具出现后直接进入原业务动作。",
+      "kind": "main",
+      "source": "synthetic",
+      "timingPolicy": "fast-text",
+      "syntheticReason": "首请求不等 MCP；用真实等待工具推进普通 step，保留尚未就绪、就绪后调用两条回放路径。"
+    },
+    {
+      "id": "upstream-company-site-final",
+      "description": "尝试结束后正常收尾。",
+      "kind": "main",
+      "source": "synthetic",
+      "timingPolicy": "fast-text",
+      "syntheticReason": "结束本轮，验证之后切换对话时页面不重新加载。"
+    }
+  ]
+}

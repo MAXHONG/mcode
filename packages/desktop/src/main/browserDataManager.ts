@@ -5,6 +5,7 @@ import { session as electronSession } from "electron";
 import type {
   ChromeBrowserDataImportError,
   ChromeBrowserDataImportResult,
+  CompanySiteHostRules,
   EmbeddedBrowserDataClearResult,
 } from "@mcode/shared";
 import {
@@ -100,6 +101,8 @@ function emptyImportResult(error?: ChromeBrowserDataImportError): ChromeBrowserD
 
 export async function importChromeBrowserData(options: {
   allowElevatedChromeDecryption?: boolean;
+  /** 公司网址的登录不进通用内置浏览器，否则 AI 打开同一个网址就带着登录。 */
+  companySites: CompanySiteHostRules;
   chromeCookieDatabaseBackup?: ChromeCookieDatabaseBackup;
   chromeCookieHelper?: ChromeCookieHelper;
   chromeExecutableDiscovery?: () => Promise<string | null>;
@@ -118,6 +121,7 @@ export async function importChromeBrowserData(options: {
     logger: BrowserDataLogger;
     platform?: NodeJS.Platform;
     chromeExecutablePath?: string;
+    companySites: CompanySiteHostRules;
   }) => Promise<ChromeLocalStorageImportStats>;
 }): Promise<ChromeBrowserDataImportResult> {
   const platform = options.platform ?? process.platform;
@@ -166,6 +170,7 @@ export async function importChromeBrowserData(options: {
       chromeCookieHelper: options.chromeCookieHelper,
       chromeExecutablePath,
       chromePasswordStore,
+      companySites: options.companySites,
       logger: options.logger,
       macChromeSafeStorageSecretReader: options.macChromeSafeStorageSecretReader,
       platform,
@@ -184,6 +189,7 @@ export async function importChromeBrowserData(options: {
       logger: options.logger,
       platform,
       chromeExecutablePath,
+      companySites: options.companySites,
     });
     if (result.localStorage.error) issues.add(result.localStorage.error);
 

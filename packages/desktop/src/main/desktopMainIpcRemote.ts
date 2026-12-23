@@ -383,9 +383,10 @@ export function registerRemoteIpcHandlers(options: {
       return;
     }
     void Promise.resolve(shell.openExternal(url)).catch((error: unknown) => {
+      // 网址可能是公司内网地址，系统返回的错误文字也可能带上它，只留协议和错误码。
       options.logger.warn("[open-external] 外部 URL 打开失败", {
-        url,
-        error: error instanceof Error ? error.message : String(error),
+        protocol: new URL(url).protocol,
+        code: /\b0x[\da-f]+\b/i.exec(String(error))?.[0],
       });
     });
   });

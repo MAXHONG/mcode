@@ -355,6 +355,8 @@ declare global {
       ): Promise<ChromeBrowserDataImportResult>;
       /** 清理内置浏览器缓存或全部站点数据。 */
       clearEmbeddedBrowserData?(mode: "cache" | "all"): Promise<EmbeddedBrowserDataClearResult>;
+      /** 退出公司网址的登录，不影响通用内置浏览器。 */
+      clearCompanySites?(): Promise<EmbeddedBrowserDataClearResult>;
       /** 读取 Chrome 扩展连接器状态。 */
       getChromeExtensionBridgeStatus?(): Promise<ChromeExtensionBridgeStatus>;
       /** Chrome 扩展连接或断开时回调最新状态，返回 disposer。 */

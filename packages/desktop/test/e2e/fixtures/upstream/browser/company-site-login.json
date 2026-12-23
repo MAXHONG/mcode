@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "caseName": "company-site-login",
+  "spec": "./test/e2e/browser/company-sites/company-site-login.test.ts",
+  "fixtures": []
+}

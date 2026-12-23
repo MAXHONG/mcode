@@ -54,7 +54,7 @@ URL 原样交给主 renderer 的 DOM 导航或脚本执行路径。
 - PDF 预览当前强制 `renderAnnotationLayer={false}`，因此链接注解不会进入主 renderer DOM；若未来启用 annotation layer，必须先在 PDF 挂载点接入同一链接净化与受控外链回调，不能仅依赖 pdf.js 默认导航行为。
 - 当前第三方 Office renderer 没有统一的 relationship 拦截接口，因此 DOM 门禁是强制收口；后续若 parser 暴露 Target hook，应复用同一白名单前置拒绝。
 - 未来若 renderer 需要保留文档内链接交互，应放入无 preload、无 Node、禁止导航/弹窗的 sandbox iframe；主 renderer 不得直接承载第三方文档脚本。
-- 外链打开必须走受控回调；不能把不可信 `href` 直接传给 `window.zcode` 或 `shell.openExternal`。
+- 外链打开必须走受控回调；不能把不可信 `href` 直接传给 `window.zcode` 或 `shell.openExternal`。Word、Excel 和 PPT 的回调在 `PreviewPaneOfficeContent`、`PptxPreviewContent` 里统一包一次：公司网址先交给[公司网址标签页](../browser-use/2026-12-23-company-sites-spec.md)，其余走原来的入口。
 
 ### 内置预览的已知注入与外链绕过修复
 
@@ -66,7 +66,7 @@ URL 原样交给主 renderer 的 DOM 导航或脚本执行路径。
 - 不修改文件读取、监听、保存权限或预览状态 owner；Desktop 和 Web 的 XLSX 复用同一受控回调。
 
 ```text
-XLSX 单元格 / 形状 / 图片 → 同一外链回调 → URL 白名单 → 现有 Browser 打开入口
+XLSX 单元格 / 形状 / 图片 → 同一外链回调 → URL 白名单 → 公司网址标签页，其余走现有 Browser 打开入口
 主窗口原生 popup         → Main 拒绝建窗 → HTTP(S) 才转发 Browser 打开事件
 PPTX tooltip            → 动态字段转义 → HTML 只包含静态格式和文本
 ```

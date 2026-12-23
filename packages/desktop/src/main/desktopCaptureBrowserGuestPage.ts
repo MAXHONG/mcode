@@ -5,6 +5,7 @@ import type {
 } from "@mcode/shared";
 import { PlatformChannels } from "@mcode/shared";
 import { ipcMain, webContents } from "electron";
+import { isCompanySiteContents } from "./company-sites/index.js";
 
 /**
  * 同一 guest 的截图请求串行化，与 renderer 侧「导出中」互斥互为兜底。`late` 表示这次已超时返回、
@@ -71,6 +72,7 @@ export function registerDesktopCaptureBrowserGuestPageIpcHandler(logger: {
       if (guest.hostWebContents?.id !== event.sender.id) {
         return { success: false, error: "guest_not_owned" };
       }
+      if (isCompanySiteContents(guest)) return { success: false, error: "private_session" };
       const busy = inFlightCaptures.get(guestId);
       if (busy) {
         if (busy.late) {

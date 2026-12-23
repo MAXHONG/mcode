@@ -941,6 +941,21 @@ export const TID_LIBRARY_RULE_DIALOG = "library-rule-dialog";
 export const TID_LIBRARY_RULE_TEXT = "library-rule-text";
 export const TID_LIBRARY_RULE_SAVE = "library-rule-save";
 
+// 公司网址标签页（docs/browser-use/2026-12-23-company-sites-spec.md）
+/** 右侧面板里的页面；`data-company-site-tab-id` 是标签页 id */
+export const TID_COMPANY_SITE_VIEW = "company-site-view";
+export const TID_COMPANY_SITE_WEBVIEW = "company-site-webview";
+export const TID_COMPANY_SITE_ADDRESS = "company-site-address";
+export const TID_COMPANY_SITE_HIDDEN_FROM_AI = "company-site-hidden-from-ai";
+export const TID_COMPANY_SITE_OPEN_EXTERNAL = "company-site-open-external";
+export const TID_COMPANY_SITE_NARROW_HINT = "company-site-narrow-hint";
+export const TID_COMPANY_SITE_FAILURE = "company-site-failure";
+/** 新标签页里的一组和设置里的一块；添加、修改共用一个表单 */
+export const TID_NEW_TAB_COMPANY_SITES = "new-tab-company-sites";
+export const TID_COMPANY_SITES_SETTINGS = "company-sites-settings";
+export const TID_COMPANY_SITES_SIGN_OUT = "company-sites-sign-out";
+export const TID_COMPANY_SITE_FORM = "company-site-form";
+
 // 设置 › 连接
 export const TID_CONNECTIONS_PAGE = "connections-page";
 /** 连接器卡片和“连接”按钮，动态后缀为连接器 id */

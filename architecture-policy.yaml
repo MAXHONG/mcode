@@ -1853,7 +1853,7 @@ modules:
     roots:
       - packages/desktop/src/main/browser-local-preview
     managed: true
-    requires: [ shared ]
+    requires: [ shared, desktop-company-sites ]
     publicEntrypoints:
       - packages/desktop/src/main/browser-local-preview/index.ts
       - packages/desktop/src/main/browser-local-preview/contract.ts
@@ -2209,6 +2209,7 @@ modules:
       - library-shared
       - library-service
       - library-answers
+      - company-sites-ui
       - connectors-ui
       - panel-kit
       - services
@@ -2234,6 +2235,48 @@ modules:
     layers:
       adapters: .
     owner: ui
+  # 公司网址标签页（docs/browser-use/2026-12-23-company-sites-spec.md）：识别规则和设置结构、main 里的分区
+  - id: company-sites-shared
+    roots:
+      - packages/shared/src/company-sites
+    managed: true
+    requires: []
+    publicEntrypoints:
+      - packages/shared/src/company-sites/index.ts
+      - packages/shared/src/company-sites/contract.ts
+    layers:
+      contract: .
+    owner: browser
+  - id: desktop-company-sites
+    roots:
+      - packages/desktop/src/main/company-sites
+    managed: true
+    requires:
+      - desktop
+      - embedded-browser-permission
+      - shared
+    publicEntrypoints:
+      - packages/desktop/src/main/company-sites/index.ts
+      - packages/desktop/src/main/company-sites/contract.ts
+    layers:
+      adapters: .
+    owner: browser
+  - id: company-sites-ui
+    roots:
+      - packages/ui/src/company-sites
+    managed: true
+    requires:
+      - panel-kit
+      - plugin-ui
+      - shared
+      - ui
+    publicEntrypoints:
+      - packages/ui/src/company-sites/index.ts
+      - packages/ui/src/company-sites/contract.ts
+      - packages/ui/src/company-sites/links.ts
+    layers:
+      adapters: .
+    owner: browser
   # 连接器（docs/connectors/2026-12-23-connectors-spec.md）：账号与同步、钉钉、飞书、界面
   - id: connectors-shared
     roots:
@@ -2306,6 +2349,7 @@ modules:
     requires:
       - connectors-shared
       - connectors-service
+      - company-sites-ui
       - panel-kit
       - services
       - shared
@@ -2366,7 +2410,7 @@ modules:
     roots:
       - packages/ui/src/new-tab-launcher
     managed: true
-    requires: [ui, shared, plugin-ui]
+    requires: [ui, shared, plugin-ui, company-sites-ui]
     publicEntrypoints:
       - packages/ui/src/new-tab-launcher/index.ts
       - packages/ui/src/new-tab-launcher/contract.ts
@@ -2511,6 +2555,14 @@ exceptions:
       - packages/ui/src/hooks/useStartPlanRecommendation.ts
       - packages/ui/src/settings/DynamicWorkflowModeSetting.tsx
     reason: 已准入的存量文件只把 TID 导入从 @mcode/shared 根入口改为 @mcode/shared/test-ids 子路径（根入口不再导出 test-ids，以收窄受影响单测范围）；行为与模块边界不变，接管 ui 目录不在本次范围内。
+  - id: company-sites-privacy-existing-edit
+    rule: unmanaged-new-file
+    paths:
+      - packages/desktop/src/main/embeddedBrowserPermissionUiBridge.ts
+      - packages/desktop/src/main/embeddedBrowserSitePermissions.ts
+      - packages/desktop/src/main/resourceManagerProcessNames.ts
+      - packages/desktop/src/main/resourceManagerWindow.ts
+    reason: 已准入的存量文件。网站权限记录改成每个分区一份，公司网址和通用内置浏览器分开保存；权限询问不发给登录小窗口；资源管理器不显示公司网址的标题和主机名（docs/browser-use/2026-12-23-company-sites-spec.md）。对外函数和模块边界不变，接管整个 desktop main 目录不在本次范围内。
   - id: settings-personalization-section-new-file
     rule: unmanaged-new-file
     paths: [ packages/ui/src/settings/PersonalizationSection.tsx ]

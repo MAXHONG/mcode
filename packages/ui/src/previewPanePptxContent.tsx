@@ -1,4 +1,5 @@
 import { lazy, Suspense } from "react";
+import { useOpenClickedLink } from "@/company-sites/links.js";
 import type { PptxPreviewViewerLabels } from "@/components/ui/pptx-preview-viewer.js";
 import type { PptxElementReferenceSource } from "@/lib/pptxElementReference.js";
 import type { PptxReferencePreviewNavigation } from "@/lib/codeViewer.js";
@@ -26,6 +27,7 @@ export function PptxPreviewContent({
   referenceNavigationReady?: boolean;
   onOpenBrowserUrl?: (url: string) => void;
 }) {
+  const openLink = useOpenClickedLink(onOpenBrowserUrl);
   return (
     <Suspense
       fallback={<div className="p-3 text-ui-base text-foreground-subtle">{labels.loading}</div>}
@@ -34,7 +36,7 @@ export function PptxPreviewContent({
         data={data}
         fileName={fileName}
         labels={labels}
-        onOpenBrowserUrl={onOpenBrowserUrl}
+        onOpenBrowserUrl={openLink}
         {...(referenceSource ? { referenceSource } : {})}
         {...(referenceNavigation ? { referenceNavigation } : {})}
         referenceNavigationReady={referenceNavigationReady}

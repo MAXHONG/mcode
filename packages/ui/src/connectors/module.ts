@@ -4,7 +4,15 @@
  */
 export const connectorsUiModule = {
   id: "connectors-ui",
-  requires: ["connectors-shared", "connectors-service", "panel-kit", "services", "shared", "ui"],
+  requires: [
+    "connectors-shared",
+    "connectors-service",
+    "company-sites-ui",
+    "panel-kit",
+    "services",
+    "shared",
+    "ui",
+  ],
   provides: ["connectors-ui"],
   publicEntrypoints: ["index.ts", "contract.ts"],
 } as const;

@@ -62,6 +62,7 @@ export async function prepareWebRemoteControlAuthGateFixture(options: {
           "conversation-session-assistant-code-comment-tolerant-syntax-mobile.test.ts",
         ) ||
         spec.endsWith("conversation-session-mcp-async-startup-wait.test.ts") ||
+        spec.endsWith("company-site-phone-remote.test.ts") ||
         // PLM-EXT-P3C：扩展发的消息在手机上也显示「来自插件」。
         spec.endsWith("plugin-extension-sessions-write.test.ts"),
     )
@@ -105,6 +106,7 @@ export async function prepareWebRemoteControlAuthGateFixture(options: {
             spec.endsWith(
               "conversation-session-assistant-code-comment-tolerant-syntax-mobile.test.ts",
             ) ||
+            spec.endsWith("company-site-phone-remote.test.ts") ||
             spec.endsWith("plugin-extension-sessions-write.test.ts"),
         )
           ? "http://127.0.0.1:0/remote/v4"

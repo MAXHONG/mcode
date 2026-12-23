@@ -67,6 +67,11 @@ import {
   type SettingsModelProviderTarget,
   type SettingsWorktreesTarget,
 } from "@/lib/settingsNavigation.js";
+import {
+  CompanySitesProvider,
+  CompanySitesSettings,
+  requestCompanySitePane,
+} from "@/company-sites/index.js";
 import { ConnectionsSettings } from "@/connectors/index.js";
 import { WorktreesSettingsSection } from "@/managed-worktrees/index.js";
 import { readSidebarUsageCodingPlanSourcePreference } from "@/lib/sidebarUsageCodingPlanProviderPreference.js";
@@ -1627,6 +1632,7 @@ export function SettingsPage({
                     tray: Boolean(isWindowsDesktop || isLinuxDesktop),
                     notWindows: !isWindowsDesktop,
                     macDesktop: Boolean(isDesktop && isMacDesktop),
+                    companySites: !isWebRemoteControl,
                     computerUse: resolveComputerUseAvailability({
                       isDesktop: Boolean(isDesktop),
                       isMacDesktop: Boolean(isMacDesktop),
@@ -2135,16 +2141,28 @@ export function SettingsPage({
                               />
                             </ServiceProvider>
                           ) : activeSection === "connections" && !isWebRemoteControl ? (
-                            <ConnectionsSettings
-                              // 没有打开的工作区时回不去，资料库也没有挂载，不给入口。
-                              onOpenLibrary={
+                            // 没有打开的工作区时回不去：资料库没有挂载，不给入口；公司网址改用系统浏览器。
+                            <CompanySitesProvider
+                              isDesktop={Boolean(isDesktop)}
+                              isWebRemoteControl={isWebRemoteControl}
+                              openInPane={
                                 onBack &&
-                                ((attention) => {
-                                  requestLibraryOpen(attention && { tab: "documents", attention });
+                                ((request) => {
+                                  requestCompanySitePane(request);
                                   onBack();
                                 })
                               }
-                            />
+                            >
+                              <ConnectionsSettings
+                                onOpenLibrary={
+                                  onBack &&
+                                  ((attention) => {
+                                    requestLibraryOpen(attention && { tab: "documents", attention });
+                                    onBack();
+                                  })
+                                }
+                              />
+                            </CompanySitesProvider>
                           ) : activeSection === "personalization" ? (
                             // 个性化指令编辑的是本机 ~/.mcode/AGENTS.md（Agent 实际读取的文件）。
                             // 仅桌面本地入口可编辑：手机远控的 base services 可能归属远程
@@ -2301,6 +2319,8 @@ export function SettingsPage({
                               onEmbeddedBrowserAllowInsecureCertificatesChange={
                                 handleEmbeddedBrowserAllowInsecureCertificatesChange
                               }
+                              // 手机远控读不到也改不了保存的公司网址。
+                              companySites={isWebRemoteControl ? null : <CompanySitesSettings />}
                             />
                           ) : activeSection === "computerUse" ? (
                             <ComputerUseSection

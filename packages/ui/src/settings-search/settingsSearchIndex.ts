@@ -8,6 +8,7 @@ export interface SettingsSearchAvailability {
   notWindows: boolean;
   workflow: boolean;
   computerUse: boolean;
+  companySites: boolean;
 }
 
 // 翻译 key 同时作为稳定定位 id；索引只描述入口，不持有任何配置值。
@@ -246,6 +247,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     section: "browser",
     description: "settings.browser.control.description",
     visibility: "all",
+  },
+  {
+    id: "companySites.title",
+    section: "browser",
+    description: "companySites.searchHint",
+    visibility: "companySites",
   },
   {
     id: "settings.browser.otherBrowser.defaultBrowser",

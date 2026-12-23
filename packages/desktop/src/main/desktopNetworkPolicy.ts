@@ -12,6 +12,7 @@ import {
 } from "pkijs";
 import { readFileSync } from "node:fs";
 import type { ProxyConfig, Session } from "electron";
+import { COMPANY_SITES_PARTITION } from "@mcode/shared";
 import electronUpdater from "electron-updater";
 import { EMBEDDED_BROWSER_PARTITION } from "./browserDataManager.js";
 
@@ -94,6 +95,13 @@ export async function applyDesktopChromiumNetworkPolicies(
       allowInsecure: settings.embeddedBrowserAllowInsecureCertificates === true,
       // 内置浏览器是用户自己的浏览出口，留空时跟随系统代理，与本机浏览器保持一致；
       // 否则需要代理才能访问的站点只会拿到 ERR_CONNECTION_TIMED_OUT，用户无从下手。
+      fallbackProxyMode: "system" as const,
+    },
+    {
+      name: "company-sites",
+      session: sessionProvider.fromPartition(COMPANY_SITES_PARTITION),
+      // 公司网址带着登录信息，不跟随“忽略证书错误”的设置。
+      allowInsecure: false,
       fallbackProxyMode: "system" as const,
     },
   ] as const;
