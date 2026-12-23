@@ -12,15 +12,15 @@ import { Button } from "@/components/ui/button.js";
 import { cn } from "@/components/lib/utils.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
+import { PanelEmpty, PanelNotice } from "@/panel-kit/index.js";
 import { LibraryConversationList } from "./LibraryConversationList.js";
 import type { LibraryCoverageGroup } from "./LibraryCoverageNote.js";
 import { libraryIssueText, useLibraryErrorToast } from "./libraryErrors.js";
 import type { LibraryOriginalTarget } from "./LibraryOriginalPanel.js";
 import { useRememberedState } from "./libraryPageMemory.js";
-import { LibraryEmpty, LibraryNotice } from "./LibraryParts.js";
 import { LibraryQuestionInput } from "./LibraryQuestionInput.js";
 import { LibraryThread } from "./LibraryThread.js";
-import type { LibraryStatusFilter } from "./useLibraryDocuments.js";
+import type { LibraryDocumentFilters } from "./useLibraryDocuments.js";
 import { useLibraryQuery, type LibraryQuery } from "./useLibraryQuery.js";
 import { useLibraryServices } from "./useLibraryServices.js";
 
@@ -48,7 +48,7 @@ export function LibraryAnswersTab({
   /** 问题已经保存到 to；仍停在 from 时才切过去，离开了资料库页也要记下。 */
   onAsked: (from: string | null, to: string) => void;
   onOpenOriginal: (target: LibraryOriginalTarget) => void;
-  onShowDocuments: (status: LibraryStatusFilter) => void;
+  onShowDocuments: (filters: Partial<LibraryDocumentFilters>) => void;
   onOpenModels: () => void;
   onSaveRule: (turn: LibraryTurn) => void;
 }) {
@@ -88,10 +88,19 @@ export function LibraryAnswersTab({
 
   /** 没整理好的文档可能在排队，也可能是整理失败，跳到此刻能看到它们的筛选。 */
   const showCoverage = (group: LibraryCoverageGroup) => {
+    if (typeof group === "object")
+      return onShowDocuments({ source: { connector: group.connector, scope: null } });
     const { queued, reading } = overview.counts;
-    if (group !== "notReady" || queued + reading === 0) onShowDocuments("attention");
-    // 正在整理的文档不属于任何一个筛选。
-    else onShowDocuments(queued > 0 ? "queued" : "all");
+    switch (group) {
+      case "listed":
+        return onShowDocuments({ status: "listed" });
+      case "noAccess":
+        return onShowDocuments({ status: "no-access" });
+      case "notReady":
+        // 正在整理的文档不属于任何一个筛选。
+        if (queued + reading > 0) return onShowDocuments(queued > 0 ? { status: "queued" } : {});
+    }
+    onShowDocuments({ status: "attention" });
   };
 
   const open = (id: string | null) => {
@@ -163,7 +172,7 @@ export function LibraryAnswersTab({
   const body = () => {
     if (conversationId === null)
       return (
-        <LibraryEmpty
+        <PanelEmpty
           icon={MessageCircleQuestionIcon}
           title={intl.formatMessage({ id: "library.question.title" })}
           description={intl.formatMessage({ id: "library.question.description" })}
@@ -185,7 +194,7 @@ export function LibraryAnswersTab({
               </Button>
             ))}
           </div>
-        </LibraryEmpty>
+        </PanelEmpty>
       );
     if (conversation.data)
       return (
@@ -210,7 +219,7 @@ export function LibraryAnswersTab({
         </p>
       );
     return (
-      <LibraryEmpty
+      <PanelEmpty
         icon={MessageCircleXIcon}
         title={
           conversation.issue
@@ -229,7 +238,7 @@ export function LibraryAnswersTab({
             id: conversation.issue ? "common.retry" : "library.conversation.new",
           })}
         </Button>
-      </LibraryEmpty>
+      </PanelEmpty>
     );
   };
 
@@ -266,18 +275,18 @@ export function LibraryAnswersTab({
         {body()}
         <div className="mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-2 px-4 pb-4 @xl/library:px-6">
           {!hasDocuments ? (
-            <LibraryNotice
+            <PanelNotice
               tone="neutral"
               action={
-                <Button type="button" variant="outline" onClick={() => onShowDocuments("all")}>
+                <Button type="button" variant="outline" onClick={() => onShowDocuments({})}>
                   {intl.formatMessage({ id: "library.question.goImport" })}
                 </Button>
               }
             >
               {intl.formatMessage({ id: "library.question.noDocuments" })}
-            </LibraryNotice>
+            </PanelNotice>
           ) : !hasModel ? (
-            <LibraryNotice
+            <PanelNotice
               tone="warning"
               action={
                 <Button type="button" variant="outline" onClick={onOpenModels}>
@@ -286,7 +295,7 @@ export function LibraryAnswersTab({
               }
             >
               {intl.formatMessage({ id: "library.question.noModel" })}
-            </LibraryNotice>
+            </PanelNotice>
           ) : null}
           <LibraryQuestionInput
             value={draft}

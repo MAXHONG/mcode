@@ -1,11 +1,11 @@
-import type { LibraryFileFormat, LibraryIssueCode } from "@mcode/shared";
-import type { ParsedDocument } from "./contract.js";
+import type { LibraryIssueCode } from "@mcode/shared";
+import type { LibraryParseSource, ParsedDocument } from "./contract.js";
 
 /** 解析线程一次只处理一个请求；取消和超时直接终止线程，不发消息。 */
 export interface ParseRequest {
   id: number;
-  filePath: string;
-  format: LibraryFileFormat;
+  source: LibraryParseSource;
+  unreadParts: number;
 }
 
 export type ParseReply =

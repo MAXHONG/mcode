@@ -29,4 +29,6 @@ export interface WebSelfUpdateRouteOptions {
   /** 当前运行版本（MCODE_VERSION）。 */
   currentVersion: string;
   log: (...args: unknown[]) => void;
+  /** 换成新版本之前先收尾（交还租约、保存进度）；自己限时，不能一直等。 */
+  beforeRestart?: () => Promise<void>;
 }

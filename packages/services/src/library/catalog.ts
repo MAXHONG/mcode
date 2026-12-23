@@ -55,6 +55,8 @@ export interface LibraryPointResult {
 export interface LibraryDocumentPage extends LibraryListResult {
   /** 其他条件都符合，只因卡片上没有日期、部门或类型而没有算进去的数量。 */
   unknown: number;
+  /** 标题符合、但本人没有权限读的数量，不在 total 里；没有关键词时为 0。 */
+  noAccess: number;
 }
 
 export interface LibraryOriginalHit {
@@ -79,6 +81,8 @@ export interface LibraryOriginalSearchResult {
   scanned: Array<{ documentId: string; total: number; incomplete: boolean }>;
   /** 打不开原文的文档。 */
   unreadableIds: string[];
+  /** 所在的平台现在连不上（断网、没登录、限流），因此没有查的在线文档。 */
+  offlineIds: string[];
   /** 因数量或时间上限没有查的文档数。 */
   remaining: number;
 }
@@ -144,14 +148,31 @@ export interface LibraryTableResult {
   summaryCount: number;
   summaryRows: Array<{ anchor: string; cells: string[] }>;
   groups: Array<{ value: string; count: number }>;
+  /** 这张表没有读全，上面的数量只是读到的那部分。 */
   truncated: boolean;
+  /** 这份文档里有读不出的部分，例如图片，或没有读全的嵌入表格。 */
+  incomplete: boolean;
 }
 
 export interface LibraryCoverageDetail {
   documents: number;
+  /** 不含只登记了标题的。 */
   notReadyIds: string[];
   missingIds: string[];
   changedIds: string[];
+  /** 只登记了标题、还没有整理的在线文档。 */
+  listed: number;
+  /** 没有权限读的在线文档。 */
+  noAccess: number;
+  /** 现在连不上的连接器，以及因此打不开原文的文档数。 */
+  offlineConnectors: string[];
+  offlineDocuments: number;
+}
+
+/** 卡片上写着的部门和类型，常用的在前。 */
+export interface LibraryFacets {
+  departments: LibraryFacet[];
+  docTypes: LibraryFacet[];
 }
 
 /** 回答问题时使用的只读查询。打开原文失败不改变文档状态以外的内容。 */
@@ -160,7 +181,10 @@ export interface LibraryCatalog {
   /** 不存在时返回 null。 */
   getDocument(id: string): Promise<LibraryDocument | null>;
   searchPoints(query: LibraryPointQuery): Promise<LibraryPointResult>;
-  /** 重新打开原文，逐份按关键词查找；先查与条件最相关的文档，达到上限即停。 */
+  /**
+   * 重新打开原文，逐份按关键词查找；先查与条件最相关的文档，达到上限即停。
+   * 在线文档查不完时先问平台自己的搜索，只用来决定先查哪几份；命中数都以打开原文后的统计为准。
+   */
   searchOriginals(
     query: LibraryScope & { terms: readonly string[]; limit: number; signal?: AbortSignal },
   ): Promise<LibraryOriginalSearchResult>;
@@ -172,8 +196,15 @@ export interface LibraryCatalog {
     signal?: AbortSignal,
   ): Promise<boolean>;
   listRules(): Promise<LibraryRule[]>;
-  /** 检查原文件后返回没有算进去的文档。 */
+  listFacets(limit: number): Promise<LibraryFacets>;
+  /** 检查原文件后返回没有算进去的文档。在线文档以登记的状态为准，不联网。 */
   checkCoverage(): Promise<LibraryCoverageDetail>;
+  /** 回答完再看一次在线文档：查找期间才发现没有权限的，以及从 since 起连不上、还没恢复的连接器。 */
+  recheckOnline(
+    since: number,
+  ): Promise<Pick<LibraryCoverageDetail, "noAccess" | "offlineConnectors">>;
+  /** 答案引用到的文档里，只登记了标题的排队整理；其余的不受影响。 */
+  requestReading(documentIds: readonly string[]): Promise<void>;
 }
 
 export interface LibraryModelInfo {
@@ -211,6 +242,7 @@ export interface LibraryModelGateway {
 
 /** 可以稍后自动重试的错误。 */
 export const LIBRARY_TRANSIENT_ISSUES: ReadonlySet<LibraryIssueCode> = new Set([
+  "open-failed",
   "model-rate-limited",
   "model-timeout",
   "model-failed",

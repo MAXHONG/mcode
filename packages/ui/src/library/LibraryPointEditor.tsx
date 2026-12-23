@@ -4,8 +4,8 @@ import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
 import { Textarea } from "@/components/ui/textarea.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
+import { PanelNotice } from "@/panel-kit/index.js";
 import { isComposingKey, LIBRARY_TEXTAREA_CLASS } from "./LibraryEditableField.js";
-import { LibraryNotice } from "./LibraryParts.js";
 
 export interface LibraryPointDraft {
   text: string;
@@ -73,9 +73,9 @@ export function LibraryPointEditor({
       }}
     >
       {notice ? (
-        <LibraryNotice tone="warning" role="status">
+        <PanelNotice tone="warning" role="status">
           {notice}
-        </LibraryNotice>
+        </PanelNotice>
       ) : null}
       <Textarea
         autoFocus

@@ -18,6 +18,7 @@ import {
 } from "@mcode/rpc";
 import {
   ICredentialService,
+  IConnectorsService,
   ILibraryAnswerService,
   ILibraryService,
   IMcodeAgentService,
@@ -176,9 +177,10 @@ export async function createServerWebRemoteControl(options: {
         },
       });
     }
-    // 资料库里是公司文档，手机远控暂不开放；界面不显示入口，这里再拒绝直接调用。
+    // 资料库里是公司文档，连接里是公司账号，手机远控都不开放；界面不显示入口，这里再拒绝直接调用。
     overrides.set(ILibraryService.channelName, {});
     overrides.set(ILibraryAnswerService.channelName, {});
+    overrides.set(IConnectorsService.channelName, {});
     services.exposeOnChannelServer(channelServer, overrides);
     attachments.set(attachmentId, {
       port: port2,

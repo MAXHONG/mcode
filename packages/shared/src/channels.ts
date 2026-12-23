@@ -208,6 +208,8 @@ export const ServiceChannels = {
   Favorites: "favorites",
   /** 资料库：文档卡片、要点、口径和整理设置 */
   Library: "library",
+  /** 连接器：钉钉、飞书等产品的账号、登录和同步 */
+  Connectors: "connectors",
   /** 资料库问答 */
   LibraryAnswers: "library-answers",
   /** OutputStyle 管理服务 */

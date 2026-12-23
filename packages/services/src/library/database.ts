@@ -24,6 +24,8 @@ export class LibraryDatabase {
   constructor(
     private readonly dataDir: () => string,
     private readonly logger: ServiceLogger,
+    /** 每次打开库时先做的修正，在第一次读写之前完成。 */
+    private readonly repair: (db: LibraryDb) => void = () => undefined,
   ) {}
 
   async read<T>(run: (db: LibraryDb) => T): Promise<T> {
@@ -56,7 +58,7 @@ export class LibraryDatabase {
     const path = join(this.dataDir(), "library.sqlite");
     if (this.session?.path === path) return this.session.db;
     const previous = this.session;
-    const session = { path, db: openDatabase(path, this.logger) };
+    const session = { path, db: openDatabase(path, this.logger, this.repair) };
     this.session = session;
     // 打开失败不保留，下一次调用重新尝试。
     session.db.catch(() => {
@@ -74,7 +76,11 @@ async function closeWhenOpen(db: Promise<LibraryDb> | undefined): Promise<void> 
   );
 }
 
-async function openDatabase(path: string, logger: ServiceLogger): Promise<LibraryDb> {
+async function openDatabase(
+  path: string,
+  logger: ServiceLogger,
+  repair: (db: LibraryDb) => void,
+): Promise<LibraryDb> {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   // 先以 0600 建好空文件；SQLite 的 -wal 和 -shm 沿用主文件权限。
   await (await open(path, "a", 0o600)).close();
@@ -90,6 +96,7 @@ async function openDatabase(path: string, logger: ServiceLogger): Promise<Librar
     });
     if (result.backupSkipped)
       logger.warn(undefined, "library migration backup skipped", { applied: result.applied });
+    repair(db);
     return db;
   } catch (error) {
     db.close();

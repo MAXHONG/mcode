@@ -3,18 +3,11 @@ import { libraryErrorCode, type LibraryIssueCode } from "@mcode/shared";
 import { toast } from "@/components/ui/toast.js";
 import { useMcodeIntl, type IntlInstance } from "@/i18n/IntlProvider.js";
 import { logger } from "@/logger.js";
+import { isServiceChannelUnavailable } from "@/panel-kit/index.js";
 
-/**
- * 手机远控没有开放资料库频道，RPC 会以 `name: "Unknown channel"` 失败
- * （packages/rpc/src/channelServer.ts）。这类连接直接当作没有资料库，不提示重试。
- */
+/** 手机远控没有开放资料库频道，这类连接直接当作没有资料库，不提示重试。 */
 export function isLibraryChannelUnavailable(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  const { name, message } = error as { name?: unknown; message?: unknown };
-  return (
-    name === "Unknown channel" ||
-    (typeof message === "string" && message.includes("Channel name 'library"))
-  );
+  return isServiceChannelUnavailable(error, "library");
 }
 
 /** 取错误码并记日志。只记动作和错误码：未知错误的 message 可能带文件路径。 */
@@ -28,9 +21,24 @@ export function reportLibraryFailure(action: string, error: unknown): LibraryIss
   return code;
 }
 
+/** 在线文档不能“拆开再导入”，这几种情况的下一步和本机文件不同。 */
+const ONLINE_TEXT: ReadonlySet<LibraryIssueCode> = new Set([
+  "file-too-large",
+  "file-empty",
+  "file-corrupt",
+  "needs-ocr",
+  "parse-timeout",
+  "content-truncated",
+  "parts-unread",
+]);
+
 /** 错误码换成“原因 + 下一步”。服务比界面新时可能出现没见过的错误码，按通用错误显示。 */
-export function libraryIssueText(intl: IntlInstance, code: LibraryIssueCode): string {
-  const id = `library.issue.${code}`;
+export function libraryIssueText(
+  intl: IntlInstance,
+  code: LibraryIssueCode,
+  online = false,
+): string {
+  const id = `library.issue.${online && ONLINE_TEXT.has(code) ? "online." : ""}${code}`;
   const text = intl.formatMessage({ id });
   return text === id ? intl.formatMessage({ id: "library.issue.internal" }) : text;
 }

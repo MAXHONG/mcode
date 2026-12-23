@@ -62,6 +62,7 @@ export function createDocumentReader(deps: {
       const context: PromptContext = {
         document: {
           fileName: input.fileName,
+          online: input.online,
           title: input.parsed.title,
           sourceModifiedAt: input.sourceModifiedAt,
         },

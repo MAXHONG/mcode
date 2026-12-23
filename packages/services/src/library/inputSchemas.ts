@@ -18,7 +18,7 @@ export function parseInput<T>(schema: z.ZodType<T>, value: unknown): T {
 }
 
 const MAX_LABEL_CHARS = 100;
-const MAX_URL_CHARS = 2_048;
+export const MAX_URL_CHARS = 2_048;
 const MAX_IDS = 1_000;
 const MAX_LIST_LIMIT = 200;
 
@@ -50,7 +50,7 @@ const webUrl = z
   .transform((value) => value || null)
   .refine((value) => value === null || isWebUrl(value));
 
-function isWebUrl(value: string): boolean {
+export function isWebUrl(value: string): boolean {
   const url = URL.canParse(value) ? new URL(value) : null;
   return url?.protocol === "https:" || url?.protocol === "http:";
 }
@@ -70,11 +70,22 @@ export const importPathsSchema = z
 const listFields = {
   query: z.string().max(LIBRARY_LIMITS.maxQueryChars).optional(),
   status: z
-    .enum(["queued", "reading", "ready", "partial", "failed", "attention"] as const)
+    .enum([
+      "listed",
+      "queued",
+      "reading",
+      "ready",
+      "partial",
+      "failed",
+      "attention",
+      "no-access",
+    ] as const)
     .optional(),
   department: z.string().max(MAX_LABEL_CHARS).optional(),
   docType: z.string().max(MAX_LABEL_CHARS).optional(),
   starredOnly: z.boolean().optional(),
+  connector: z.string().min(1).max(MAX_LABEL_CHARS).optional(),
+  sourceScopeId: z.string().min(1).max(MAX_LABEL_CHARS).optional(),
   limit: z.int().min(1).max(MAX_LIST_LIMIT).default(50),
   offset: z.int().min(0).default(0),
 };
@@ -90,8 +101,11 @@ const scopeFields = {
 
 const terms = z.array(z.string().max(LIBRARY_LIMITS.maxQueryChars)).max(50).readonly();
 
-/** 下面三个用于问答一侧：条件由模型给出，同样要校验。 */
-export const catalogListSchema = z.object({ ...listFields, ...scopeFields }).strict();
+/** 下面三个用于问答一侧：条件由模型给出，同样要校验。没有权限读的文档不参与回答。 */
+export const catalogListSchema = z
+  .object({ ...listFields, ...scopeFields })
+  .strict()
+  .transform((query) => ({ ...query, readableOnly: true }));
 
 export const pointQuerySchema = z
   .object({
@@ -107,7 +121,9 @@ export const originalSearchSchema = z
   .object({ ...scopeFields, terms, limit: z.int().min(1).max(1_000) })
   .strict();
 
-export type ListQuery = z.output<typeof catalogListSchema>;
+export type ListQuery = Omit<z.output<typeof catalogListSchema>, "readableOnly"> & {
+  readableOnly?: boolean;
+};
 export type PointQuery = z.output<typeof pointQuerySchema>;
 export type ScopeQuery = Pick<ListQuery, "from" | "to" | "department" | "documentIds">;
 

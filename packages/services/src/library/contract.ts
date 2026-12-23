@@ -42,7 +42,10 @@ export interface ILibraryService {
   uploadChunk(request: LibraryUploadRequest, bytes: Uint8Array): Promise<LibraryUploadResult>;
   /** 修改卡片。改过的字段记入 editedFields，重新整理时保留；只改 starred 不算修改字段。 */
   updateDocument(patch: LibraryDocumentPatch): Promise<LibraryDocumentDetail>;
-  /** 从资料库移除。不删除用户自己的原文件；上传文件的存放副本一并删除。 */
+  /**
+   * 从资料库移除。不删除用户自己的原文件；上传文件的存放副本一并删除。
+   * 移除的在线文档以后同步也不会再加回来，可以在连接里恢复。
+   */
   removeDocuments(ids: string[]): Promise<void>;
   /** 重新整理指定文档；正在整理时重新排队。 */
   rereadDocuments(ids: string[]): Promise<void>;

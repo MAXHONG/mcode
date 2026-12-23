@@ -1,7 +1,7 @@
 import { LibraryError, type LibraryFileFormat } from "@mcode/shared";
-import type { ParsedDocument } from "./contract.js";
+import type { LibraryParseSource, ParsedDocument } from "./contract.js";
 import { decodeText } from "./encoding.js";
-import { inspectFile, type PlainFormat, readWholeFile } from "./fileSource.js";
+import { type FileSource, inspectFile, type PlainFormat, readWholeFile } from "./fileSource.js";
 import { parseDocx } from "./ooxml/docxParser.js";
 import { readRelationships } from "./ooxml/xml.js";
 import { parseXlsx } from "./ooxml/xlsxParser.js";
@@ -11,6 +11,7 @@ import { parseCsvDocument } from "./plain/csv.js";
 import { declaredHtmlCharset, parseHtmlDocument } from "./plain/html.js";
 import { parseMarkdownDocument } from "./plain/markdown.js";
 import { parseTextDocument } from "./plain/text.js";
+import { parseSheets } from "./sheetSource.js";
 
 const PLAIN_PARSERS: Readonly<Record<PlainFormat, (text: string) => ParsedDocument>> = {
   markdown: parseMarkdownDocument,
@@ -19,8 +20,8 @@ const PLAIN_PARSERS: Readonly<Record<PlainFormat, (text: string) => ParsedDocume
   csv: parseCsvDocument,
 };
 
-async function parseOffice(filePath: string): Promise<ParsedDocument> {
-  const zip = await openZipPackage(filePath);
+async function parseOffice(source: FileSource): Promise<ParsedDocument> {
+  const zip = await openZipPackage(source);
   try {
     const relationships = [...(await readRelationships(zip, "")).values()];
     const main = relationships.find((item) => item.type.endsWith("/officeDocument"))?.target ?? "";
@@ -33,8 +34,8 @@ async function parseOffice(filePath: string): Promise<ParsedDocument> {
   }
 }
 
-async function parsePlain(filePath: string, format: PlainFormat): Promise<ParsedDocument> {
-  const bytes = await readWholeFile(filePath);
+async function parsePlain(source: FileSource, format: PlainFormat): Promise<ParsedDocument> {
+  const bytes = await readWholeFile(source);
   const { text, damaged } = decodeText(
     bytes,
     format === "html" ? declaredHtmlCharset(bytes) : undefined,
@@ -45,19 +46,42 @@ async function parsePlain(filePath: string, format: PlainFormat): Promise<Parsed
   return document;
 }
 
-/** 解析一个文件。扩展名与内容不符时以内容为准；抛出的都是 LibraryError。 */
-export async function parseFile(
-  filePath: string,
+async function parseFile(
+  source: FileSource,
   format: LibraryFileFormat,
   cmapUrl: URL,
 ): Promise<ParsedDocument> {
-  const kind = await inspectFile(filePath, format);
+  const kind = await inspectFile(source, format);
+  if (kind === "zip") return parseOffice(source);
+  if (kind === "pdf") return parsePdf(await readWholeFile(source), cmapUrl);
+  return parsePlain(source, kind);
+}
+
+/** 来源已经知道读不出的部分，与解析时发现的合成一条提示。 */
+function addUnreadParts(document: ParsedDocument, count: number): void {
+  const known = document.warnings.find((issue) => issue.code === "parts-unread");
+  if (known) known.detail = String(Number(known.detail) + count);
+  else document.warnings.push({ code: "parts-unread", detail: String(count) });
+}
+
+/** 解析一份输入。扩展名与内容不符时以内容为准；抛出的都是 LibraryError。 */
+export async function parseSource(
+  source: LibraryParseSource,
+  unreadParts: number,
+  cmapUrl: URL,
+): Promise<ParsedDocument> {
   try {
-    if (kind === "zip") return await parseOffice(filePath);
-    if (kind === "pdf") return await parsePdf(await readWholeFile(filePath), cmapUrl);
-    return await parsePlain(filePath, kind);
+    const document =
+      "sheets" in source
+        ? parseSheets(source.sheets)
+        : await parseFile(source, source.format, cmapUrl);
+    if (unreadParts > 0) addUnreadParts(document, unreadParts);
+    return document;
   } catch (error) {
     // 解析库对损坏内容抛什么错误都有可能，嵌套过深时是栈溢出；一律归为文件损坏。
-    throw error instanceof LibraryError ? error : new LibraryError("file-corrupt");
+    if (!(error instanceof LibraryError)) throw new LibraryError("file-corrupt");
+    // 只有图片的在线文档，读到的文字是空的，不能当成空文件。
+    if (error.code === "file-empty" && unreadParts > 0) throw new LibraryError("needs-ocr");
+    throw error;
   }
 }

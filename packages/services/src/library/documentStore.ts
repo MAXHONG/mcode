@@ -22,7 +22,7 @@ interface CardChanges extends Partial<DocumentCard> {
 }
 
 /** 重新排队总是收回认领：正在整理的一方提交时会发现认领已失效并丢弃结果。 */
-const REQUEUE = `status = 'queued', issue_code = NULL, issue_detail = NULL, attempts = 0,
+export const REQUEUE = `status = 'queued', issue_code = NULL, issue_detail = NULL, attempts = 0,
   retry_at = NULL, claimed_by = NULL, claimed_at = NULL, progress_done = 0, progress_total = 0,
   queued_at = :now, content_revision = content_revision + 1, revision = revision + 1,
   updated_at = :now`;
@@ -42,8 +42,11 @@ export function getRows(db: LibraryDb, ids: readonly string[]): Map<string, Docu
   return new Map(rows.map((row) => [row.id, row]));
 }
 
-export function listRows(db: LibraryDb): DocumentRow[] {
-  return db.prepare(SELECT_DOCUMENT).all() as unknown as DocumentRow[];
+/** 有文件可以核对的文档；在线文档的变化由同步登记。 */
+export function listFileRows(db: LibraryDb): DocumentRow[] {
+  return db
+    .prepare(`${SELECT_DOCUMENT} WHERE d.source_kind <> 'connector'`)
+    .all() as unknown as DocumentRow[];
 }
 
 export function rowBySource(
@@ -56,9 +59,16 @@ export function rowBySource(
   return (row as DocumentRow | undefined) ?? null;
 }
 
+/**
+ * 内容相同的文件。不含在线文档：它没有文件路径，会被当成“原文件不在了”而改成指向新导入的文件，
+ * 从此不再跟着平台更新。同一篇的在线版和导出版各记一份。
+ */
 export function rowsByHash(db: LibraryDb, hash: string): DocumentRow[] {
   return db
-    .prepare(`${SELECT_DOCUMENT} WHERE d.content_hash = ? ORDER BY d.imported_at, d.id`)
+    .prepare(
+      `${SELECT_DOCUMENT} WHERE d.content_hash = ? AND d.source_kind <> 'connector'
+      ORDER BY d.imported_at, d.id`,
+    )
     .all(hash) as unknown as DocumentRow[];
 }
 
@@ -141,15 +151,16 @@ function replaceByDuplicate(db: LibraryDb, row: DocumentRow, keptId: string): vo
   deleteDocuments(db, [row.id]);
 }
 
+/** 用户没有收藏、没有改过卡片、没有改过或删过要点。 */
+export const UNTOUCHED = `(d.starred = 0 AND d.edited_fields = '[]'
+  AND NOT EXISTS (SELECT 1 FROM points e WHERE e.document_id = d.id AND e.edited = 1)
+  AND NOT EXISTS (SELECT 1 FROM removed_points e WHERE e.document_id = d.id))`;
+
 function isUntouched(db: LibraryDb, row: DocumentRow): boolean {
-  if (row.starred === 1 || editedFieldsOf(row).length > 0) return false;
-  const change = db
-    .prepare(
-      `SELECT 1 FROM points WHERE document_id = :id AND edited = 1
-      UNION ALL SELECT 1 FROM removed_points WHERE document_id = :id LIMIT 1`,
-    )
-    .get({ id: row.id });
-  return change === undefined;
+  const untouched = db
+    .prepare(`SELECT 1 FROM documents d WHERE d.id = ? AND ${UNTOUCHED}`)
+    .get(row.id);
+  return untouched !== undefined;
 }
 
 function insertDocument(db: LibraryDb, id: string, source: SourceFile, now: number): void {
@@ -311,8 +322,10 @@ export function mergeCard(row: DocumentRow, read: DocumentCard): DocumentCard {
   const edited = new Set<LibraryCardField>(editedFieldsOf(row));
   const pick = <K extends keyof DocumentCard>(field: K): DocumentCard[K] =>
     edited.has(field) ? current[field] : read[field];
+  // 在线文档的标题跟着平台走，和用户在平台上看到的一致。
+  const readTitle = row.source_kind === "connector" ? current.title || read.title : pick("title");
   return {
-    title: pick("title") || current.title,
+    title: readTitle || current.title,
     summary: pick("summary"),
     docType: pick("docType"),
     department: pick("department"),

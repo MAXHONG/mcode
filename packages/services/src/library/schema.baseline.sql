@@ -74,6 +74,68 @@ CREATE TABLE points (
   search_text TEXT NOT NULL
 );
 
+CREATE TABLE remote_accounts (
+  connector TEXT NOT NULL,
+  account_id TEXT NOT NULL,
+  issue_code TEXT NOT NULL,
+  blocked_until INTEGER NOT NULL,
+  PRIMARY KEY (connector, account_id)
+);
+
+CREATE TABLE remote_documents (
+  document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+  connector TEXT NOT NULL,
+  account_id TEXT NOT NULL,
+  remote_id TEXT NOT NULL,
+  remote_type TEXT NOT NULL,
+  version TEXT NOT NULL,
+  read_digest TEXT,
+  read_issue_code TEXT,
+  read_issue_detail TEXT,
+  queued_for TEXT,
+  auto_read_at INTEGER,
+  denied_at INTEGER,
+  opened_at INTEGER,
+  seen_at INTEGER NOT NULL,
+  UNIQUE (connector, account_id, remote_id)
+);
+
+CREATE TABLE remote_exclusions (
+  connector TEXT NOT NULL,
+  account_id TEXT NOT NULL,
+  remote_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (connector, account_id, remote_id)
+);
+
+CREATE TABLE remote_memberships (
+  scope_id TEXT NOT NULL REFERENCES remote_scopes(id) ON DELETE CASCADE,
+  document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  path TEXT NOT NULL,
+  search_path TEXT NOT NULL,
+  generation INTEGER NOT NULL,
+  PRIMARY KEY (scope_id, document_id)
+);
+
+CREATE TABLE remote_scopes (
+  id TEXT PRIMARY KEY,
+  connector TEXT NOT NULL,
+  account_id TEXT NOT NULL,
+  remote_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  search_name TEXT NOT NULL,
+  url TEXT,
+  read_policy TEXT NOT NULL,
+  generation INTEGER NOT NULL DEFAULT 0,
+  complete_generation INTEGER NOT NULL DEFAULT 0,
+  synced_at INTEGER,
+  issue_code TEXT,
+  issue_detail TEXT,
+  created_at INTEGER NOT NULL,
+  UNIQUE (connector, account_id, remote_id)
+);
+
 CREATE TABLE removed_points (
   id INTEGER PRIMARY KEY,
   document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
@@ -105,5 +167,7 @@ CREATE INDEX idx_duplicates_document ON duplicates(document_id);
 CREATE INDEX idx_points_department ON points(department_key, document_id) WHERE department_key IS NOT NULL;
 
 CREATE INDEX idx_points_document ON points(document_id, position);
+
+CREATE INDEX idx_remote_memberships_document ON remote_memberships(document_id);
 
 CREATE INDEX idx_removed_points_document ON removed_points(document_id);

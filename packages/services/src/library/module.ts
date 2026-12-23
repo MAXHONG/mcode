@@ -6,5 +6,5 @@ export const libraryServiceModule = {
   id: "library-service",
   requires: ["library-shared", "library-parse", "services", "shared", "sqlite-migrations"],
   provides: ["library-service"],
-  publicEntrypoints: ["index.ts", "contract.ts", "catalog.ts"],
+  publicEntrypoints: ["index.ts", "contract.ts", "catalog.ts", "remote.ts"],
 } as const;

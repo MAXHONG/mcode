@@ -1,7 +1,7 @@
 import type { LibraryFileFormat, LibraryIssue } from "@mcode/shared";
 
 /**
- * library-parse 对外契约：把一个本机文件解析成带出处的段落和表格。
+ * library-parse 对外契约：把一份输入（本机文件或内存内容）解析成带出处的段落和表格。
  *
  * 定位符（anchor）语法，全部从 1 开始：
  * - docx：`p:14`（第 14 段）、`t:2`（第 2 个表格）、`t:2/r3`（该表第 3 行）
@@ -55,19 +55,42 @@ export interface ParsedDocument {
   warnings: LibraryIssue[];
 }
 
-export interface LibraryParseInput {
-  /** 本机绝对路径。 */
-  filePath: string;
-  format: LibraryFileFormat;
-  signal?: AbortSignal;
+/** 已经读成文字的一张工作表。行列下标从 0 开始。 */
+export interface ParseSheet {
+  name: string;
+  /** 列名已知时给出，每一行都是记录；不给就从内容里找表头。 */
+  columns?: readonly string[];
+  rows: ReadonlyArray<readonly string[]>;
+  /** 每行的真实行号，从 1 开始；不给按 1..n。定位符用它。 */
+  rowNumbers?: readonly number[];
+  /** 合并区域，两端都包含。 */
+  merges?: ReadonlyArray<{ top: number; bottom: number; left: number; right: number }>;
+  hiddenRows?: readonly number[];
+  hidden?: boolean;
+  /** 来源没有读全。 */
+  truncated: boolean;
 }
+
+export type LibraryParseSource =
+  /** 本机绝对路径。 */
+  | { filePath: string; format: LibraryFileFormat }
+  /** 整份文件的内容；会转移给解析线程，调用之后不能再使用。 */
+  | { bytes: Uint8Array; format: LibraryFileFormat }
+  /** 在线表格；结果的 format 是 xlsx。 */
+  | { sheets: readonly ParseSheet[] };
+
+export type LibraryParseInput = LibraryParseSource & {
+  /** 来源已经知道读不出文字的部分有几处，合进 parts-unread。 */
+  unreadParts?: number;
+  signal?: AbortSignal;
+};
 
 export interface LibraryParser {
   /**
-   * 解析一个文件。只读、不写缓存、不联网、不执行文档里的脚本或公式。
+   * 解析一份输入。只读、不写缓存、不联网、不执行文档里的脚本或公式。
    * 失败抛 LibraryError：file-not-found、file-unreadable、file-too-large、file-empty、
    * format-legacy、file-encrypted、file-corrupt、needs-ocr、parse-timeout；取消时抛 signal.reason。
-   * 同时只解析一个文件，其余排队；解析线程崩溃或超时后下一次调用会重新启动。
+   * 同时只解析一份，其余排队；解析线程崩溃或超时后下一次调用会重新启动。
    */
   parse(input: LibraryParseInput): Promise<ParsedDocument>;
   /** 停止解析线程；未完成的调用以 interrupted 失败。可重复调用。 */

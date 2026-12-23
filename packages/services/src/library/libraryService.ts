@@ -4,6 +4,7 @@ import type { LibraryModelGateway } from "./catalog.js";
 import type { ChangeNotifier } from "./changeNotifier.js";
 import type { ILibraryService } from "./contract.js";
 import type { LibraryDatabase, LibraryDb } from "./database.js";
+import { forgetReading, withdrawAutomatic } from "./automaticReading.js";
 import { toDocument } from "./documentRows.js";
 import { listDocuments } from "./documentSearch.js";
 import {
@@ -35,6 +36,7 @@ import { originalView } from "./originalText.js";
 import { readOverview } from "./overview.js";
 import { addPoint, getPoint, listPoints, removePoint, updatePoint } from "./pointStore.js";
 import type { ReaderQueue } from "./readerQueue.js";
+import { excludeDocuments } from "./remoteRemoval.js";
 import { addRule, readSettings, removeRule, updateRule, writeSettings } from "./settingsStore.js";
 import type { SourceMonitor } from "./sourceMonitor.js";
 import type { LibraryUploads } from "./uploads.js";
@@ -144,7 +146,10 @@ export function createLibraryService(deps: LibraryServiceDependencies): ILibrary
           if (row.source_kind === "upload")
             await uploads.removeStored(row.id).catch(() => kept.add(row.id));
         const removed = rows.map((row) => row.id).filter((id) => !kept.has(id));
-        await database.write((db) => deleteDocuments(db, removed));
+        await database.write((db) => {
+          excludeDocuments(db, removed, Date.now());
+          deleteDocuments(db, removed);
+        });
         notifier.changed();
         if (kept.size > 0) throw new LibraryError("busy", String(kept.size));
       }),
@@ -152,7 +157,10 @@ export function createLibraryService(deps: LibraryServiceDependencies): ILibrary
     rereadDocuments: (ids) =>
       run("reread-documents", async () => {
         const wanted = parseInput(idsSchema, ids);
-        const requeued = await database.write((db) => requeueDocuments(db, wanted, Date.now()));
+        const requeued = await database.write((db) => {
+          forgetReading(db, wanted);
+          return requeueDocuments(db, wanted, Date.now());
+        });
         if (wanted.length > 0 && requeued.length === 0) throw new LibraryError("not-found");
         queue.cancel(requeued);
         notifier.changed();
@@ -195,6 +203,7 @@ export function createLibraryService(deps: LibraryServiceDependencies): ILibrary
         const previous = await database.write((db) => {
           const current = readSettings(db);
           writeSettings(db, next);
+          if (!next.readerModel) withdrawAutomatic(db, Date.now());
           return current;
         });
         // 收回授权或换了模型后，已经在路上的请求也要停；没整理完的一篇由新模型重新整理。

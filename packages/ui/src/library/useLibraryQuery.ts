@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LibraryIssueCode } from "@mcode/shared";
+import { subscribeServiceChanges } from "@/panel-kit/index.js";
 import { reportLibraryFailure } from "./libraryErrors.js";
-import { subscribeLibraryChanges } from "./libraryRefresh.js";
 import { useLibraryServices } from "./useLibraryServices.js";
 
 type Loader<T> = () => Promise<T>;
@@ -78,7 +78,7 @@ export function useLibraryQuery<T>(
     if (!active || !load) return;
     void refresh();
     const unsubscribe = broadcast
-      ? subscribeLibraryChanges(broadcast, channel, () => void refresh())
+      ? subscribeServiceChanges(broadcast, channel, () => void refresh())
       : undefined;
     return () => {
       dropPending();

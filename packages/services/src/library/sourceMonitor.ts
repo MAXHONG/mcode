@@ -4,7 +4,7 @@ import type { DocumentRow } from "./documentRows.js";
 import {
   foldTwin,
   getRow,
-  listRows,
+  listFileRows,
   markMissing,
   refreshSource,
   replaceContent,
@@ -58,16 +58,16 @@ export class SourceMonitor {
     });
   }
 
-  /** 检查一份并返回最新的登记信息；文档已被移除时返回 null。 */
+  /** 检查一份并返回最新的登记信息；文档已被移除时返回 null。在线文档不在这里联网核对。 */
   async check(documentId: string): Promise<DocumentRow | null> {
     const row = await this.database.read((db) => getRow(db, documentId));
-    if (!row) return null;
+    if (!row || row.source_kind === "connector") return row;
     await this.compare(row);
     return this.database.read((db) => getRow(db, documentId));
   }
 
   private async run(): Promise<void> {
-    const rows = await this.database.read(listRows);
+    const rows = await this.database.read(listFileRows);
     for (let start = 0; start < rows.length; start += STAT_BATCH)
       await Promise.all(rows.slice(start, start + STAT_BATCH).map((row) => this.compare(row)));
     // 放在后面：所指的文档可能刚刚换了内容。

@@ -39,6 +39,7 @@ function describe(registry: SourceRegistry, label: string, index: number): Libra
     anchor: source.anchor,
     quote: source.quotes.length > 0 ? source.quotes.join("\n") : null,
     sourceUrl: document.sourceUrl,
+    ...(document.remote ? { connector: document.remote.connector } : {}),
     verified: false,
     sourceState: document.sourceState,
     sourceModifiedAt: document.sourceModifiedAt,
@@ -61,7 +62,7 @@ async function checkCitation(
     citation.sourceUrl = document.sourceUrl;
     citation.sourceState = document.sourceState;
     citation.sourceModifiedAt = document.sourceModifiedAt;
-    if (document.sourceState === "missing") return;
+    if (document.sourceState === "missing" || document.sourceState === "no-access") return;
     citation.verified = await isVerified(catalog, source, document.sourceModifiedAt, signal);
   } catch {
     // 打不开原文或超时都只说明这一条没有核对到。

@@ -112,10 +112,14 @@ export function findBlockIndex(document: ParsedDocument, anchor: string): number
   }
   let found = -1;
   let smallest = Number.POSITIVE_INFINITY;
+  const isSheet = target.scope.startsWith("sheet:");
   for (const { location, index } of candidates) {
     if (location.from > target.from || location.to < target.from) continue;
+    // 工作表名借用了 A1；第 1 行就是记录的表里，要找的是那条记录。
+    const isSheetName = isSheet && document.blocks[index]!.kind === "heading";
     // 跨多块的范围取起点所在的块；能整段包含的块优先，其中范围最小的最准确。
-    const span = location.to - location.from + (location.to < target.to ? 1e9 : 0);
+    const span =
+      location.to - location.from + (location.to < target.to ? 1e9 : 0) + (isSheetName ? 1e8 : 0);
     if (span < smallest) {
       smallest = span;
       found = index;

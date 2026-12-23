@@ -1,14 +1,48 @@
 import type { ReactNode } from "react";
-import { CheckIcon, FileUpIcon, FolderUpIcon, MessageCircleQuestionIcon } from "lucide-react";
+import {
+  CheckIcon,
+  FileUpIcon,
+  FolderUpIcon,
+  LinkIcon,
+  MessageCircleQuestionIcon,
+} from "lucide-react";
 import {
   TID_LIBRARY_GUIDE,
   TID_LIBRARY_GUIDE_ASK,
+  TID_LIBRARY_GUIDE_CONNECT,
   TID_LIBRARY_GUIDE_IMPORT,
   TID_LIBRARY_GUIDE_MODEL,
 } from "@mcode/shared/test-ids";
 import { Button } from "@/components/ui/button.js";
 import { cn } from "@/components/lib/utils.js";
+import {
+  openConnectionsSettings,
+  useConnectorsSummary,
+  type ConnectorsSummary,
+} from "@/connectors/index.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
+
+/**
+ * 第二步里和连接有关的下一步：
+ * files 没有可以连接的产品，先导出再导入；connect 可以连接账号；signedOut 账号都退出了登录；
+ * chooseSources 已连接但没有选知识库；registering 选了、文档还没登记出来；connected 已经有文档。
+ */
+type ImportGuide =
+  | "files"
+  | "connect"
+  | "signedOut"
+  | "chooseSources"
+  | "registering"
+  | "connected";
+
+function importGuideOf(connectors: ConnectorsSummary, hasDocuments: boolean): ImportGuide {
+  if (!connectors.available || connectors.products.length === 0) return "files";
+  if (connectors.accounts === 0) return "connect";
+  const signedIn = connectors.products.filter((product) => product.signedIn > 0);
+  if (signedIn.length === 0) return "signedOut";
+  if (signedIn.every((product) => product.sources.length === 0)) return "chooseSources";
+  return hasDocuments ? "connected" : "registering";
+}
 
 /** 首次使用的三步。做完的步骤打勾，仍可再次点击。 */
 export function LibrarySetupGuide({
@@ -30,10 +64,41 @@ export function LibrarySetupGuide({
   onImportFolders: (() => void) | null;
   onAsk: () => void;
 }) {
-  const { intl } = useMcodeIntl();
-  const text = (id: string) => intl.formatMessage({ id: `library.${id}` });
+  const { intl, locale } = useMcodeIntl();
+  const connectors = useConnectorsSummary();
+  const text = (id: string, values?: Record<string, string>) =>
+    intl.formatMessage({ id: `library.${id}` }, values);
   // 主按钮只给当前该做的一步，避免三个按钮一样重。
   const current = !hasModel ? 1 : !hasDocuments ? 2 : 3;
+
+  const importGuide = importGuideOf(connectors, hasDocuments);
+  const connecting = importGuide === "connect";
+  const products = new Intl.ListFormat(locale, {
+    type: connecting ? "disjunction" : "conjunction",
+  }).format(
+    connectors.products
+      .filter((product) => connecting || product.signedIn > 0)
+      .map((product) => product.name),
+  );
+  // 已经连接了账号的人，下一步是选知识库，不是导入文件。
+  const connectFirst = current === 2 && importGuide === "chooseSources";
+  const connectButton =
+    importGuide === "files" || importGuide === "connected" ? null : (
+      <Button
+        type="button"
+        size="lg"
+        variant={connectFirst ? "default" : "outline"}
+        data-testid={TID_LIBRARY_GUIDE_CONNECT}
+        onClick={openConnectionsSettings}
+      >
+        <LinkIcon data-icon="inline-start" aria-hidden="true" />
+        {connecting
+          ? text("guide.import.connect", { products })
+          : text(
+              importGuide === "chooseSources" ? "guide.import.chooseSources" : "connections.open",
+            )}
+      </Button>
+    );
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto" data-testid={TID_LIBRARY_GUIDE}>
@@ -63,12 +128,13 @@ export function LibrarySetupGuide({
             index={2}
             done={hasDocuments}
             title={text("guide.import.title")}
-            description={text("guide.import.description")}
+            description={text(`guide.import.${importGuide}Description`, { products })}
           >
+            {connectFirst ? connectButton : null}
             <Button
               type="button"
               size="lg"
-              variant={current === 2 ? "default" : "outline"}
+              variant={current === 2 && !connectFirst ? "default" : "outline"}
               disabled={importing}
               data-testid={TID_LIBRARY_GUIDE_IMPORT}
               onClick={onImportFiles}
@@ -88,6 +154,7 @@ export function LibrarySetupGuide({
                 {text("import.folders")}
               </Button>
             ) : null}
+            {connectFirst ? null : connectButton}
           </GuideStep>
           <GuideStep
             index={3}

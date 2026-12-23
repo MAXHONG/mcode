@@ -4,6 +4,7 @@ import {
   LIBRARY_LIMITS,
   LibraryError,
   libraryErrorCode,
+  type LibraryCitation,
   type LibraryIssueCode,
   type LibraryTurnStage,
 } from "@mcode/shared";
@@ -157,6 +158,7 @@ export function createLibraryAnswers(deps: LibraryAnswersDeps): LibraryAnswers {
       });
       if (saved === null) return;
       notify(conversationId);
+      requestReading(turnId, citations);
       logger.info(undefined, "资料库问答完成", {
         turnId,
         requests: outcome.requests,
@@ -176,6 +178,15 @@ export function createLibraryAnswers(deps: LibraryAnswersDeps): LibraryAnswers {
       clearTimeout(deadline);
       clearInterval(heartbeat);
     }
+  }
+
+  /** 被引用到的在线文档多半还会再问到，优先整理。排不上队不影响已经保存的答案。 */
+  function requestReading(turnId: string, citations: readonly LibraryCitation[]): void {
+    const ids = [...new Set(citations.map(({ documentId }) => documentId))];
+    if (ids.length === 0) return;
+    catalog.requestReading(ids).catch((error: unknown) => {
+      logger.warn(undefined, "资料库问答请求整理失败", { turnId, code: codeOf(error) });
+    });
   }
 
   function startTurn(

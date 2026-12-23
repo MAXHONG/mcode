@@ -314,6 +314,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     visibility: "all",
   },
   {
+    // 让“钉钉”“飞书”“知识库”也能搜到连接分区；没有对应的设置行，只切换分区。
+    id: "connections.search",
+    section: "connections",
+    description: "connections.searchHint",
+    visibility: "all",
+  },
+  {
     id: "settings.browser.htmlClickOpensBrowser",
     section: "browser",
     description: "settings.browser.htmlClickOpensBrowserDescription",

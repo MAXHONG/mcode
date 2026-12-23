@@ -12,13 +12,25 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select.js";
+import { cn } from "@/components/lib/utils.js";
+import { useConnectorsSummary } from "@/connectors/index.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { SettingsSearchInput } from "@/settings/SettingsSearchInput.js";
+import { LibrarySourceFilterSelect } from "./LibrarySourceFilterSelect.js";
 import type { LibraryDocumentFilters, LibraryStatusFilter } from "./useLibraryDocuments.js";
 
 /** Radix Select 不接受空字符串作为选项值。 */
 const ANY = "__any__";
 const STATUS_FILTERS: readonly LibraryStatusFilter[] = ["all", "attention", "queued", "starred"];
+/** 只有在线文档才有的状态。 */
+const ONLINE_STATUS_FILTERS: readonly LibraryStatusFilter[] = [
+  "all",
+  "attention",
+  "queued",
+  "listed",
+  "no-access",
+  "starred",
+];
 
 export function LibraryDocumentFilterBar({
   overview,
@@ -30,7 +42,11 @@ export function LibraryDocumentFilterBar({
   onChange: (filters: LibraryDocumentFilters) => void;
 }) {
   const { intl } = useMcodeIntl();
+  const { products } = useConnectorsSummary();
   const searchLabel = intl.formatMessage({ id: "library.documents.search" });
+  const showSource = filters.source !== null || products.some((product) => product.accounts > 0);
+  // 账号移除后，保留下来的在线文档仍可能只登记了标题或没有权限。
+  const hasOnline = showSource || overview.counts.listed + overview.counts.noAccess > 0;
   return (
     <div className="flex shrink-0 flex-col gap-2 px-3 pt-3 pb-2">
       <SettingsSearchInput
@@ -44,26 +60,33 @@ export function LibraryDocumentFilterBar({
         placeholder={searchLabel}
         aria-label={searchLabel}
       />
-      <div className="flex gap-1.5">
+      <div className={cn("grid gap-1.5", showSource ? "grid-cols-2" : "grid-cols-3")}>
         <Select
           value={filters.status}
           onValueChange={(value) => onChange({ ...filters, status: value as LibraryStatusFilter })}
         >
           <SelectTrigger
-            className="min-w-0 flex-1 rounded-lg"
+            className="w-full min-w-0 rounded-lg"
             aria-label={intl.formatMessage({ id: "library.filter.status" })}
             data-testid={TID_LIBRARY_FILTER_STATUS}
           >
             <SelectValue />
           </SelectTrigger>
           <SelectContent position="popper" align="start">
-            {STATUS_FILTERS.map((status) => (
+            {(hasOnline ? ONLINE_STATUS_FILTERS : STATUS_FILTERS).map((status) => (
               <SelectItem key={status} value={status}>
                 {intl.formatMessage({ id: `library.filter.status.${status}` })}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
+        {showSource ? (
+          <LibrarySourceFilterSelect
+            products={products}
+            value={filters.source}
+            onChange={(source) => onChange({ ...filters, source })}
+          />
+        ) : null}
         <FacetSelect
           label={intl.formatMessage({ id: "library.filter.department" })}
           anyLabel={intl.formatMessage({ id: "library.filter.anyDepartment" })}
@@ -111,7 +134,7 @@ function FacetSelect({
       onValueChange={(next) => onChange(next === ANY ? null : next)}
       disabled={options.length === 0}
     >
-      <SelectTrigger className="min-w-0 flex-1 rounded-lg" aria-label={label} data-testid={testId}>
+      <SelectTrigger className="w-full min-w-0 rounded-lg" aria-label={label} data-testid={testId}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent position="popper" align="start" className="max-w-72">

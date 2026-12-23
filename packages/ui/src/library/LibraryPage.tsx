@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button.js";
 import { cn } from "@/components/lib/utils.js";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
+import { PanelEmpty } from "@/panel-kit/index.js";
 import type { LibraryPageProps, LibraryTab } from "./contract.js";
 import { buildRuleDraft } from "./libraryAnswerText.js";
 import { LibraryAnswersTab } from "./LibraryAnswersTab.js";
@@ -32,16 +33,11 @@ import { LibraryModelDialog } from "./LibraryModelDialog.js";
 import { LibraryOriginalPanel, type LibraryOriginalTarget } from "./LibraryOriginalPanel.js";
 import { useLibraryOverview } from "./libraryOverviewStore.js";
 import { useRememberedState } from "./libraryPageMemory.js";
-import { LibraryEmpty } from "./LibraryParts.js";
 import { LibraryRuleDialog, type LibraryRuleDraft } from "./LibraryRuleDialog.js";
 import { LibraryRulesTab } from "./LibraryRulesTab.js";
 import { LibrarySetupGuide } from "./LibrarySetupGuide.js";
 import { LibraryUploadNotice } from "./LibraryUploadNotice.js";
-import {
-  NO_LIBRARY_FILTERS,
-  type LibraryDocumentFilters,
-  type LibraryStatusFilter,
-} from "./useLibraryDocuments.js";
+import { NO_LIBRARY_FILTERS, type LibraryDocumentFilters } from "./useLibraryDocuments.js";
 import { useLibraryImport } from "./useLibraryImport.js";
 import { useLibraryQuery } from "./useLibraryQuery.js";
 import { useLibraryServices } from "./useLibraryServices.js";
@@ -75,13 +71,13 @@ export function LibraryPage({ isDesktop = false, target = null }: LibraryPagePro
           {intl.formatMessage({ id: "common.loading" })}
         </p>
       ) : state.status === "unavailable" ? (
-        <LibraryEmpty
+        <PanelEmpty
           icon={LibraryIcon}
           title={intl.formatMessage({ id: "library.page.unavailable" })}
           description={intl.formatMessage({ id: "library.page.unavailableDescription" })}
         />
       ) : (
-        <LibraryEmpty icon={TriangleAlertIcon} title={libraryIssueText(intl, state.issue)}>
+        <PanelEmpty icon={TriangleAlertIcon} title={libraryIssueText(intl, state.issue)}>
           <Button
             type="button"
             variant="outline"
@@ -91,7 +87,7 @@ export function LibraryPage({ isDesktop = false, target = null }: LibraryPagePro
           >
             {intl.formatMessage({ id: "common.retry" })}
           </Button>
-        </LibraryEmpty>
+        </PanelEmpty>
       )}
     </div>
   );
@@ -141,6 +137,8 @@ function LibraryWorkspace({
     setOriginal(null);
     setTab(target.tab);
     if (target.tab === "documents") setDocumentId(target.documentId ?? null);
+    if (target.attention)
+      setFilters({ ...NO_LIBRARY_FILTERS, status: "attention", source: target.attention });
     if (target.tab === "answers") setConversationId(target.conversationId ?? null);
   }, [handledTarget, setConversationId, setDocumentId, setHandledTarget, setTab, target]);
 
@@ -153,8 +151,8 @@ function LibraryWorkspace({
     setTab("documents");
     setDocumentId(id);
   };
-  const showDocuments = (status: LibraryStatusFilter) => {
-    setFilters({ ...NO_LIBRARY_FILTERS, status });
+  const showDocuments = (wanted: Partial<LibraryDocumentFilters>) => {
+    setFilters({ ...NO_LIBRARY_FILTERS, ...wanted });
     showDocument(null);
   };
   const openModels = () => setModelsOpen(true);

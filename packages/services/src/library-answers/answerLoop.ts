@@ -93,7 +93,7 @@ export async function runAnswerLoop(
   const inputLimit = inputTokenLimit(model, ANSWER_TOOLS);
   const history = buildHistory(input.earlier, registry, Math.floor(inputLimit * 0.3));
   const messages: McodeWorkspaceModelMessage[] = [
-    { role: "system", content: buildSystemPrompt(facts, registry, startedAt) },
+    { role: "system", content: buildSystemPrompt(facts, startedAt) },
     ...history,
     { role: "user", content: input.question },
   ];
@@ -176,14 +176,20 @@ export async function runAnswerLoop(
     }
     if (!rendered.text.trim()) throw new LibraryError("invalid-output");
     if (rendered.labels.length > 0) input.onStage("answering");
+    const citations = await checkCitations(catalog, registry, rendered.labels, signal);
+    // 查到一半才断开或被拒绝的要写上，中途恢复了的不写。
+    const online = await withAbort(catalog.recheckOnline(startedAt), signal);
     return {
       answer: rendered.text.trim(),
-      citations: await checkCitations(catalog, registry, rendered.labels, signal),
+      citations,
       coverage: {
         documents: coverage.documents,
         notReady: coverage.notReadyIds.length,
         missing: coverage.missingIds.length,
         changed: coverage.changedIds.length,
+        listed: coverage.listed,
+        ...online,
+        ...(registry.partlyReadTables > 0 ? { incompleteTables: registry.partlyReadTables } : {}),
       },
       // 到了次数或时间上限才作答时，被省略的结果不能再查，数量可能不全。
       issue:

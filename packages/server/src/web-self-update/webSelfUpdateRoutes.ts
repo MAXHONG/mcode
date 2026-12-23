@@ -336,8 +336,11 @@ export function registerWebSelfUpdateRoutes(app: Hono, options: WebSelfUpdateRou
       return c.json({ error: "No downloaded update is ready to apply." }, 400);
     }
     // 以 75 退出交给发行包启动器（唯一监管者）替换进程，见 specs/mcode-unified-distribution.md。
+    // 直接退出会让连接器的租约和整理中的文档等到超时，新进程才能接手，因此先收尾；收尾失败也要重启。
     setTimeout(() => {
-      process.exit(WEB_UPDATE_RESTART_EXIT_CODE);
+      void Promise.resolve(options.beforeRestart?.())
+        .catch((error: unknown) => log("web self-update: cleanup failed", errorMessage(error)))
+        .finally(() => process.exit(WEB_UPDATE_RESTART_EXIT_CODE));
     }, 300).unref();
     return c.json({ ok: true, restarting: true, version: state.version });
   });

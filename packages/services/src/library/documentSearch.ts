@@ -13,7 +13,12 @@ const MAX_MATCHES = 3;
 const MAX_SPREADSHEETS = 5;
 const MAX_DEPARTMENT_NAMES = 8;
 
-const ATTENTION = `(d.status IN ('failed', 'partial') OR d.source_state <> 'current')`;
+/** 停止同步是用户自己选的，不算需要处理。 */
+const ATTENTION = `(d.status IN ('failed', 'partial')
+  OR d.source_state NOT IN ('current', 'detached'))`;
+
+/** 公司收回权限后，以前提取的内容也不再用来回答；没有算进去的份数由覆盖说明列出。 */
+const READABLE = "d.source_state <> 'no-access'";
 
 /** 绑定搜索词，返回“命中了几个词”的表达式。 */
 function countHits(
@@ -72,6 +77,7 @@ function documentConditions(scope: ScopeQuery, params: Params, includeUnknown: b
 
 /**
  * 逐份文档计算命中词数，结果列为 id、hits、title_hits、order_date、imported_at。
+ * 在线文档所在的知识库名和文件夹也参与匹配。
  * 没有日期的文档按原文件修改时间排，避免刚导入的文档沉到最后。
  */
 function scoredDocuments(
@@ -82,17 +88,25 @@ function scoredDocuments(
   const hits = countHits(
     terms,
     params,
-    (term, index) => `instr(d.search_text, ${term}) > 0 OR COALESCE(h.h${index}, 0)`,
+    (term, index) =>
+      `instr(d.search_text, ${term}) > 0 OR COALESCE(h.h${index}, 0) OR COALESCE(l.l${index}, 0)`,
   );
   const titleHits = countHits(terms, params, (term) => `instr(d.search_title, ${term}) > 0`);
   const pointHits = terms.map((_, index) => `MAX(instr(search_text, :t${index}) > 0) AS h${index}`);
+  const locationHits = terms.map(
+    (_, index) => `MAX(instr(s.search_name, :t${index}) > 0
+      OR instr(m.search_path, :t${index}) > 0) AS l${index}`,
+  );
   return `SELECT d.id, ${hits} AS hits, ${titleHits} AS title_hits, d.imported_at,
       COALESCE(d.date_to, strftime('%Y-%m-%d', d.source_modified_at / 1000, 'unixepoch')) AS order_date
     FROM documents d
     ${
       terms.length
         ? `LEFT JOIN (SELECT document_id, ${pointHits.join(", ")} FROM points GROUP BY document_id) h
-            ON h.document_id = d.id`
+            ON h.document_id = d.id
+          LEFT JOIN (SELECT m.document_id, ${locationHits.join(", ")} FROM remote_memberships m
+            JOIN remote_scopes s ON s.id = m.scope_id GROUP BY m.document_id) l
+            ON l.document_id = d.id`
         : ""
     }
     ${conditions.length ? `WHERE ${conditions.join(" AND ")}` : ""}`;
@@ -106,6 +120,7 @@ function listedDocuments(query: ListQuery, includeUnknown: boolean) {
   const params: Params = {};
   const conditions = documentConditions(query, params, includeUnknown);
   if (query.status === "attention") conditions.push(ATTENTION);
+  else if (query.status === "no-access") conditions.push("d.source_state = 'no-access'");
   else if (query.status) {
     params.status = query.status;
     conditions.push("d.status = :status");
@@ -115,6 +130,19 @@ function listedDocuments(query: ListQuery, includeUnknown: boolean) {
     conditions.push(`(d.doc_type = :docType ${includeUnknown ? "OR d.doc_type IS NULL" : ""})`);
   }
   if (query.starredOnly) conditions.push("d.starred = 1");
+  if (query.readableOnly) conditions.push(READABLE);
+  if (query.connector) {
+    params.connector = query.connector;
+    conditions.push(
+      "d.id IN (SELECT document_id FROM remote_documents WHERE connector = :connector)",
+    );
+  }
+  if (query.sourceScopeId) {
+    params.scopeId = query.sourceScopeId;
+    conditions.push(
+      "d.id IN (SELECT document_id FROM remote_memberships WHERE scope_id = :scopeId)",
+    );
+  }
   const scored = scoredDocuments(terms, conditions, params);
   return { terms, params, matched: `FROM (${scored}) WHERE ${terms.length ? "hits > 0" : "1"}` };
 }
@@ -129,6 +157,18 @@ function countDocuments(db: LibraryDb, query: ListQuery, includeUnknown: boolean
 export function countUnknownDocuments(db: LibraryDb, query: ListQuery): number {
   if (!query.from && !query.to && !query.department && !query.docType) return 0;
   return countDocuments(db, query, true) - countDocuments(db, query, false);
+}
+
+/**
+ * 标题符合、但没有权限读的文档数，回答时要说明。只看标题：以前整理过的内容也不能再用。
+ * 没整理过的没有日期和部门，按可能符合算。
+ */
+export function countRefusedDocuments(db: LibraryDb, query: ListQuery): number {
+  const wanted: ListQuery = { ...query, status: "no-access", readableOnly: false };
+  const { terms, params, matched } = listedDocuments(wanted, true);
+  if (terms.length === 0) return 0;
+  const row = db.prepare(`SELECT COUNT(*) AS total ${matched} AND title_hits > 0`).get(params);
+  return (row as { total: number }).total;
 }
 
 export function listDocuments(db: LibraryDb, query: ListQuery): LibraryListResult {
@@ -178,14 +218,21 @@ export function rankForOriginals(
   terms: readonly string[],
 ): string[] {
   const params: Params = {};
-  const scored = scoredDocuments(terms, documentConditions(scope, params, true), params);
+  const conditions = documentConditions(scope, params, true);
+  // 点名要查的留下，由打开原文时说明没有权限，不能悄悄少查一份。
+  if (!scope.documentIds) conditions.push(READABLE);
+  const scored = scoredDocuments(terms, conditions, params);
   const rows = db.prepare(`SELECT id FROM (${scored}) ${DOCUMENT_ORDER}`).all(params);
   return (rows as Array<{ id: string }>).map((row) => row.id);
 }
 
 function spreadsheetsIn(db: LibraryDb, scope: ScopeQuery): LibraryPointResult["spreadsheets"] {
   const params: Params = {};
-  const conditions = ["d.format IN ('xlsx', 'csv')", ...documentConditions(scope, params, true)];
+  const conditions = [
+    "d.format IN ('xlsx', 'csv')",
+    READABLE,
+    ...documentConditions(scope, params, true),
+  ];
   const ids = (
     db
       .prepare(
@@ -219,7 +266,7 @@ export function searchPoints(db: LibraryDb, query: PointQuery): LibraryPointResu
     (term) => `instr(p.search_text, ${term}) > 0 OR instr(d.search_title, ${term}) > 0
       OR instr(d.search_keywords, ${term}) > 0`,
   );
-  const conditions: string[] = [];
+  const conditions = [READABLE];
   const department = departmentKey(query.department ?? null);
   if (query.documentIds) {
     params.ids = JSON.stringify(query.documentIds);
@@ -236,7 +283,7 @@ export function searchPoints(db: LibraryDb, query: PointQuery): LibraryPointResu
       CASE WHEN p.date_from IS NULL THEN d.date_from ELSE p.date_from END AS date_from,
       CASE WHEN p.date_from IS NULL THEN d.date_to ELSE p.date_to END AS date_to
     FROM points p JOIN documents d ON d.id = p.document_id
-    ${conditions.length ? `WHERE ${conditions.join(" AND ")}` : ""})`;
+    WHERE ${conditions.join(" AND ")})`;
   const dated = Boolean(query.from || query.to);
   const inRange = dated ? rangeCondition(query, params) : "1";
   if (department) params.department = department;

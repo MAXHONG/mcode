@@ -1,6 +1,14 @@
 import { readFile } from "node:fs/promises";
 import { rootCertificates } from "node:tls";
-import { Agent, ProxyAgent, WebSocket, fetch as undiciFetch, type Dispatcher } from "undici";
+import {
+  Agent,
+  Pool,
+  ProxyAgent,
+  WebSocket,
+  fetch as undiciFetch,
+  type buildConnector,
+  type Dispatcher,
+} from "undici";
 
 export interface HostApiNetworkOptions {
   httpProxy?: string;
@@ -284,7 +292,30 @@ async function createDispatcher(
       uri: route.proxyUrl,
       proxyTls: ca ? { ca } : undefined,
       requestTls: ca ? { ca } : undefined,
+      factory: (origin, options) => {
+        const { connect } = options as { connect: buildConnector.connector };
+        return new Pool(origin, { ...options, connect: failWhenTunnelBreaks(connect) });
+      },
     });
   }
   return new Agent({ connect: ca ? { ca } : undefined });
+}
+
+/**
+ * 修复原因：代理收到 CONNECT 后直接断开时，错误码是 UND_ERR_SOCKET，undici 把它当成“用到一半断了”，
+ * 不让请求失败，而是立刻重连，一秒上万次，直到请求超时。隧道还没建好就断开应当马上失败，
+ * 所以换成普通的断开错误。
+ */
+function failWhenTunnelBreaks(connect: buildConnector.connector): buildConnector.connector {
+  return (options, callback) =>
+    connect(options, (...[error, socket]) => {
+      if (!error) callback(null, socket);
+      else if ((error as NodeJS.ErrnoException).code !== "UND_ERR_SOCKET") callback(error, null);
+      else {
+        const broken = new Error("Proxy closed the connection before the tunnel was ready", {
+          cause: error,
+        });
+        callback(Object.assign(broken, { code: "ECONNRESET" }), null);
+      }
+    });
 }

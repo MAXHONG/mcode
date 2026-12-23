@@ -3,21 +3,26 @@ import type { LibraryCitation } from "@mcode/shared";
 import { TID_LIBRARY_CITATIONS } from "@mcode/shared/test-ids";
 import { Button } from "@/components/ui/button.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
+import { PanelChip } from "@/panel-kit/index.js";
 import { citationSourceLabel } from "./libraryAnswerText.js";
 import { formatLibraryDay, libraryDocumentState } from "./libraryFormat.js";
-import { LibraryChip } from "./LibraryParts.js";
+import { useLibraryProductName } from "./useLibraryProductName.js";
 
 const COLLAPSED_COUNT = 5;
 
 /** 答案下方的出处：哪份文档、哪一节、原文摘录，以及是否核对过。 */
 export function LibraryCitationList({
   citations,
+  offlineConnectors,
   onOpen,
 }: {
   citations: readonly LibraryCitation[];
+  /** 回答时没有连上的产品：它们的出处不是核对不上，而是没有核对。 */
+  offlineConnectors: readonly string[];
   onOpen: (citation: LibraryCitation) => void;
 }) {
   const { intl, locale } = useMcodeIntl();
+  const productName = useLibraryProductName();
   const [expanded, setExpanded] = useState(false);
   if (citations.length === 0) return null;
   const visible = expanded ? citations : citations.slice(0, COLLAPSED_COUNT);
@@ -33,6 +38,8 @@ export function LibraryCitationList({
             status: "ready",
             sourceState: citation.sourceState,
           });
+          const { connector } = citation;
+          const offline = connector !== undefined && offlineConnectors.includes(connector);
           return (
             <li key={citation.index}>
               <button
@@ -48,21 +55,26 @@ export function LibraryCitationList({
                     <span className="break-words text-foreground">
                       {citationSourceLabel(citation)}
                     </span>
-                    <span className="shrink-0 text-foreground-subtlest">
+                    <span className="shrink-0 text-foreground-subtle">
+                      {connector ? `${productName(connector)} · ` : null}
                       {intl.formatMessage(
-                        { id: "library.detail.contentAsOf" },
+                        {
+                          id: connector ? "library.detail.updatedAt" : "library.detail.contentAsOf",
+                        },
                         { date: formatLibraryDay(citation.sourceModifiedAt, locale) },
                       )}
                     </span>
                     {citation.verified ? null : (
-                      <LibraryChip tone="warning">
-                        {intl.formatMessage({ id: "library.citation.unverified" })}
-                      </LibraryChip>
+                      <PanelChip tone="warning">
+                        {intl.formatMessage({
+                          id: offline ? "library.citation.offline" : "library.citation.unverified",
+                        })}
+                      </PanelChip>
                     )}
                     {source ? (
-                      <LibraryChip tone={source.tone}>
+                      <PanelChip tone={source.tone}>
                         {intl.formatMessage({ id: source.messageId })}
-                      </LibraryChip>
+                      </PanelChip>
                     ) : null}
                   </span>
                   {citation.quote ? (

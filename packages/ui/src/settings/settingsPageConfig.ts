@@ -9,6 +9,7 @@ import {
   Settings2,
   SlidersHorizontal,
   Package,
+  Plug,
   Bot,
   Palette,
   Sun,
@@ -79,6 +80,13 @@ const BASE_SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
     id: "modelProvider",
     icon: Package,
     titleId: "settings.modelProviderTitle",
+    groupId: "basics",
+  },
+  // 连接钉钉、飞书等产品的账号（docs/connectors/2026-12-23-connectors-spec.md），手机远控不显示。
+  {
+    id: "connections",
+    icon: Plug,
+    titleId: "connections.title",
     groupId: "basics",
   },
   // 个性化（用户自定义指令）是 Agent 能力组的第一项：编辑 ~/.mcode/AGENTS.md，
@@ -289,6 +297,9 @@ const DESKTOP_ONLY_SETTINGS_SECTIONS = new Set<SettingsSectionId>([
 export function isSettingsSectionAvailable(
   section: SettingsSectionId,
   isDesktop: boolean,
+  isWebRemoteControl: boolean,
 ): boolean {
+  // 公司账号只在运行 Mcode 的电脑或它的网页版上管理；手机远控的服务端也会拒绝。
+  if (section === "connections" && isWebRemoteControl) return false;
   return isDesktop || !DESKTOP_ONLY_SETTINGS_SECTIONS.has(section);
 }

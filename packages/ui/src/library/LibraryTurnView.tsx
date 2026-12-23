@@ -13,12 +13,12 @@ import { Button } from "@/components/ui/button.js";
 import { Spinner } from "@/components/ui/spinner.js";
 import { toast } from "@/components/ui/toast.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
+import { PanelNotice } from "@/panel-kit/index.js";
 import { buildAnswerCopyText } from "./libraryAnswerText.js";
 import { LibraryAnswerMarkdown } from "./LibraryAnswerMarkdown.js";
 import { LibraryCitationList } from "./LibraryCitationList.js";
 import { LibraryCoverageNote, type LibraryCoverageGroup } from "./LibraryCoverageNote.js";
 import { libraryIssueText } from "./libraryErrors.js";
-import { LibraryNotice } from "./LibraryParts.js";
 
 const COPIED_FEEDBACK_MS = 1_800;
 
@@ -78,15 +78,19 @@ export function LibraryTurnView({
             onOpenCitation={actions.onOpenCitation}
           />
           {turn.issue ? (
-            <LibraryNotice tone="warning">
+            <PanelNotice tone="warning">
               {/* 同一个错误码在文档上表示“只整理了一部分”，下一步不同。 */}
               {turn.issue.code === "content-truncated"
                 ? text("answer.truncated")
                 : libraryIssueText(intl, turn.issue.code)}
-            </LibraryNotice>
+            </PanelNotice>
           ) : null}
           <LibraryCoverageNote coverage={turn.coverage} onShowDocuments={actions.onShowDocuments} />
-          <LibraryCitationList citations={turn.citations} onOpen={actions.onOpenCitation} />
+          <LibraryCitationList
+            citations={turn.citations}
+            offlineConnectors={turn.coverage?.offlineConnectors ?? []}
+            onOpen={actions.onOpenCitation}
+          />
           <div className="-ml-2 flex flex-wrap items-center gap-1">
             <CopyAnswerButton turn={turn} />
             {askAgain}
@@ -104,7 +108,7 @@ export function LibraryTurnView({
         </div>
       ) : null}
       {turn.status === "failed" ? (
-        <LibraryNotice
+        <PanelNotice
           tone="danger"
           role="alert"
           action={
@@ -119,12 +123,12 @@ export function LibraryTurnView({
           }
         >
           {libraryIssueText(intl, turn.issue?.code ?? "internal")}
-        </LibraryNotice>
+        </PanelNotice>
       ) : null}
       {turn.status === "cancelled" ? (
-        <LibraryNotice tone="neutral" action={askAgain}>
+        <PanelNotice tone="neutral" action={askAgain}>
           {text("answer.cancelled")}
-        </LibraryNotice>
+        </PanelNotice>
       ) : null}
     </article>
   );

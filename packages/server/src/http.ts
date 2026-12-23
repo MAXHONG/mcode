@@ -166,6 +166,8 @@ export interface HttpServerOptions {
   webRemoteControl?: Promise<ServerWebRemoteControl> | ServerWebRemoteControl;
   /** 账号密码登录（Linux Web 发行版）。设置密码后浏览器必须用账号密码登录，URL 令牌不再生效。 */
   passwordAuth?: WebPasswordAuth;
+  /** 在线升级重启前的收尾；自己限时。 */
+  beforeRestart?: () => Promise<void>;
 }
 
 function readTrimmedEnv(name: string): string | undefined {
@@ -815,7 +817,11 @@ export function createHttpServer(
   app.post("/api/bots/:provider", handleBotCallback);
   app.post("/api/bots/:provider/:botId", handleBotCallback);
   // Linux Web 在线升级：规则与 `mcode update` 一致，见 web-self-update 模块与 specs/mcode-unified-distribution.md。
-  registerWebSelfUpdateRoutes(app, { currentVersion: MCODE_VERSION, log });
+  registerWebSelfUpdateRoutes(app, {
+    currentVersion: MCODE_VERSION,
+    log,
+    ...(options.beforeRestart ? { beforeRestart: options.beforeRestart } : {}),
+  });
 
   // Bug 原因：旧 `/api/connect-remote` + `/ws/remote/:id` 会在 Server 内另起临时 stdio
   // runtime，绕过 R3 的 Window Host → Source Server attachment 主链；两个入口必须一起不可达。

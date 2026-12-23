@@ -3,19 +3,23 @@ import type { LibraryListItem, LibraryListResult } from "@mcode/shared";
 import {
   TID_LIBRARY_CLEAR_FILTERS,
   TID_LIBRARY_DOCUMENT_ITEM,
+  TID_LIBRARY_DOCUMENT_SOURCE,
   TID_LIBRARY_LOAD_MORE,
 } from "@mcode/shared/test-ids";
 import { Button } from "@/components/ui/button.js";
 import { cn } from "@/components/lib/utils.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
-import { splitLibraryQuery } from "./libraryFormat.js";
-import { LibraryEmpty, LibraryHighlight, LibraryStatusChip } from "./LibraryParts.js";
+import { PanelEmpty } from "@/panel-kit/index.js";
+import { libraryLocationLabel, splitLibraryQuery } from "./libraryFormat.js";
+import { LibraryHighlight, LibraryStatusChip } from "./LibraryParts.js";
+import { useLibraryProductName } from "./useLibraryProductName.js";
 
 const MAX_MATCHES = 2;
 
 export function LibraryDocumentList({
   result,
   query,
+  sourceScopeId,
   loading,
   selectedId,
   onSelect,
@@ -24,6 +28,8 @@ export function LibraryDocumentList({
 }: {
   result: LibraryListResult;
   query: string;
+  /** 正在按哪个知识库筛选。 */
+  sourceScopeId: string | null;
   loading: boolean;
   selectedId: string | null;
   onSelect: (id: string) => void;
@@ -31,11 +37,21 @@ export function LibraryDocumentList({
   onClearFilters: () => void;
 }) {
   const { intl } = useMcodeIntl();
+  const productName = useLibraryProductName();
   const terms = splitLibraryQuery(query);
+  // 同一篇可能在几个知识库里：正在筛选其中一个时显示那一个。
+  const sourceOf = ({ remote }: LibraryListItem) => {
+    if (!remote) return null;
+    const location =
+      remote.locations.find(({ scopeId }) => scopeId === sourceScopeId) ?? remote.locations[0];
+    return [productName(remote.connector), location ? libraryLocationLabel(location) : null]
+      .filter(Boolean)
+      .join(" · ");
+  };
 
   if (result.items.length === 0) {
     return (
-      <LibraryEmpty
+      <PanelEmpty
         icon={SearchXIcon}
         title={intl.formatMessage({ id: "library.documents.noMatch" })}
         description={
@@ -52,7 +68,7 @@ export function LibraryDocumentList({
         >
           {intl.formatMessage({ id: "library.filter.clear" })}
         </Button>
-      </LibraryEmpty>
+      </PanelEmpty>
     );
   }
 
@@ -63,6 +79,7 @@ export function LibraryDocumentList({
           <li key={item.id}>
             <DocumentListItem
               item={item}
+              source={sourceOf(item)}
               terms={terms}
               active={item.id === selectedId}
               onSelect={onSelect}
@@ -92,11 +109,14 @@ export function LibraryDocumentList({
 
 function DocumentListItem({
   item,
+  source,
   terms,
   active,
   onSelect,
 }: {
   item: LibraryListItem;
+  /** 在线文档来自哪个产品的哪个知识库。 */
+  source: string | null;
   terms: readonly string[];
   active: boolean;
   onSelect: (id: string) => void;
@@ -138,6 +158,15 @@ function DocumentListItem({
       </span>
       {meta.length > 0 ? (
         <span className="line-clamp-1 text-ui-sm text-foreground-subtle">{meta.join(" · ")}</span>
+      ) : null}
+      {source ? (
+        <span
+          className="line-clamp-1 break-all text-ui-sm text-foreground-subtle"
+          title={source}
+          data-testid={TID_LIBRARY_DOCUMENT_SOURCE}
+        >
+          {source}
+        </span>
       ) : null}
       {item.matches.slice(0, MAX_MATCHES).map((match, index) => (
         <span

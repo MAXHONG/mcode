@@ -7,11 +7,24 @@ import { useLibraryServices } from "./useLibraryServices.js";
 const PAGE_SIZE = 50;
 const SEARCH_DELAY_MS = 250;
 
-export type LibraryStatusFilter = "all" | "attention" | "queued" | "starred";
+export type LibraryStatusFilter =
+  | "all"
+  | "attention"
+  | "queued"
+  | "listed"
+  | "no-access"
+  | "starred";
+
+/** 在线文档的来源：某个产品，或其中一个知识库。知识库停止同步后选项会消失，因此带着名称。 */
+export interface LibrarySourceFilter {
+  connector: string;
+  scope: { id: string; name: string } | null;
+}
 
 export interface LibraryDocumentFilters {
   query: string;
   status: LibraryStatusFilter;
+  source: LibrarySourceFilter | null;
   department: string | null;
   docType: string | null;
 }
@@ -19,6 +32,7 @@ export interface LibraryDocumentFilters {
 export const NO_LIBRARY_FILTERS: LibraryDocumentFilters = {
   query: "",
   status: "all",
+  source: null,
   department: null,
   docType: null,
 };
@@ -27,6 +41,7 @@ export function hasLibraryFilters(filters: LibraryDocumentFilters): boolean {
   return (
     filters.query.trim().length > 0 ||
     filters.status !== "all" ||
+    filters.source !== null ||
     filters.department !== null ||
     filters.docType !== null
   );
@@ -64,15 +79,18 @@ async function loadPages(
 export function useLibraryDocuments(filters: LibraryDocumentFilters, active: boolean) {
   const { library } = useLibraryServices();
   const query = useDebounced(filters.query.trim());
-  const { status, department, docType } = filters;
+  const { status, source, department, docType } = filters;
+  const connector = source?.connector;
+  const sourceScopeId = source?.scope?.id;
   const input = useMemo<LibraryListInput>(
     () => ({
       ...(query ? { query } : {}),
       ...(status === "starred" ? { starredOnly: true } : status === "all" ? {} : { status }),
+      ...(sourceScopeId ? { sourceScopeId } : connector ? { connector } : {}),
       ...(department ? { department } : {}),
       ...(docType ? { docType } : {}),
     }),
-    [department, docType, query, status],
+    [connector, department, docType, query, sourceScopeId, status],
   );
   const [expanded, setExpanded] = useState({ input, wanted: PAGE_SIZE });
   // 换了条件就从第一页开始。

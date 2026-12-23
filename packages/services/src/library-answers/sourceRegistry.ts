@@ -1,4 +1,9 @@
-import type { LibraryCitation, LibraryDocument, LibraryPoint } from "@mcode/shared";
+import type {
+  LibraryCitation,
+  LibraryDocument,
+  LibraryPoint,
+  LibraryRemoteInfo,
+} from "@mcode/shared";
 import { clipText } from "./resultText.js";
 
 export const MAX_QUOTE_CHARS = 300;
@@ -7,7 +12,7 @@ export const MAX_QUOTE_CHARS = 300;
 export type SourceDocument = Pick<
   LibraryDocument,
   "id" | "title" | "sourceUrl" | "sourceState" | "sourceModifiedAt"
->;
+> & { remote: Pick<LibraryRemoteInfo, "connector"> | null };
 
 export interface AnswerSource {
   documentId: string;
@@ -36,6 +41,7 @@ export class SourceRegistry {
   private readonly documents = new Map<string, SourceDocument>();
   private readonly documentIdByLabel = new Map<string, string>();
   private readonly labelByDocumentId = new Map<string, string>();
+  private readonly partlyRead = new Set<string>();
 
   addPoint(document: SourceDocument, point: LibraryPoint): string {
     const quotes = quoteLines(point.quote ?? "");
@@ -62,6 +68,15 @@ export class SourceRegistry {
     return label;
   }
 
+  /** 统计过、但没有读全的表。答案下面要写明，不只靠模型自己说。 */
+  markPartlyRead(document: SourceDocument, table: string): void {
+    this.partlyRead.add(JSON.stringify([document.id, table]));
+  }
+
+  get partlyReadTables(): number {
+    return this.partlyRead.size;
+  }
+
   /** 从新到旧登记：同一条出处在几轮里都有时，以最近一轮为准。 */
   addEarlier(turnId: string, citation: LibraryCitation): void {
     const document = this.document(citation.documentId) ?? {
@@ -70,6 +85,7 @@ export class SourceRegistry {
       sourceUrl: citation.sourceUrl,
       sourceState: citation.sourceState,
       sourceModifiedAt: citation.sourceModifiedAt,
+      remote: citation.connector === undefined ? null : { connector: citation.connector },
     };
     const label = this.place(document, citation, quoteLines(citation.quote ?? ""));
     this.labelByCitation.set(`${turnId}/${citation.index}`, label);

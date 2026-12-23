@@ -18,25 +18,49 @@ import { oneLine } from "./resultText.js";
 const TITLE_CHARS = 40;
 
 const count = z.int().min(0);
+/** 4.4.0 只认识 sourceState 的前三种，遇到别的会把整轮的出处都丢掉，所以多出来的另存一项。 */
 const citationsSchema: z.ZodType<LibraryCitation[]> = z.array(
-  z.object({
-    index: z.int().min(1),
-    documentId: z.string(),
-    title: z.string(),
-    section: z.string().nullable(),
-    anchor: z.string().nullable(),
-    quote: z.string().nullable(),
-    sourceUrl: z.string().nullable(),
-    verified: z.boolean(),
-    sourceState: z.enum(["current", "changed", "missing"]),
-    sourceModifiedAt: z.number(),
-  }),
+  z
+    .object({
+      index: z.int().min(1),
+      documentId: z.string(),
+      title: z.string(),
+      section: z.string().nullable(),
+      anchor: z.string().nullable(),
+      quote: z.string().nullable(),
+      sourceUrl: z.string().nullable(),
+      connector: z.string().optional(),
+      verified: z.boolean(),
+      sourceState: z.enum(["current", "changed", "missing"]),
+      remoteState: z.enum(["no-access", "detached"]).optional(),
+      sourceModifiedAt: z.number(),
+    })
+    .transform(({ remoteState, ...citation }) => ({
+      ...citation,
+      sourceState: remoteState ?? citation.sourceState,
+    })),
 );
+
+/** 旧版本读到的是意思最接近的一种。 */
+function toStoredCitation(citation: LibraryCitation) {
+  const { sourceState } = citation;
+  if (sourceState === "no-access")
+    return { ...citation, sourceState: "missing", remoteState: sourceState };
+  if (sourceState === "detached")
+    return { ...citation, sourceState: "changed", remoteState: sourceState };
+  return citation;
+}
+
+/** 从 listed 往后是有了在线文档以后加的，更早的记录里没有。 */
 const coverageSchema: z.ZodType<LibraryCoverage> = z.object({
   documents: count,
   notReady: count,
   missing: count,
   changed: count,
+  listed: count.default(0),
+  noAccess: count.default(0),
+  offlineConnectors: z.array(z.string()).default([]),
+  incompleteTables: count.optional(),
 });
 const issueSchema: z.ZodType<LibraryIssue> = z.object({
   code: z.string().transform((code) => code as LibraryIssueCode),
@@ -205,7 +229,9 @@ export class AnswerStore {
           now,
           status: result.status,
           answer: result.status === "done" ? result.answer : "",
-          citations: JSON.stringify(result.status === "done" ? result.citations : []),
+          citations: JSON.stringify(
+            result.status === "done" ? result.citations.map(toStoredCitation) : [],
+          ),
           coverage: result.status === "done" ? JSON.stringify(result.coverage) : null,
           issue: "issue" in result && result.issue ? JSON.stringify(result.issue) : null,
           model: result.status === "done" ? JSON.stringify(result.model) : null,

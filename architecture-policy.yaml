@@ -2181,6 +2181,7 @@ modules:
       - packages/services/src/library/index.ts
       - packages/services/src/library/contract.ts
       - packages/services/src/library/catalog.ts
+      - packages/services/src/library/remote.ts
     layers:
       adapters: .
     owner: library
@@ -2208,6 +2209,8 @@ modules:
       - library-shared
       - library-service
       - library-answers
+      - connectors-ui
+      - panel-kit
       - services
       - shared
       - ui
@@ -2217,6 +2220,102 @@ modules:
     layers:
       adapters: .
     owner: library
+  # panel-kit：资料库、连接、收件箱共用的小组件和读取方式
+  - id: panel-kit
+    roots:
+      - packages/ui/src/panel-kit
+    managed: true
+    requires:
+      - services
+      - ui
+    publicEntrypoints:
+      - packages/ui/src/panel-kit/index.ts
+      - packages/ui/src/panel-kit/contract.ts
+    layers:
+      adapters: .
+    owner: ui
+  # 连接器（docs/connectors/2026-12-23-connectors-spec.md）：账号与同步、钉钉、飞书、界面
+  - id: connectors-shared
+    roots:
+      - packages/shared/src/connectors
+    managed: true
+    requires: []
+    publicEntrypoints:
+      - packages/shared/src/connectors/index.ts
+      - packages/shared/src/connectors/contract.ts
+    layers:
+      contract: .
+    owner: connectors
+  - id: connectors-service
+    roots:
+      - packages/services/src/connectors
+    managed: true
+    requires:
+      - connectors-shared
+      - library-shared
+      - library-service
+      - services
+      - shared
+      - sqlite-migrations
+    publicEntrypoints:
+      - packages/services/src/connectors/index.ts
+      - packages/services/src/connectors/contract.ts
+      - packages/services/src/connectors/driver.ts
+      - packages/services/src/connectors/driverKit.ts
+    layers:
+      adapters: .
+    owner: connectors
+  - id: connector-dingtalk
+    roots:
+      - packages/services/src/connector-dingtalk
+    managed: true
+    requires:
+      - connectors-shared
+      - connectors-service
+      - library-shared
+      - library-service
+      - services
+      - shared
+    publicEntrypoints:
+      - packages/services/src/connector-dingtalk/index.ts
+      - packages/services/src/connector-dingtalk/contract.ts
+    layers:
+      adapters: .
+    owner: connectors
+  - id: connector-feishu
+    roots:
+      - packages/services/src/connector-feishu
+    managed: true
+    requires:
+      - connectors-shared
+      - connectors-service
+      - library-shared
+      - library-service
+      - services
+      - shared
+    publicEntrypoints:
+      - packages/services/src/connector-feishu/index.ts
+      - packages/services/src/connector-feishu/contract.ts
+    layers:
+      adapters: .
+    owner: connectors
+  - id: connectors-ui
+    roots:
+      - packages/ui/src/connectors
+    managed: true
+    requires:
+      - connectors-shared
+      - connectors-service
+      - panel-kit
+      - services
+      - shared
+      - ui
+    publicEntrypoints:
+      - packages/ui/src/connectors/index.ts
+      - packages/ui/src/connectors/contract.ts
+    layers:
+      adapters: .
+    owner: connectors
   # web-self-update：Linux Web 在线升级（/api/web-update/*），规则与 scripts/mcode-distribution/self-update.mjs 一致
   - id: web-self-update
     roots:

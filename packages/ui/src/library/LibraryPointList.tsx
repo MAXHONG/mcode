@@ -10,7 +10,7 @@ import {
 import { Button } from "@/components/ui/button.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
-import { LibraryIconButton } from "./LibraryParts.js";
+import { PanelIconButton } from "@/panel-kit/index.js";
 import {
   LibraryPointEditor,
   pointForm,
@@ -43,7 +43,8 @@ export function LibraryPointList({
   documentId: string;
   points: readonly LibraryPoint[];
   onEdit: (edit: LibraryPointEdit) => Promise<boolean>;
-  onOpenOriginal: (anchor: string) => void;
+  /** 原文已经读不到时为 null，不显示“查看原文”。 */
+  onOpenOriginal: ((anchor: string) => void) | null;
 }) {
   const { intl } = useMcodeIntl();
   const requestConfirmation = useConfirmDialog();
@@ -134,7 +135,9 @@ export function LibraryPointList({
                     onEdit={() => edit(point)}
                     onRemove={() => void remove(point)}
                     onOpenOriginal={
-                      point.anchor === null ? null : () => onOpenOriginal(point.anchor!)
+                      point.anchor === null || onOpenOriginal === null
+                        ? null
+                        : () => onOpenOriginal(point.anchor!)
                     }
                   />
                 )}
@@ -177,15 +180,15 @@ function PointRow({
       </div>
       <div className="flex shrink-0">
         {onOpenOriginal ? (
-          <LibraryIconButton
+          <PanelIconButton
             label={text("original")}
             icon={BookOpenTextIcon}
             data-testid={TID_LIBRARY_POINT_ORIGINAL}
             onClick={onOpenOriginal}
           />
         ) : null}
-        <LibraryIconButton label={text("edit")} icon={PencilIcon} onClick={onEdit} />
-        <LibraryIconButton
+        <PanelIconButton label={text("edit")} icon={PencilIcon} onClick={onEdit} />
+        <PanelIconButton
           label={text("remove")}
           icon={Trash2Icon}
           className="hover:text-destructive"

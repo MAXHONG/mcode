@@ -50,6 +50,8 @@ import {
   selectQuickPickConversationTaskIds,
 } from "@/lib/quickPickConversationNavigation.js";
 import {
+  addOpenLibraryListener,
+  addOpenSettingsListener,
   setPendingSettingsPluginIntent,
   setPendingSettingsSection,
   type SettingsSectionId,
@@ -1013,6 +1015,15 @@ export function App({
   useEffect(
     () => addPluginStoreOpenListener(handleOpenPluginStoreForScope),
     [handleOpenPluginStoreForScope],
+  );
+  useEffect(() => addOpenSettingsListener(openSettingsTab), [openSettingsTab]);
+  useEffect(
+    () =>
+      addOpenLibraryListener((target) => {
+        preserveNextSettingsExit();
+        handleOpenLibrary(target);
+      }),
+    [handleOpenLibrary, preserveNextSettingsExit],
   );
   const handleSelectAdjacentConversation = useCallback(
     (direction: "previous" | "next") => {

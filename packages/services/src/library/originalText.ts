@@ -1,4 +1,4 @@
-import { LibraryError, type LibraryOriginalView } from "@mcode/shared";
+import { LibraryError, type LibraryIssue, type LibraryOriginalView } from "@mcode/shared";
 import type { ParsedBlock, ParsedDocument } from "#src/library-parse/contract.js";
 import { findBlockIndex } from "#src/library-parse/index.js";
 import {
@@ -121,6 +121,7 @@ export function originalView(
   }
 
   return {
+    unread: unreadIssue(document),
     section: sectionPath(blocks[origin]),
     blocks: blocks.slice(from, to + 1).map((block, offset) => ({
       anchor: block.anchor,
@@ -132,6 +133,11 @@ export function originalView(
     hasMoreBefore: from > 0,
     hasMoreAfter: to < last,
   };
+}
+
+/** 没读全的原因里，缺了一段正文比有几张图片更要紧。 */
+function unreadIssue({ warnings }: ParsedDocument): LibraryIssue | null {
+  return warnings.find(({ code }) => code === "content-truncated") ?? warnings[0] ?? null;
 }
 
 function viewText(document: ParsedDocument, index: number, anchor: string | null): string {

@@ -1,5 +1,7 @@
 export type * from "./contract.js";
 export type * from "./answers.js";
+export type * from "./originalView.js";
+export type * from "./remoteSource.js";
 export {
   formatLibraryCitationHref,
   parseLibraryCitationHref,
@@ -13,4 +15,5 @@ export {
   LIBRARY_LIMITS,
   libraryFormatOf,
 } from "./limits.js";
+export { plainLabel } from "./plainLabel.js";
 export { isLibraryQuerySource, LIBRARY_QUERY_SOURCES } from "./querySource.js";

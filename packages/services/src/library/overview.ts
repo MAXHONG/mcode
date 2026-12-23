@@ -74,11 +74,12 @@ export function readOverview(
   const counts = db
     .prepare(
       `SELECT COUNT(*) AS total,
-        ${["ready", "queued", "reading", "partial", "failed"]
+        ${["listed", "ready", "queued", "reading", "partial", "failed"]
           .map((status) => `COALESCE(SUM(status = '${status}'), 0) AS ${status}`)
           .join(", ")},
         COALESCE(SUM(source_state = 'changed'), 0) AS changed,
         COALESCE(SUM(source_state = 'missing'), 0) AS missing,
+        COALESCE(SUM(source_state = 'no-access'), 0) AS noAccess,
         COALESCE(SUM(starred), 0) AS starred
       FROM documents`,
     )

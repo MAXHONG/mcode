@@ -11,17 +11,18 @@ import { Button } from "@/components/ui/button.js";
 import { cn } from "@/components/lib/utils.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
-import { formatAttachmentSize } from "@/lib/chatAttachmentMetadata.js";
+import { PanelEmpty, PanelIconButton } from "@/panel-kit/index.js";
 import { LibraryDocumentActions } from "./LibraryDocumentActions.js";
 import { LibraryDocumentCard } from "./LibraryDocumentCard.js";
 import { LibraryDocumentNotice } from "./LibraryDocumentNotice.js";
+import { LibraryDocumentOrigin } from "./LibraryDocumentOrigin.js";
 import { LibraryEditableField } from "./LibraryEditableField.js";
 import { libraryIssueText, useLibraryErrorToast } from "./libraryErrors.js";
-import { formatLibraryDay } from "./libraryFormat.js";
+import { isLibraryOriginalUnreadable } from "./libraryFormat.js";
 import type { LibraryOriginalTarget } from "./LibraryOriginalPanel.js";
-import { LibraryEmpty, LibraryIconButton } from "./LibraryParts.js";
 import { LibraryPointList } from "./LibraryPointList.js";
 import { useLibraryLinks } from "./useLibraryLinks.js";
+import { useLibraryProductName } from "./useLibraryProductName.js";
 import { useLibraryQuery } from "./useLibraryQuery.js";
 import { useLibraryServices } from "./useLibraryServices.js";
 
@@ -43,7 +44,8 @@ export function LibraryDocumentDetail({
   onOpenModels: () => void;
   onOpenOriginal: (target: LibraryOriginalTarget) => void;
 }) {
-  const { intl, locale } = useMcodeIntl();
+  const { intl } = useMcodeIntl();
+  const productName = useLibraryProductName();
   const { library } = useLibraryServices();
   const links = useLibraryLinks();
   const showError = useLibraryErrorToast();
@@ -81,7 +83,7 @@ export function LibraryDocumentDetail({
     </section>
   );
   const backButton = (
-    <LibraryIconButton
+    <PanelIconButton
       label={text("detail.back")}
       icon={ArrowLeftIcon}
       className="-ml-1.5 @3xl/library:hidden"
@@ -97,27 +99,30 @@ export function LibraryDocumentDetail({
           {intl.formatMessage({ id: "common.loading" })}
         </p>
       ) : (
-        <LibraryEmpty
+        <PanelEmpty
           icon={FileXIcon}
           title={issue ? libraryIssueText(intl, issue) : text("detail.removed")}
         >
           <Button type="button" variant="outline" size="lg" className="mt-1" onClick={onBack}>
             {text("detail.back")}
           </Button>
-        </LibraryEmpty>
+        </PanelEmpty>
       ),
     );
   }
 
   const { document, points } = data;
+  const product = document.remote ? productName(document.remote.connector) : null;
   const remove = async () => {
     const confirmed = await requestConfirmation({
       title: intl.formatMessage({ id: "library.detail.removeTitle" }, { title: document.title }),
-      description: text(
-        document.sourceKind === "upload"
-          ? "detail.removeUploadDescription"
-          : "detail.removeLocalDescription",
-      ),
+      description: product
+        ? intl.formatMessage({ id: "library.detail.removeOnlineDescription" }, { product })
+        : text(
+            document.sourceKind === "upload"
+              ? "detail.removeUploadDescription"
+              : "detail.removeLocalDescription",
+          ),
       confirmLabel: text("detail.remove"),
       cancelLabel: intl.formatMessage({ id: "common.cancel" }),
       confirmVariant: "destructive",
@@ -150,21 +155,12 @@ export function LibraryDocumentDetail({
                   {document.title}
                 </h2>
               </LibraryEditableField>
-              <div className="flex min-w-0 flex-wrap gap-x-2 text-ui-sm text-foreground-subtle">
-                <span className="max-w-full break-all">{document.fileName}</span>
-                <span className="shrink-0">{formatAttachmentSize(document.sizeBytes)}</span>
-                {/* 手动导出的文档不会自动更新，日期告诉用户内容新到哪一天。 */}
-                <span className="shrink-0">
-                  {intl.formatMessage(
-                    { id: "library.detail.contentAsOf" },
-                    { date: formatLibraryDay(document.sourceModifiedAt, locale) },
-                  )}
-                </span>
-              </div>
+              <LibraryDocumentOrigin document={document} />
             </div>
           </div>
           <LibraryDocumentActions
             document={document}
+            openUrlLabel={links.urlLabel(document)}
             canOpenFile={links.canOpenFile(document)}
             onOpenOriginal={() => onOpenOriginal({ documentId, anchor: null })}
             onOpenFile={() => void links.openFile(document.sourcePath!)}
@@ -199,7 +195,11 @@ export function LibraryDocumentDetail({
             documentId={documentId}
             points={points}
             onEdit={(edit) => run("point", () => library.editPoint(edit))}
-            onOpenOriginal={(anchor) => onOpenOriginal({ documentId, anchor })}
+            onOpenOriginal={
+              isLibraryOriginalUnreadable(document)
+                ? null
+                : (anchor) => onOpenOriginal({ documentId, anchor })
+            }
           />
         </div>
       </div>
