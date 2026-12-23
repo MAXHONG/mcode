@@ -9985,7 +9985,7 @@ const enUS: Record<string, string> = {
     "This is separate from bots. A bot lets you give Mcode instructions from a chat app; it does not let Mcode read company documents or your messages.",
   "connections.search": "Sign in to company products",
   "connections.searchHint":
-    "Connect DingTalk, Feishu and other products to sync knowledge bases and online documents and receive messages.",
+    "Connect DingTalk, Feishu and other products to sync knowledge bases and online documents and receive messages in the inbox.",
   "connections.loadFailed": "Could not read your connections. {reason}",
   "connections.unavailable.title": "Connections can't be managed here",
   "connections.unavailable.description":
@@ -10052,7 +10052,7 @@ const enUS: Record<string, string> = {
     "Your direct and group messages. The first time covers the last 3 days, then new messages keep coming in. By default only direct messages, mentions of you and replies to you are handled.",
   "connections.feature.stored": "Where it is kept: ",
   "connections.feature.storedDescription":
-    "Only on the computer that runs Mcode, for 30 days by default. Attachments show as names and are not downloaded. Messages are sent to a model only after you choose one in the inbox.",
+    "Only on the computer that runs Mcode, for 30 days by default (unfinished ones for up to 90). Attachments show as names and are not downloaded. Messages are sent to a model only after you choose one in the inbox.",
   "connections.feature.approval": "Who approves: ",
   "connections.feature.send": "Send messages as you",
   "connections.feature.sendDescription":
@@ -10571,7 +10571,7 @@ const enUS: Record<string, string> = {
   "inbox.send.unknown.delivered": "It was sent",
   "inbox.send.unknown.notDelivered": "It wasn't sent",
   "inbox.send.unavailable":
-    "This account isn't allowed to send. You can write here and copy it over.",
+    "This account isn't allowed to send. Copy your reply over, or add sending in Settings › Connections.",
   "inbox.send.unavailableBecause": "Can't send right now. ",
   "inbox.model.title": "Choose a model for the inbox",
   "inbox.model.description":
@@ -10792,11 +10792,11 @@ const enUS: Record<string, string> = {
   "inbox.settings.other": "Other",
   "inbox.settings.retention": "Keep messages for",
   "inbox.settings.retentionHint":
-    "Stored only on the computer running Mcode and deleted after this. Nothing changes in the original app.",
+    "Stored only on the computer running Mcode and deleted after this. Unfinished ones are kept for up to 90 days. Nothing changes in the original app.",
   "inbox.settings.days": "{count} days",
   "inbox.settings.retentionTitle": "Keep only {days} days?",
   "inbox.settings.retentionConfirm":
-    "Messages older than {days} days are deleted from this computer and can't be restored. Nothing changes in the original app.",
+    "Messages older than {days} days that you've finished with are deleted from this computer and can't be restored. Unfinished ones are kept for up to 90 days. Nothing changes in the original app.",
   "inbox.settings.retentionAction": "Delete older",
   "inbox.settings.notification": "Desktop notifications",
   "inbox.settings.notificationHint":

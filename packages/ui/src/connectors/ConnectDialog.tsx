@@ -50,14 +50,16 @@ export function ConnectDialog({
         </DialogDescription>
       </DialogHeader>
       <DialogScroll>
-        {current && !canAddFeature(connector, current) ? null : (
-          <ConnectorFacts connector={connector} />
-        )}
+        {/* 补授权时先列要选的：说明很长，排在前面会把“发消息”这一项挤到看不见的地方。 */}
+        {current ? null : <ConnectorFacts connector={connector} />}
         <GrantList
           choice={{ connector, account: current, chosen }}
           disabled={pending}
           onChange={setChosen}
         />
+        {current && canAddFeature(connector, current) ? (
+          <ConnectorFacts connector={connector} />
+        ) : null}
       </DialogScroll>
       <DialogFooter className="flex-row flex-wrap items-center justify-end">
         {chosen.size === 0 ? (

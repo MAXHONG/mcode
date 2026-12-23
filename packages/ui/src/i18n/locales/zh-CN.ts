@@ -9393,7 +9393,7 @@ const zhCN: Record<string, string> = {
   "connections.notBots":
     "这里和“机器人”是两回事：机器人是在聊天软件里指挥 Mcode，不会让它读到公司文档和你的消息。",
   "connections.search": "登录公司产品",
-  "connections.searchHint": "连接钉钉、飞书等产品，同步知识库和在线文档，收取消息。",
+  "connections.searchHint": "连接钉钉、飞书等产品，同步知识库和在线文档，把消息收到收件箱。",
   "connections.loadFailed": "没有读到连接的状态。{reason}",
   "connections.unavailable.title": "这里不能管理连接",
   "connections.unavailable.description": "请在运行 Mcode 的电脑上，或它的网页版里打开这个页面。",
@@ -9451,7 +9451,7 @@ const zhCN: Record<string, string> = {
     "你的单聊和群消息。第一次读最近 3 天的，之后持续收取。默认只处理单聊、@你的和回复你的。",
   "connections.feature.stored": "存在哪里：",
   "connections.feature.storedDescription":
-    "只存在运行 Mcode 的这台电脑上，默认保留 30 天。附件只显示名称，不下载。你在收件箱里指定模型之后，消息才会发给那个模型整理。",
+    "只存在运行 Mcode 的这台电脑上，默认保留 30 天，还没处理完的最多留 90 天。附件只显示名称，不下载。你在收件箱里指定模型之后，消息才会发给那个模型整理。",
   "connections.feature.approval": "谁来批准：",
   "connections.feature.send": "以你本人的名义发消息",
   "connections.feature.sendDescription":
@@ -9919,7 +9919,8 @@ const zhCN: Record<string, string> = {
     "{time} 发送时没有收到{product}的结果。为了不发重复，Mcode 不会自动再发。请到{product}里看一眼，再选下面的一项。",
   "inbox.send.unknown.delivered": "已经发出",
   "inbox.send.unknown.notDelivered": "没有发出",
-  "inbox.send.unavailable": "这个账号没有授权发消息，可以写好后复制过去。",
+  "inbox.send.unavailable":
+    "这个账号没有授权发消息。可以写好后复制过去，或到 设置 › 连接 里补授权。",
   "inbox.send.unavailableBecause": "现在不能发送。",
   "inbox.model.title": "给收件箱选一个模型",
   "inbox.model.description": "用来分类、写摘要、列待办和起草回复。不选也能收消息，只是没有这些。",
@@ -10112,11 +10113,12 @@ const zhCN: Record<string, string> = {
   "inbox.settings.limitHint": "今天用了 {used} 次。到上限后照样收消息，第二天接着整理。",
   "inbox.settings.other": "其他",
   "inbox.settings.retention": "消息保留多久",
-  "inbox.settings.retentionHint": "只存在运行 Mcode 的这台电脑上，到期自动删除。平台里的不受影响。",
+  "inbox.settings.retentionHint":
+    "只存在运行 Mcode 的这台电脑上，到期自动删除；还没处理完的最多留 90 天。平台里的不受影响。",
   "inbox.settings.days": "{count} 天",
   "inbox.settings.retentionTitle": "只保留 {days} 天？",
   "inbox.settings.retentionConfirm":
-    "{days} 天以前的消息会从这台电脑上删除，不能恢复。平台里的不受影响。",
+    "{days} 天以前、已经处理完的消息会从这台电脑上删除，不能恢复；还没处理完的最多留 90 天。平台里的不受影响。",
   "inbox.settings.retentionAction": "删除更早的",
   "inbox.settings.notification": "桌面通知",
   "inbox.settings.notificationHint":
