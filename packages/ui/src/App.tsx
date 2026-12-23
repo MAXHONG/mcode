@@ -75,6 +75,7 @@ import { useWorkspaceTerminalTaskNotifications } from "@/hooks/useTaskNotificati
 import { useMarketingTaskCompletionRefresh } from "@/components/marketing-touch/useMarketingTaskCompletionRefresh.js";
 import { useOffPeakTaskNotifications } from "@/hooks/useOffPeakTaskNotifications.js";
 import type { AppProps, WorkspaceMainView } from "@/app-shell/types.js";
+import type { LibraryNavigationTarget } from "@/library/contract.js";
 import type {
   ChatSearchResultHighlightRequest,
   ConversationFindMatchState,
@@ -88,6 +89,7 @@ import {
 } from "@/lib/closeActiveContext.js";
 import { usePaneLayoutStore } from "@/v4/paneLayoutStore.js";
 import { useWorkbenchGroupStore } from "@/v4/workbenchGroupStore.js";
+import type { OpenLibrary } from "@/v4/composer/V4ComposerModeControls.js";
 import type { SavedWorkflowHubTarget } from "@/v4/savedWorkflowHubContext.js";
 import type { SavedWorkflowsOpenTarget } from "@/settings/saved-workflows/SavedWorkflowsSection.js";
 import type { AssistantPreviewCardsAutoOpenRequest } from "@/lib/assistantPreviewCards.js";
@@ -925,6 +927,13 @@ export function App({
     },
     [handleNavigateToTaskMain, onCreateTask, runVisibleWorkspaceCommand, workspaceReadOnlyReason],
   );
+  const [libraryTarget, setLibraryTarget] = useState<LibraryNavigationTarget | null>(null);
+  const libraryTargetSeqRef = useRef(0);
+  const handleOpenLibrary = useCallback<OpenLibrary>((target) => {
+    libraryTargetSeqRef.current += 1;
+    setLibraryTarget(target ? { ...target, key: String(libraryTargetSeqRef.current) } : null);
+    setWorkspaceMainView("library");
+  }, []);
   const { preserveNextSettingsExit } = useWorkspaceMainViewSettingsExit({
     isWorkspaceVisible,
     workspaceMainView,
@@ -1049,9 +1058,16 @@ export function App({
   const handleSelectNextConversation = useCallback(() => {
     handleSelectAdjacentConversation("next");
   }, [handleSelectAdjacentConversation]);
-  const handlePrimaryNavigationBack =
-    workspaceMainView === "plugin-store" ? handleNavigateToTaskMain : handleTaskNavBack;
-  const canPrimaryNavigationBack = workspaceMainView === "plugin-store" || canTaskNavBack;
+  // Bug 原因：收藏夹没有进这两个判断，键盘后退会跳到上一个任务，而标题栏的后退按钮回到对话。
+  // 收藏夹和资料库都不进任务历史，后退统一回到对话。
+  const isOutsideTaskHistory =
+    workspaceMainView === "plugin-store" ||
+    workspaceMainView === "favorites" ||
+    workspaceMainView === "library";
+  const handlePrimaryNavigationBack = isOutsideTaskHistory
+    ? handleNavigateToTaskMain
+    : handleTaskNavBack;
+  const canPrimaryNavigationBack = isOutsideTaskHistory || canTaskNavBack;
   const shellPanelIds = useMemo(() => ["sidebar", "content"], []);
 
   useAppKeyboard({
@@ -1317,6 +1333,8 @@ export function App({
             onOpenAutomationConsumed={handleOpenAutomationConsumed}
             handleOpenAutomations={handleOpenAutomations}
             handleOpenPluginStore={handleOpenPluginStoreForScope}
+            libraryTarget={libraryTarget}
+            handleOpenLibrary={handleOpenLibrary}
             onConnectRemote={onConnectRemote}
             onSelectRemoteProject={onSelectRemoteProject}
             onCancelRemoteProject={onCancelRemoteProject}

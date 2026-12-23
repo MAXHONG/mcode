@@ -286,4 +286,100 @@ describe("workspace generateText streaming aggregation", () => {
     expect(result.text).toBe("fix: commit message");
     expect(boundOptions).toEqual({ maxOutputTokens: 5_000, reasoningLevel: "disabled" });
   });
+
+  describe("library query sources", () => {
+    const selection = { providerId: "test-provider", modelId: "glm-test" };
+    const usage = { inputTokens: 3, outputTokens: 2, totalTokens: 5 };
+
+    it("streams, keeps tool-loop data and marks the request as not recordable", async () => {
+      let request: ModelRequest | undefined;
+      let context: ModelInvocationContext | undefined;
+      const toolCall = {
+        id: "call_1",
+        name: "find_points",
+        input: { terms: ["异常事件"] },
+        blockIndex: 2,
+        providerReplay: { google: { thoughtSignature: "sig" } },
+      };
+      const model = createStreamingModel({
+        onRequest: (value) => {
+          request = value;
+          context = getCurrentModelInvocationContext();
+        },
+        streamEvents: (async function* () {
+          yield { type: "start" };
+          yield { type: "reasoning_start", id: "r1" };
+          yield { type: "reasoning_delta", id: "r1", text: "先查" };
+          yield { type: "reasoning_delta", id: "r1", text: "资料库" };
+          yield {
+            type: "reasoning_end",
+            id: "r1",
+            providerMetadata: { vendor: { signature: "s" } },
+          };
+          yield { type: "text_delta", text: "正在" };
+          yield { type: "text_delta", text: "查找" };
+          yield { type: "tool_call", toolCall };
+          yield { type: "finish", finishReason: "tool-calls", usage };
+        })(),
+      });
+
+      const result = await createRuntimeWithModel(model).generateWorkspaceText({
+        selection,
+        messages: [{ role: "user", content: "11 月有多少起异常事件" }],
+        tools: [{ name: "find_points", description: "查要点", inputSchema: { type: "object" } }],
+        querySource: "library_answer",
+        maxOutputTokens: 2_000,
+      });
+
+      expect(result).toMatchObject({
+        text: "正在查找",
+        finishReason: "tool-calls",
+        usage,
+        toolCalls: [toolCall],
+        reasoning: [{ text: "先查资料库", providerOptions: { vendor: { signature: "s" } } }],
+      });
+      expect(request?.options).toEqual({ maxOutputTokens: 2_000 });
+      expect(context?.metadata).toMatchObject({
+        querySource: "library_answer",
+        skipTranscript: true,
+        withholdErrorText: true,
+      });
+    });
+
+    it("does not return reasoning when the request has no tools", async () => {
+      const model = createStreamingModel({
+        streamEvents: (async function* () {
+          yield { type: "reasoning_delta", id: "r1", text: "思考" };
+          yield { type: "text_delta", text: "{}" };
+          yield { type: "finish", finishReason: "stop", usage };
+        })(),
+      });
+      const result = await createRuntimeWithModel(model).generateWorkspaceText({
+        selection,
+        prompt: "整理文档",
+        querySource: "library_document_read",
+        maxOutputTokens: 2_000,
+      });
+      expect(result.text).toBe("{}");
+      expect(result).not.toHaveProperty("reasoning");
+      expect(result).not.toHaveProperty("toolCalls");
+    });
+
+    it.each(["error-event", "no-finish"])("rejects a partial answer after %s", async (failure) => {
+      const model = createStreamingModel({
+        streamEvents: (async function* () {
+          yield { type: "text_delta", text: "共 3 起" };
+          if (failure === "error-event") yield { type: "error", error: new Error("reset") };
+        })(),
+      });
+      await expect(
+        createRuntimeWithModel(model).generateWorkspaceText({
+          selection,
+          prompt: "总结",
+          querySource: "library_answer",
+          maxOutputTokens: 2_000,
+        }),
+      ).rejects.toThrow(failure === "no-finish" ? "finish" : "reset");
+    });
+  });
 });

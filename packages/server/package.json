@@ -12,7 +12,7 @@
     "./web-remote-control/*.js": "./src/web-remote-control/*.ts"
   },
   "scripts": {
-    "dev": "node ../../scripts/build-windows-runtime-host.mjs --if-windows --ensure && tsup --watch --onSuccess 'node dist/entry-http.js'",
+    "dev": "node ../../scripts/build-windows-runtime-host.mjs --if-windows --ensure && tsup --watch",
     "build": "tsup && pnpm run build:remote",
     "build:remote": "tsx build-remote.ts",
     "lint": "oxlint",

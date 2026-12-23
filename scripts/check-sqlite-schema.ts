@@ -10,9 +10,14 @@ import { fileURLToPath } from "node:url";
 import { TaskIndexRepo } from "../packages/services/src/session/taskIndexRepo.js";
 import { AutomationRepo } from "../packages/services/src/session/automationRepo.js";
 import { OffPeakTaskRepo } from "../packages/services/src/session/offPeakTaskRepo.js";
+import { LIBRARY_ANSWERS_MIGRATIONS } from "../packages/services/src/library-answers/answersDatabase.js";
+import { LIBRARY_MIGRATIONS } from "../packages/services/src/library/migrations.js";
 import { getTasksIndexDatabasePath, setDataBaseDir } from "../packages/services/src/paths.js";
 import { SQLITE_MIGRATIONS } from "../apps/mcode-cli/packages/adapters/src/storage/session-store/migrations.js";
-import { sqliteMigrations } from "../packages/shared/src/sqlite-migrations/index.js";
+import {
+  sqliteMigrations,
+  type SqliteMigration,
+} from "../packages/shared/src/sqlite-migrations/index.js";
 import { assertAdditiveSchema, dumpSqliteSchema } from "./sqlite-schema-contract.mjs";
 
 process.chdir(fileURLToPath(new URL("..", import.meta.url)));
@@ -45,6 +50,14 @@ try {
       "apps/mcode-cli/packages/adapters/src/storage/session-store/schema.baseline.sql",
       dumpSqliteSchema(cli),
     ],
+    [
+      "packages/services/src/library/schema.baseline.sql",
+      await migratedSchema("library", LIBRARY_MIGRATIONS),
+    ],
+    [
+      "packages/services/src/library-answers/schema.baseline.sql",
+      await migratedSchema("library_answers", LIBRARY_ANSWERS_MIGRATIONS),
+    ],
   ];
   for (const [path, current] of schemas) {
     // 旧基线来自目标 git 状态；修改本地基线不能绕过只增约束。
@@ -70,4 +83,17 @@ try {
   cli.close();
   setDataBaseDir(null);
   await rm(directory, { recursive: true, force: true });
+}
+
+async function migratedSchema(
+  database: string,
+  migrations: readonly SqliteMigration[],
+): Promise<string> {
+  const db = new DatabaseSync(":memory:");
+  try {
+    await sqliteMigrations.migrate(db, migrations, { database, backupDirectories: [directory] });
+    return dumpSqliteSchema(db);
+  } finally {
+    db.close();
+  }
 }

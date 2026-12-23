@@ -170,9 +170,11 @@ export interface ProjectSidebarProps {
   onOpenAutomations?: () => void;
   onOpenPluginStore?: () => void;
   onOpenFavorites?: () => void;
+  onOpenLibrary?: () => void;
   automationsActive?: boolean;
   pluginStoreActive?: boolean;
   favoritesActive?: boolean;
+  libraryActive?: boolean;
   /** 「插件市场」之后的扩展导航条目（docs/plugins/extension-host.md §16.4）；Shell 提供打开入口。 */
   navPrimarySlot?: import("@/extension-slots/contract.js").NavPrimarySlotHost;
   onFileTreeOpenChange?: (open: boolean) => void;

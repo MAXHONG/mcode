@@ -902,11 +902,17 @@ export const mcodeMcpServerStatusSnapshotSchema = z
     workspaceTrust: workspaceMcpTrustReviewSchema.optional(),
     transport: z.enum(["stdio", "http", "sse"]),
     toolCount: z.number().int().nonnegative(),
-    tools: z.array(z.object({
-      name: z.string(),
-      description: z.string().max(600).optional(),
-      appOnly: z.boolean().optional(),
-    }).strict()).optional(),
+    tools: z
+      .array(
+        z
+          .object({
+            name: z.string(),
+            description: z.string().max(600).optional(),
+            appOnly: z.boolean().optional(),
+          })
+          .strict(),
+      )
+      .optional(),
     scope: z.enum(["user", "workspace", "plugin", "builtin"]).optional(),
     updatedAt: nonEmptyString,
     error: z.string().optional(),
@@ -2581,6 +2587,15 @@ const mcodeWorkspaceModelToolCallSchema = z
     id: nonEmptyString,
     name: nonEmptyString,
     input: z.unknown(),
+    /** 厂商要求随下一次请求原样带回的数据（如 Gemini 的思考签名）；调用方只保存、不解读。 */
+    providerReplay: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
+/** 多轮工具调用时必须随 assistant 消息带回，否则部分思考模型会拒绝下一次请求。 */
+const mcodeWorkspaceModelReasoningSchema = z
+  .object({
+    text: z.string(),
+    providerOptions: z.record(z.string(), z.unknown()).optional(),
   })
   .strict();
 const mcodeWorkspaceModelMessageSchema = z.discriminatedUnion("role", [
@@ -2591,6 +2606,7 @@ const mcodeWorkspaceModelMessageSchema = z.discriminatedUnion("role", [
       role: z.literal("assistant"),
       content: z.string(),
       toolCalls: z.array(mcodeWorkspaceModelToolCallSchema).optional(),
+      reasoning: z.array(mcodeWorkspaceModelReasoningSchema).optional(),
     })
     .strict(),
   z
@@ -2631,6 +2647,8 @@ export const mcodeWorkspaceGenerateTextResultSchema = z
     text: z.string(),
     selection: modelSelectionSchema,
     toolCalls: z.array(mcodeWorkspaceModelToolCallSchema).optional(),
+    /** 只在带工具的请求里返回，供下一次请求带回。 */
+    reasoning: z.array(mcodeWorkspaceModelReasoningSchema).optional(),
     // 可选以兼容仍在运行的旧 app-server；新 CLI 始终返回结构化结束原因。
     finishReason: z.string().optional(),
     usage: z
@@ -4487,8 +4505,7 @@ export const mcodeProtocolMethods = {
   workspaceUpdateOffPeakToolPolicy: "workspace/updateOffPeakToolPolicy",
   // 动态工作流灰度门禁：同 Off-Peak 的同步模式。
   workspaceUpdateDynamicWorkflowPolicy: "workspace/updateDynamicWorkflowPolicy",
-  // LLM 执行面在 CLI，直连不可行；消费仅 services 内部
-  // （commit message），待 v4 workspace 查询/命令面覆盖后移除。
+  // LLM 执行面在 CLI，直连不可行；消费仅 services 内部（commit message、资料库的整理和问答）。
   workspaceGenerateText: "workspace/generateText",
   workspaceCancelGenerateText: "workspace/cancelGenerateText",
   providerTestModelConnectivity: "provider/testModelConnectivity",

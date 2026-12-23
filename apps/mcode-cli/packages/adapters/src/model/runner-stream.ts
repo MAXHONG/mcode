@@ -42,6 +42,7 @@ import {
 import { AiSdkModelAdapterError } from "./errors.js";
 import { canRetryEmptyCompletion, scheduleEmptyCompletionRetry } from "./empty-completion-retry.js";
 import { createStreamTextOptions } from "./runner-options.js";
+import { isPrivateRequest } from "./runner-debug-redaction.js";
 import {
   isDevelopmentModelIOEnv,
   recordStreamTextDebug,
@@ -127,7 +128,8 @@ export async function* runStreamText(input: {
     resolved: input.resolved,
     transport: ModelTransportKindValue.Sse,
   });
-  const recordModelIO = shouldRecordModelIO(input.env);
+  const recordModelIO =
+    input.request.metadata?.skipTranscript !== true && shouldRecordModelIO(input.env);
   const isDev = isDevelopmentModelIOEnv(input.env);
   let requestMessages = input.request.messages;
   let signatureRepairAttempted = false;
@@ -1734,6 +1736,7 @@ function statusPublishOptions(
     logger: input.logger,
     requestStatusSink: input.request.statusSink,
     statusSink: input.statusSink,
+    withholdErrorText: isPrivateRequest(input.request),
     // 本次尝试的准入票据也是它的状态事件汇。
     ...(admission?.ticket === undefined ? {} : { admissionTicket: admission.ticket }),
   };

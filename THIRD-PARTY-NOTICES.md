@@ -2050,6 +2050,8 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 
 - sax@1.6.0 — BlueOak-1.0.0
 
+- saxes@6.0.0 — ISC
+
 - scheduler@0.27.0 — MIT
 
 - semaphore@1.1.0 — MIT
@@ -2358,6 +2360,8 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 
 - xmlbuilder@11.0.1 — MIT
 
+- xmlchars@2.2.0 — MIT
+
 - xss@1.0.15 — MIT
 
 - y18n@4.0.3 — ISC
@@ -2440,6 +2444,8 @@ Some publishers provide only a license identifier or a short README license sect
 
 - @electron-internal/extract-zip@1.0.5: https://registry.npmjs.org/@electron-internal%2fextract-zip/1.0.5
 
+- saxes@6.0.0: https://registry.npmjs.org/saxes/6.0.0
+
 The original import revisions of copied components are not recorded in the current checkout. Pinned license references below do not establish the original copy revision. They cover upstream-derived portions only; local adaptations do not change the upstream terms.
 
 ## Copied source and assets
@@ -2517,6 +2523,65 @@ Electron/Chromium target-specific notices are shipped separately under Resources
 - chokidar@4.0.3: modified by Mcode; the changes are recorded in patches/chokidar@4.0.3.patch in the source repository.
 
 ## License and NOTICE texts
+
+### Notice 148eaf438717bf16073c763d916e8df9cbe6c9ef414847ca2729a034da13c326
+
+- saxes@6.0.0: https://registry.npmjs.org/saxes/6.0.0
+
+
+
+````text
+saxes@6.0.0
+Publisher-declared license: ISC
+Evidence: https://registry.npmjs.org/saxes/6.0.0
+The published package/upstream snapshot did not supply a separate copyright notice.
+No copyright holder or year has been inferred from the npm author field.
+The following is the standard license text, not a claim that an upstream LICENSE file was published.
+
+ISC License
+
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY
+AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM
+LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR
+OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+PERFORMANCE OF THIS SOFTWARE.
+
+````
+
+### Notice 45d196313c2647d313cc65ca9b093d2d6974b64d35ee7346f2c60c9d518dff2c
+
+- xmlchars@2.2.0: LICENSE
+
+
+
+````text
+Copyright Louis-Dominique Dubeau and contributors to xmlchars
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+````
 
 ### Notice 6ed4f049cce59e05197d585bdf8a39980b45d546d6ea718ee344555f3a867c3a
 

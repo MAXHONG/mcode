@@ -1,0 +1,34 @@
+import { useCallback } from "react";
+import type { LibraryDocument } from "@mcode/shared";
+import { toast } from "@/components/ui/toast.js";
+import { useOptionalPlatform } from "@/hooks/usePlatform.js";
+import { useMcodeIntl } from "@/i18n/IntlProvider.js";
+import { isLibrarySourceUrl } from "./libraryFormat.js";
+
+/** 打开原文件和来源链接。原文件只有桌面能打开：网页看到的路径在运行 mcode 的电脑上。 */
+export function useLibraryLinks() {
+  const { intl } = useMcodeIntl();
+  const platform = useOptionalPlatform();
+
+  const openUrl = useCallback(
+    (url: string) => {
+      if (isLibrarySourceUrl(url)) platform?.openExternal(url);
+    },
+    [platform],
+  );
+  const openFile = useCallback(
+    async (path: string) => {
+      const result = await platform?.openExternalFile?.(path).catch(() => ({ success: false }));
+      if (!result?.success)
+        toast(intl.formatMessage({ id: "library.original.openFailed" }), { variant: "warning" });
+    },
+    [intl, platform],
+  );
+  const canOpenFile = useCallback(
+    (document: Pick<LibraryDocument, "sourcePath" | "sourceState">) =>
+      Boolean(platform?.canOpenLocalFiles && platform.openExternalFile && document.sourcePath) &&
+      document.sourceState !== "missing",
+    [platform],
+  );
+  return { openUrl, openFile, canOpenFile };
+}

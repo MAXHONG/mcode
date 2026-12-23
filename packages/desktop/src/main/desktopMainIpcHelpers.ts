@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { realpath } from "node:fs/promises";
-import { normalize } from "node:path";
+import { extname, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { BrowserWindow } from "electron";
 import { shell } from "electron";
@@ -38,7 +38,7 @@ export async function openPathInDefaultApp(
   const trimmed = typeof rawPath === "string" ? rawPath.trim() : "";
   if (!trimmed) {
     const error = "empty path";
-    logger.warn("[open-external] 本地文件打开失败", { path: rawPath, error });
+    logger.warn("[open-external] 本地文件打开失败", { error });
     return { success: false, error };
   }
 
@@ -50,23 +50,30 @@ export async function openPathInDefaultApp(
     // 路径不存在或无法解析时仍尝试用规范化后的原路径，让系统返回更具体的错误。
   }
 
+  // 文件名和路径可能就是公司信息（资料库的原文也从这里打开），日志只记扩展名。
+  const extension = extname(target).toLowerCase();
+  const withoutPath = (text: string) => text.replaceAll(target, "<path>");
+
   // 系统默认打开会直接执行 .terminal/.command/.bat 等文件；先让用户确认。取消不是失败。
   if ((await isExecutableFilePath(target)) && !(await confirmExecutableOpen(target))) {
-    logger.info?.("[open-external] 用户取消打开可执行类文件", { path: target });
+    logger.info?.("[open-external] 用户取消打开可执行类文件", { extension });
     return { success: true, cancelled: true };
   }
 
   try {
     const error = await shell.openPath(target);
     if (error) {
-      logger.warn("[open-external] 本地文件打开失败", { path: target, error });
+      logger.warn("[open-external] 本地文件打开失败", { extension, error: withoutPath(error) });
       return { success: false, error };
     }
-    logger.info?.("[open-external] 本地文件打开成功", { path: target });
+    logger.info?.("[open-external] 本地文件打开成功", { extension });
     return { success: true };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    logger.warn("[open-external] 本地文件打开失败", { path: target, error: message });
+    logger.warn("[open-external] 本地文件打开失败", {
+      extension,
+      error: withoutPath(message),
+    });
     return { success: false, error: message };
   }
 }

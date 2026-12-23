@@ -52,6 +52,7 @@ export const DEFAULT_E2E_DESKTOP_BUILD_INPUTS = [
   "tsconfig.base.json",
   "packages/desktop/scripts/build-metadata.mjs",
   "scripts/builtin-provider-config.mjs",
+  "scripts/library-parse-worker.mjs",
   "config/provider/mcode-builtin.json",
   "config/provider/mcode-builtin.test.json",
   "packages/provider-node/src/mcode-builtin-release.ts",

@@ -7,6 +7,9 @@ import { resolveDesktopProductFlavor } from "./scripts/desktop-product-identity.
 const { copyGenUiRuntimeAssets } = await import(
   pathToFileURL(resolve(import.meta.dirname, "scripts/gen-ui-runtime-assets.mjs")).href
 );
+const { libraryParseWorkerConfig } = await import(
+  pathToFileURL(resolve(import.meta.dirname, "../../scripts/library-parse-worker.mjs")).href
+);
 // tsup 会先打包配置文件；动态加载构建工具，避免其 import.meta.dirname 被重定位到 desktop。
 const { loadBuiltinProviderConfig } = await import(
   pathToFileURL(resolve(import.meta.dirname, "../../scripts/builtin-provider-config.mjs")).href
@@ -382,6 +385,18 @@ export default defineConfig([
       options.chunkNames = "host/chunk-[hash]";
     },
     onSuccess: createDevReadyMarkerHook("host"),
+    ...desktopTsupBundleSecurityOptions,
+  },
+  {
+    // 资料库解析线程，与 host/tasksStorageWorker 同级，由 host 用 new Worker(new URL()) 启动。
+    ...libraryParseWorkerConfig({
+      entryName: "host/libraryParseWorker",
+      outDir: resolve(import.meta.dirname, "out"),
+    }),
+    define: createSharedDefines(),
+    esbuildOptions(options) {
+      applyDesktopTsupEsbuildSecurityOptions(options);
+    },
     ...desktopTsupBundleSecurityOptions,
   },
   {

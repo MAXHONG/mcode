@@ -1,6 +1,8 @@
 import type { DraftPluginUiOpenRequest } from "@/plugin-ui/contract.js";
 import type { FavoriteEntry } from "@mcode/shared";
 import { FavoritesPage } from "@/favorites/index.js";
+import { LibraryPage } from "@/library/index.js";
+import { OpenLibraryProvider } from "@/v4/composer/V4ComposerModeControls.js";
 import { usePaneLayoutStore } from "@/v4/paneLayoutStore.js";
 import { useWorkbenchGroupStore } from "@/v4/workbenchGroupStore.js";
 /* eslint-disable max-lines -- workspace shell 当前集中编排 sidebar、chat、terminal 和 browser pane 的布局联动，先保持单文件收口，避免为满足行数限制打散关键布局状态。*/
@@ -325,6 +327,8 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
   onOpenAutomationConsumed,
   handleOpenAutomations,
   handleOpenPluginStore,
+  libraryTarget,
+  handleOpenLibrary,
   onConnectRemote,
   onSelectRemoteProject,
   onCancelRemoteProject,
@@ -1289,11 +1293,16 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
     [activeTaskId, handleOpenDraftPluginUi, showChatMainView],
   );
   const primaryNavigationBack =
-    workspaceMainView === "plugin-store" || workspaceMainView === "favorites"
+    workspaceMainView === "plugin-store" ||
+    workspaceMainView === "favorites" ||
+    workspaceMainView === "library"
       ? showChatMainView
       : handleTaskNavBack;
   const canPrimaryNavigationBack =
-    workspaceMainView === "plugin-store" || workspaceMainView === "favorites" || canTaskNavBack;
+    workspaceMainView === "plugin-store" ||
+    workspaceMainView === "favorites" ||
+    workspaceMainView === "library" ||
+    canTaskNavBack;
   const handleOpenFavorites = useCallback(() => {
     if (isWebRemoteControlShell) return;
     onWorkspaceMainViewChange("favorites");
@@ -1303,10 +1312,11 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       isWebRemoteControlShell &&
       (workspaceMainView === "automations" ||
         workspaceMainView === "plugin-store" ||
-        workspaceMainView === "favorites")
+        workspaceMainView === "favorites" ||
+        workspaceMainView === "library")
     ) {
       // 修复原因：手机远控复用桌面 shell 时可能保留上一次主视图状态；
-      // 远控不承载 Automations/PluginStore/Favorites，必须立即回落到聊天页。
+      // 远控不承载 Automations/PluginStore/Favorites/Library，必须立即回落到聊天页。
       onWorkspaceMainViewChange("chat");
     }
   }, [isWebRemoteControlShell, onWorkspaceMainViewChange, workspaceMainView]);
@@ -1676,6 +1686,9 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
   const draftWorktree = useMcodeSessionStore(
     (state) => state.getWorkspaceState(workspaceAbsPath, workspaceIdentity).draftWorktree ?? null,
   );
+  const draftLibraryEnabled = useMcodeSessionStore((state) =>
+    Boolean(state.getWorkspaceState(workspaceAbsPath, workspaceIdentity).draftLibraryEnabled),
+  );
   const setDraftWorktree = useMcodeSessionStore((state) => state.setDraftWorktree);
   const draftWorktreeCallbacks = useMemo(
     () => createDraftWorktreeCallbacks(setDraftWorktree, workspaceAbsPath, workspaceIdentity),
@@ -1805,7 +1818,8 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
           <WorktreeToggle
             className="ml-auto"
             checked={Boolean(draftWorktree)}
-            disabled={!worktreeSupport.available}
+            // 公司资料提问不在本机运行任务，开着时 worktree 没有意义；勾选保留到关闭之后。
+            disabled={!worktreeSupport.available || draftLibraryEnabled}
             onCheckedChange={draftWorktreeCallbacks.onCheckedChange}
           />
         ) : null}
@@ -1833,6 +1847,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       worktreeSupport.available,
       worktreeSupport.visible,
       draftWorktree,
+      draftLibraryEnabled,
       draftProjectId,
       draftWorktreeCallbacks,
     ],
@@ -2148,7 +2163,8 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
   const shouldRenderMainViewHeader =
     workspaceMainView !== "automations" &&
     workspaceMainView !== "plugin-store" &&
-    workspaceMainView !== "favorites";
+    workspaceMainView !== "favorites" &&
+    workspaceMainView !== "library";
   const shouldRenderWorkspaceHeader =
     shouldRenderMainViewHeader && (activeTaskId !== null || isDesktop);
   // 修复原因：ErrorBoundary resetKeys 的数组如果每次 render 都重新创建，
@@ -2223,6 +2239,8 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       pluginStoreActive={workspaceMainView === "plugin-store"}
       onOpenFavorites={handleOpenFavorites}
       favoritesActive={workspaceMainView === "favorites"}
+      onOpenLibrary={handleOpenLibrary}
+      libraryActive={workspaceMainView === "library"}
       navPrimarySlot={navPrimarySlot}
       // 桌面没有 mobile 导航动作；内联包装曾让右侧开关穿透侧栏 memo，重复渲染全部项目。
       onWebRemoteTaskOpen={
@@ -2244,6 +2262,29 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       }
     />
   );
+
+  // 与收藏夹共用同一外壳，保证桌面拖拽区、侧栏收起时的标题留白和自绘窗控都在。
+  const libraryMainView =
+    workspaceMainView === "library" && !isWebRemoteControlShell ? (
+      <main className="flex h-full min-h-0 flex-1 flex-col bg-background">
+        <AutomationsMainBreadcrumbFrame
+          isDesktop={Boolean(isDesktop)}
+          leadingInsetClassName={topOverlayLeadingInsetClassName}
+          showWindowControls={usesInlineWindowControls}
+          sectionLabel={intl.formatMessage({ id: "library.nav.title" })}
+          ariaLabel={intl.formatMessage({ id: "settings.breadcrumbLabel" })}
+        >
+          <ScopedErrorBoundary
+            scope="library-main"
+            resetKeys={workspaceOnlyResetKeys}
+            variant="panel"
+            className="min-h-0 flex-1"
+          >
+            <LibraryPage isDesktop={Boolean(isDesktop)} target={libraryTarget} />
+          </ScopedErrorBoundary>
+        </AutomationsMainBreadcrumbFrame>
+      </main>
+    ) : null;
 
   // 断点切换曾卸载查看 Reporter，伪造离开后返回并清掉手动未读。
   // 同一 Shell 持有查看与手机导航，只替换布局内容；真实 Home/后台仍立即撤销查看。
@@ -2431,6 +2472,8 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                 />
               </AutomationsMainBreadcrumbFrame>
             </main>
+          ) : libraryMainView ? (
+            libraryMainView
           ) : (
             <div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col">
               {/* Bugfix: 手机远控聊天页中间层必须继续提供 flex 高度链。
@@ -2897,6 +2940,8 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                               />
                             </AutomationsMainBreadcrumbFrame>
                           </main>
+                        ) : libraryMainView ? (
+                          libraryMainView
                         ) : (
                           <main className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden">
                             {renderChatFindDialog()}
@@ -2995,7 +3040,8 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                   {isWebRemoteControlShell ||
                   (workspaceMainView !== "automations" &&
                     workspaceMainView !== "plugin-store" &&
-                    workspaceMainView !== "favorites") ? (
+                    workspaceMainView !== "favorites" &&
+                    workspaceMainView !== "library") ? (
                     <AnimatedTerminalPanel
                       frameClassName={cn(
                         isSidePaneVisible
@@ -3093,7 +3139,11 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       isWindowsDesktop={isWindowsDesktop}
       headerTestId={TID_APP_HEADER}
     >
-      {isWebRemoteControlShell ? renderRemoteShell(wideContent) : wideContent}
+      {isWebRemoteControlShell ? (
+        renderRemoteShell(wideContent)
+      ) : (
+        <OpenLibraryProvider value={handleOpenLibrary}>{wideContent}</OpenLibraryProvider>
+      )}
     </DesktopWindowFrame>
   );
 });

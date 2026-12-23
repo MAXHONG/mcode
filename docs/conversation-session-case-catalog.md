@@ -6196,7 +6196,7 @@ Candidate: `conversation-session/manual-review/pending/conversation-session-prei
 ### 远控侧栏主导航边界（2026-10-29）
 
 - RSNAV01（accepted / pending）：390/1024px、深浅主题、中英文，home-only 与 workspace bridge 的首次连接、切换设备和刷新后，自动化及插件市场入口均不存在；设备切换、新建任务保留。复用 `packages/web/test/e2e/remote-control/projects/manual-review/pending/remote-device-switch.mjs`。
-- SNAV01（accepted / formal）：桌面深浅主题、中英文，自动化及插件市场入口均可见，点击后目标导航保持选中，新建任务保留。候选 `packages/desktop/test/e2e/ui-shell/navigation/sidebar-primary-navigation.test.ts`。
+- SNAV01（accepted / formal）：桌面深浅主题、中英文，自动化、插件市场及资料库入口均可见，点击后目标导航保持选中，新建任务保留。候选 `packages/desktop/test/e2e/ui-shell/navigation/sidebar-primary-navigation.test.ts`。
 
 规格：`docs/web-remote-control/mobile-task-home-design.md`。本组不扩大远控能力，不改变桌面导航或 continuous/replayable 边界；不计入 formal / Docker 准入。
 

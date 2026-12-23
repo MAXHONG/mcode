@@ -61,6 +61,7 @@ async function main(): Promise<void> {
       sourceServerId: serverId,
       zcodeBuiltinProviderConfigFilePath,
       providerProvisioningTargetEnabled: Boolean(authToken),
+      libraryParseWorkerUrl: new URL("./library-parse-worker.js", import.meta.url),
     });
 
   // 手机扫码远控：默认随 Web 版启用；MCODE_WEB_REMOTE_CONTROL=0 关闭。

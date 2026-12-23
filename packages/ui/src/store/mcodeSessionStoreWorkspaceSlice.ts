@@ -487,6 +487,21 @@ export function createWorkspaceSlice(set: SetFn) {
       );
     },
 
+    setDraftLibraryEnabled: (
+      workspacePath: string,
+      enabled: boolean,
+      workspaceIdentity?: string,
+    ) => {
+      set((state) =>
+        updateWorkspaceState(
+          state,
+          workspacePath,
+          (current) => ({ ...current, draftLibraryEnabled: enabled }),
+          workspaceIdentity,
+        ),
+      );
+    },
+
     beginWorktreeHandoff: (
       workspacePath: string,
       handoff: { sessionId: string; creation: ManagedWorktreeCreation },
@@ -618,6 +633,7 @@ export function createWorkspaceSlice(set: SetFn) {
               draftTaskGroupId: options?.taskGroupId,
               // 新草稿默认在本地运行，也不再展示之前的 worktree 创建记录（§3.2）。
               draftWorktree: null,
+              draftLibraryEnabled: false,
               draftWorktreeCreationId: null,
               // 同 cwd 可属于多个项目；换项目不能复用前一个项目的预热 runtime 目录范围。
               draftRuntimeInvalidationVersion:

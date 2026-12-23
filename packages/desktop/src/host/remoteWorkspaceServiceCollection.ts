@@ -38,6 +38,10 @@ import {
   IHooksService,
   IMemoryService,
   IFavoritesService,
+  ILibraryAnswerService,
+  ILibraryService,
+  LIBRARY_ANSWERS_BROADCAST_CHANNEL,
+  LIBRARY_BROADCAST_CHANNEL,
   IOutputStyleService,
   ISettingsSyncService,
   IProjectService,
@@ -109,6 +113,13 @@ export const REMOTE_WORKSPACE_RPC_REGISTRATIONS = [
 ] as const satisfies readonly [keyof IServiceAccessor, ServiceDescriptor<unknown>][];
 
 const conversationShareLog = createServiceLogger("conversation-share");
+
+/** 状态归本机 Host 所有的广播；远程工作区也从本机收发，其余频道仍走远端。 */
+const CONTROLLER_BROADCAST_CHANNELS: ReadonlySet<string> = new Set([
+  "state:task-groups",
+  LIBRARY_BROADCAST_CHANNEL,
+  LIBRARY_ANSWERS_BROADCAST_CHANNEL,
+]);
 
 function createUnsupportedRemoteConversationShareService(): IConversationShareService {
   return createUnsupportedConversationShareService({
@@ -276,6 +287,11 @@ export function createServerRemoteWorkspaceServiceCollection(params: {
       }),
     );
   }
+  // 资料库只在用户自己的电脑上，远程工作区沿用同一个实例，不能再建第二份队列和数据库连接。
+  const library = params.sourceServices?.getOptional(ILibraryService);
+  const libraryAnswers = params.sourceServices?.getOptional(ILibraryAnswerService);
+  if (library) services.register(ILibraryService, library);
+  if (libraryAnswers) services.register(ILibraryAnswerService, libraryAnswers);
   const controllerGroups = params.sourceServices?.getOptional(ITaskGroupService);
   const controllerBroadcast = params.sourceServices?.getOptional(IBroadcastService);
   if (controllerGroups) services.register(ITaskGroupService, controllerGroups);
@@ -283,19 +299,20 @@ export function createServerRemoteWorkspaceServiceCollection(params: {
     const remoteBroadcast = params.connectionServices.broadcastService;
     services.register(IBroadcastService, {
       send: (message) =>
-        (message.channel === "state:task-groups" ? controllerBroadcast : remoteBroadcast).send(
-          message,
-        ),
+        (CONTROLLER_BROADCAST_CHANNELS.has(message.channel)
+          ? controllerBroadcast
+          : remoteBroadcast
+        ).send(message),
       acquireClaim: (key) => remoteBroadcast.acquireClaim(key),
       commitClaim: (lease) => remoteBroadcast.commitClaim(lease),
       releaseClaim: (lease) => remoteBroadcast.releaseClaim(lease),
       tryClaim: (key) => remoteBroadcast.tryClaim(key),
       onMessage: (listener) => {
         const remote = remoteBroadcast.onMessage((event) => {
-          if (event.channel !== "state:task-groups") listener(event);
+          if (!CONTROLLER_BROADCAST_CHANNELS.has(event.channel)) listener(event);
         });
         const local = controllerBroadcast.onMessage((event) => {
-          if (event.channel === "state:task-groups") listener(event);
+          if (CONTROLLER_BROADCAST_CHANNELS.has(event.channel)) listener(event);
         });
         return {
           dispose: () => {

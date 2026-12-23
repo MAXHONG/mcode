@@ -12,6 +12,7 @@ import { offPeakTicketExpiredMessage, resolveOffPeakFailureDecision } from "./of
 import { AiSdkModelAdapterError } from "./errors.js";
 import { resolveAnthropicRequestMetadataUserId } from "./anthropic-request-metadata.js";
 import { createGenerateTextOptions } from "./runner-options.js";
+import { isPrivateRequest } from "./runner-debug-redaction.js";
 import { detectProviderBusinessFinishError } from "./provider-finish-business-error.js";
 import {
   normalizeReasoning,
@@ -680,6 +681,7 @@ function statusPublishOptions(
     logger: input.logger,
     requestStatusSink: input.request.statusSink,
     statusSink: input.statusSink,
+    withholdErrorText: isPrivateRequest(input.request),
     // 本次尝试的准入票据也是它的状态事件汇。
     ...(admission?.ticket === undefined ? {} : { admissionTicket: admission.ticket }),
   };

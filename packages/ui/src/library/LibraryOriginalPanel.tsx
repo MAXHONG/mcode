@@ -1,0 +1,174 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ExternalLinkIcon, FileIcon, FileTextIcon, XIcon } from "lucide-react";
+import type { LibraryDocument, LibraryIssueCode, LibraryOriginalView } from "@mcode/shared";
+import { TID_LIBRARY_ORIGINAL, TID_LIBRARY_ORIGINAL_CLOSE } from "@mcode/shared/test-ids";
+import { Button } from "@/components/ui/button.js";
+import { useMcodeIntl } from "@/i18n/IntlProvider.js";
+import { libraryIssueText, reportLibraryFailure } from "./libraryErrors.js";
+import { formatLibraryDay } from "./libraryFormat.js";
+import { LibraryOriginalBlocks } from "./LibraryOriginalBlocks.js";
+import { LibraryIconButton, LibraryNotice } from "./LibraryParts.js";
+import { useLibraryLinks } from "./useLibraryLinks.js";
+import { useLibraryServices } from "./useLibraryServices.js";
+
+export interface LibraryOriginalTarget {
+  documentId: string;
+  /** null 表示从文档开头看。 */
+  anchor: string | null;
+}
+
+interface OriginalState {
+  target: LibraryOriginalTarget;
+  document: LibraryDocument | null;
+  view: LibraryOriginalView | null;
+  issue: LibraryIssueCode | null;
+}
+
+/**
+ * 原文侧栏：宽屏与内容并排，中等宽度盖在右侧，窄屏占满。
+ * 只在打开时读一次，不随广播重读：每次都要重新解析原文件，整理期间广播很频繁。
+ */
+export function LibraryOriginalPanel({
+  target,
+  onClose,
+  onOpenDocument,
+}: {
+  target: LibraryOriginalTarget;
+  onClose: () => void;
+  /** 已经在这份文档的详情里时为 null。 */
+  onOpenDocument: ((documentId: string) => void) | null;
+}) {
+  const { intl, locale } = useMcodeIntl();
+  const { library } = useLibraryServices();
+  const links = useLibraryLinks();
+  const [state, setState] = useState<OriginalState | null>(null);
+  const panel = useRef<HTMLElement>(null);
+  const opener = useRef<Element | null>(null);
+  const text = (id: string) => intl.formatMessage({ id: `library.original.${id}` });
+
+  useEffect(() => {
+    if (!library) return;
+    let current = true;
+    const { documentId, anchor } = target;
+    void Promise.allSettled([
+      library.getDocument(documentId),
+      library.readOriginal({ documentId, anchor }),
+    ]).then(([detail, view]) => {
+      if (!current) return;
+      setState({
+        target,
+        document: detail.status === "fulfilled" ? (detail.value?.document ?? null) : null,
+        view: view.status === "fulfilled" ? view.value : null,
+        issue: view.status === "rejected" ? reportLibraryFailure("original", view.reason) : null,
+      });
+    });
+    return () => {
+      current = false;
+    };
+  }, [library, target]);
+
+  // 焦点进到侧栏，关闭后回到打开它的出处按钮，键盘用户不会丢失位置。
+  useEffect(() => {
+    const focused = document.activeElement;
+    if (!panel.current?.contains(focused)) opener.current = focused;
+    panel.current?.focus({ preventScroll: true });
+  }, [target]);
+  useEffect(
+    () => () => {
+      if (opener.current instanceof HTMLElement) opener.current.focus({ preventScroll: true });
+    },
+    [],
+  );
+
+  const loaded = state?.target === target ? state : null;
+  useLayoutEffect(() => {
+    if (loaded?.view)
+      panel.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "center" });
+  }, [loaded]);
+
+  const source = loaded?.document ?? null;
+  return (
+    <aside
+      ref={panel}
+      tabIndex={-1}
+      aria-label={text("title")}
+      data-testid={TID_LIBRARY_ORIGINAL}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        event.stopPropagation();
+        onClose();
+      }}
+      className="absolute inset-0 z-20 flex min-h-0 flex-col bg-background outline-none @3xl/library:left-auto @3xl/library:w-96 @3xl/library:border-l @3xl/library:border-border @3xl/library:shadow-md @5xl/library:static @5xl/library:shrink-0 @5xl/library:shadow-none @7xl/library:w-lg"
+    >
+      <header className="flex shrink-0 flex-col gap-2 border-b border-border px-4 py-3">
+        <div className="flex items-start gap-2">
+          <div className="min-w-0 flex-1">
+            <h2 className="line-clamp-2 break-words text-ui-base font-semibold leading-7 text-foreground">
+              {source?.title ?? text("title")}
+            </h2>
+            {loaded?.view?.section ? (
+              <p className="break-words text-ui-sm text-foreground-subtle">{loaded.view.section}</p>
+            ) : null}
+            {source ? (
+              <p className="text-ui-sm text-foreground-subtle">
+                {intl.formatMessage(
+                  { id: "library.detail.contentAsOf" },
+                  { date: formatLibraryDay(source.sourceModifiedAt, locale) },
+                )}
+              </p>
+            ) : null}
+          </div>
+          <LibraryIconButton
+            label={intl.formatMessage({ id: "common.close" })}
+            icon={XIcon}
+            data-testid={TID_LIBRARY_ORIGINAL_CLOSE}
+            onClick={onClose}
+          />
+        </div>
+        {source ? (
+          <div className="flex flex-wrap gap-2">
+            {source.sourceUrl ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => links.openUrl(source.sourceUrl!)}
+              >
+                <ExternalLinkIcon data-icon="inline-start" aria-hidden="true" />
+                {text("openUrl")}
+              </Button>
+            ) : null}
+            {links.canOpenFile(source) ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void links.openFile(source.sourcePath!)}
+              >
+                <FileIcon data-icon="inline-start" aria-hidden="true" />
+                {text("openFile")}
+              </Button>
+            ) : null}
+            {onOpenDocument ? (
+              <Button type="button" variant="outline" onClick={() => onOpenDocument(source.id)}>
+                <FileTextIcon data-icon="inline-start" aria-hidden="true" />
+                {text("openDetail")}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+        {!loaded ? (
+          <p className="text-ui-sm text-foreground-subtle" role="status">
+            {text("loading")}
+          </p>
+        ) : loaded.view ? (
+          <LibraryOriginalBlocks view={loaded.view} />
+        ) : (
+          <LibraryNotice tone="warning" role="alert">
+            {libraryIssueText(intl, loaded.issue ?? "internal")}
+          </LibraryNotice>
+        )}
+      </div>
+    </aside>
+  );
+}

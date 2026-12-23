@@ -96,6 +96,7 @@ export function ChatPromptEditor({
   appSlashCommands,
   extraPlugins,
   enableMentionPanel,
+  enableSlashPanel,
 }: {
   workspacePath: string;
   workspaceIdentity?: string;
@@ -106,6 +107,7 @@ export function ChatPromptEditor({
   syncInitialValueOnMount?: boolean;
   placeholder?: string;
   disabled?: boolean;
+  /** 只停用“+”菜单并说明原因，正文和发送不受影响。 */
   disabledReason?: string;
   submitting?: boolean;
   submitDisabled?: boolean;
@@ -168,6 +170,7 @@ export function ChatPromptEditor({
   appSlashCommands?: readonly AppSlashCommand[];
   /** mention 面板开关（透传 LexicalChatInput）。 */
   enableMentionPanel?: boolean;
+  enableSlashPanel?: boolean;
   /** 额外挂进编辑器的 Lexical 插件（透传 LexicalChatInput）。 */
   extraPlugins?: ReactNode;
 }) {
@@ -386,6 +389,7 @@ export function ChatPromptEditor({
         excludedSlashCommandNames={excludedSlashCommandNames}
         appSlashCommands={appSlashCommands}
         enableMentionPanel={enableMentionPanel}
+        enableSlashPanel={enableSlashPanel}
       />
     </div>
   );
@@ -395,7 +399,7 @@ export function ChatPromptEditor({
         actionMenuTitle={actionMenuTitle}
         excludedSlashCommandNames={excludedSlashCommandNames}
         attachmentAction={attachmentAction}
-        disabled={disabled}
+        disabled={disabled || Boolean(disabledReason)}
         disabledReason={disabledReason}
         inputApiRef={resolvedInputApiRef}
         workspacePath={workspacePath}

@@ -47,6 +47,8 @@ import type { ComposerMentionPrefill } from "@/store/mcodeSessionStoreTypes.js";
 import type { TaskFindDialogProps } from "@/quickpick/TaskFindDialog.js";
 import type { AutomationsNavigationTab, OpenAutomationsMain } from "@/lib/taskNavigationHistory.js";
 import type { SidePaneFullViewController } from "@/side-pane-full-view/contract.js";
+import type { LibraryNavigationTarget } from "@/library/contract.js";
+import type { OpenLibrary } from "@/v4/composer/V4ComposerModeControls.js";
 
 export interface WorkspaceShellMcodeState {
   activeTaskId: WorkspaceMcodeUIState["activeTaskId"];
@@ -208,7 +210,7 @@ export interface GitChangeSummary {
   removed: number;
 }
 
-export type WorkspaceMainView = "chat" | "automations" | "plugin-store" | "favorites";
+export type WorkspaceMainView = "chat" | "automations" | "plugin-store" | "favorites" | "library";
 
 export interface WorkspaceShellLayoutProps extends Omit<AppProps, "baseFeedbackService"> {
   workspaceReadOnlyReason?: string;
@@ -228,6 +230,9 @@ export interface WorkspaceShellLayoutProps extends Omit<AppProps, "baseFeedbackS
   onOpenAutomationConsumed: () => void;
   handleOpenAutomations: OpenAutomationsMain;
   handleOpenPluginStore: () => void;
+  /** 最近一次打开资料库时要停在哪里；从侧栏打开时为 null，由页面自己决定。 */
+  libraryTarget: LibraryNavigationTarget | null;
+  handleOpenLibrary: OpenLibrary;
   workspaceShellZCodeState: WorkspaceShellMcodeState;
   theme: Theme;
   isMacFullscreen: boolean;

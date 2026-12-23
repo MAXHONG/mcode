@@ -551,5 +551,24 @@
       "sourceTreeUrl": "https://api.github.com/repos/electron/extract-zip/git/trees/b83e459fd04c53b0a1c8438a6792df8f64be47fc?recursive=1",
       "upstreamLicenseFiles": []
     }
+  },
+  {
+    "package": "saxes@6.0.0",
+    "repo": "lddubeau/saxes",
+    "refs": [
+      "v6.0.0",
+      "saxes@6.0.0",
+      "6.0.0"
+    ],
+    "file": "third-party/upstream/148eaf438717bf16073c763d916e8df9cbe6c9ef414847ca2729a034da13c326.txt",
+    "sha256": "148eaf438717bf16073c763d916e8df9cbe6c9ef414847ca2729a034da13c326",
+    "source": "https://registry.npmjs.org/saxes/6.0.0",
+    "evidenceKind": "publisher-license-identifier-and-standard-terms",
+    "license": "ISC",
+    "reviewEvidence": {
+      "checkedOn": "2026-12-23",
+      "result": "The versioned npm archive contains no standalone complete LICENSE; the publisher declares ISC. Upstream authorization/copyright material is still required to close this review.",
+      "npmArchiveSha256": "1cdf52fbbe1ccbd175c365d2b8e63f46e590e74aff23fa6a44a6ec51522e96db"
+    }
   }
 ]
