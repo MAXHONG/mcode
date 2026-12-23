@@ -442,3 +442,4 @@ export * from "./request-security-edition/verification-policy.js";
 
 export * from "./conversation-share-tool-presentation.js";
 export * from "./favorites/index.js";
+export * from "./library/index.js";

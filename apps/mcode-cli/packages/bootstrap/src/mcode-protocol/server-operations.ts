@@ -43,6 +43,7 @@ import {
   type EventId,
   type ExecutionShellSelection,
   type MessageWithParts,
+  type ModelInputMessage,
   type ModelSelection,
   type MessageId,
   type ModelId,
@@ -93,6 +94,7 @@ import {
   mcodeUsageStatsParamsSchema,
   mcodeWorkspaceGenerateTextParamsSchema,
   getConversationMessageProjectionPolicy,
+  isLibraryQuerySource,
   isRemoteWorkspaceIdentity,
   parseRemoteWorkspaceIdentity,
   type AppToolSearchMode,
@@ -108,6 +110,8 @@ import {
   type McodeSessionHistoryTarget,
   type McodeSessionResumeParams,
   type McodeSessionPersistence,
+  type McodeWorkspaceGenerateTextParams,
+  type McodeWorkspaceModelMessage,
   type McodeWorkspaceRef,
   type McodeStateUpdatedNotification,
 } from "@mcode/shared";
@@ -2971,9 +2975,7 @@ interface LegacyGoalContinuation {
   canContinue: boolean;
 }
 
-function resolveLegacyGoalContinuation(
-  record: McodeProtocolSessionRecord,
-): LegacyGoalContinuation {
+function resolveLegacyGoalContinuation(record: McodeProtocolSessionRecord): LegacyGoalContinuation {
   const isPlanMode = record.app.runtime.getPlanEnabled?.() ?? record.app.getMode?.() === "plan";
   return { isPlanMode, canContinue: !isPlanMode && !record.activeAbortController };
 }
@@ -3233,7 +3235,9 @@ export async function generateWorkspaceText(
   const input = {
     selection: params.selection,
     ...(params.prompt ? { prompt: params.prompt } : {}),
-    ...(params.messages ? { messages: params.messages } : {}),
+    ...(params.messages
+      ? { messages: params.messages.map((message) => toModelInputMessage(message, params)) }
+      : {}),
     ...(params.tools
       ? {
           tools: params.tools.map((tool) => ({
@@ -3253,6 +3257,10 @@ export async function generateWorkspaceText(
       eventStore: context.deps.createSessionEventStore("workspace-generate-text"),
       runtimeConfig: {
         workingDirectory: params.workspace.workspacePath,
+        // 整理一份长文档会连续调用几十次；不关闭会每次都启动用户配置的 MCP 进程。
+        ...(isLibraryQuerySource(params.querySource)
+          ? { mcp: { enabled: false, servers: {} } }
+          : {}),
       },
       sessionStore: context.deps.sessionStore,
       version: context.deps.version,
@@ -3265,13 +3273,43 @@ export async function generateWorkspaceText(
       selection: result.selection,
       finishReason: result.finishReason,
       ...(result.usage ? { usage: result.usage } : {}),
-      ...(result.toolCalls ? { toolCalls: result.toolCalls } : {}),
+      // 运行时的 ToolCall 还带块序号等内部字段，协议结果是 strict schema，原样返回会被 Host 拒绝。
+      ...(result.toolCalls
+        ? {
+            toolCalls: result.toolCalls.map((call) => ({
+              id: call.id,
+              name: call.name,
+              input: call.input,
+              ...(call.providerReplay ? { providerReplay: call.providerReplay } : {}),
+            })),
+          }
+        : {}),
+      ...(result.reasoning ? { reasoning: result.reasoning } : {}),
     };
   } finally {
     if (!active) {
       await app.close?.();
     }
   }
+}
+
+/** 思考内容要标明出自哪个模型，适配层才会判断能否回放，否则一律丢弃。 */
+function toModelInputMessage(
+  message: McodeWorkspaceModelMessage,
+  params: Pick<McodeWorkspaceGenerateTextParams, "selection">,
+): ModelInputMessage {
+  if (message.role !== "assistant") return message;
+  const { reasoning, ...assistant } = message;
+  if (!reasoning?.length) return assistant;
+  return {
+    ...assistant,
+    content: [
+      ...reasoning.map((block) => ({ type: "reasoning" as const, ...block })),
+      ...(assistant.content ? [{ type: "text" as const, text: assistant.content }] : []),
+    ],
+    providerId: params.selection.providerId as ModelInputMessage["providerId"],
+    modelId: params.selection.modelId as ModelInputMessage["modelId"],
+  };
 }
 
 function ensureNoActiveTurn(record: McodeProtocolSessionRecord, message: string): void {

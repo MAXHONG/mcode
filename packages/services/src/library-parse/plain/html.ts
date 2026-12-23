@@ -1,0 +1,367 @@
+import { type DefaultTreeAdapterTypes as Tree, parse, parseFragment } from "parse5";
+import type { ParsedDocument } from "../contract.js";
+import { lineAnchor } from "../anchors.js";
+import { DocumentBuilder } from "../documentBuilder.js";
+import { type CellMerge, shapeTable } from "../tableShape.js";
+import { MAX_TABLE_COLUMNS, MAX_TABLE_ROWS } from "../tableLimits.js";
+import { cleanText, joinWrapped } from "../textTools.js";
+
+const SKIPPED = new Set([
+  "script",
+  "style",
+  "noscript",
+  "template",
+  "iframe",
+  "object",
+  "svg",
+  "math",
+  "canvas",
+  "audio",
+  "video",
+  "head",
+  "select",
+  "textarea",
+]);
+const INLINE = new Set([
+  "a",
+  "abbr",
+  "b",
+  "bdi",
+  "bdo",
+  "big",
+  "br",
+  "cite",
+  "code",
+  "data",
+  "del",
+  "dfn",
+  "em",
+  "font",
+  "i",
+  "img",
+  "ins",
+  "kbd",
+  "label",
+  "mark",
+  "q",
+  "ruby",
+  "rb",
+  "s",
+  "samp",
+  "small",
+  "span",
+  "strike",
+  "strong",
+  "sub",
+  "sup",
+  "time",
+  "tt",
+  "u",
+  "var",
+  "wbr",
+]);
+const MAX_LIST_CHARS = 2_000;
+const MAX_SPAN = 1_000;
+
+function isElement(node: Tree.ChildNode): node is Tree.Element {
+  return "tagName" in node;
+}
+
+function isText(node: Tree.ChildNode): node is Tree.TextNode {
+  return node.nodeName === "#text";
+}
+
+function childrenOf(element: Tree.Element): Tree.Element[] {
+  return element.childNodes.filter(isElement);
+}
+
+function hasDescendant(element: Tree.Element, names: ReadonlySet<string>): boolean {
+  return childrenOf(element).some(
+    (child) => names.has(child.tagName) || hasDescendant(child, names),
+  );
+}
+
+/** HTML 源码里的换行等于空格，但中文之间的换行只是排版。 */
+function collapse(text: string): string {
+  return text.replace(/[ \t\n\f]+/gu, (space, offset: number) => {
+    if (!space.includes("\n")) return " ";
+    const before = text[offset - 1] ?? "";
+    const after = text[offset + space.length] ?? "";
+    return before && after && joinWrapped(before, after) === before + after ? "" : " ";
+  });
+}
+
+/** 元素内的可见文字；块级元素和 <br> 换行，表格单元格之间用空格隔开。 */
+function visibleText(node: Tree.ChildNode, preformatted = false): string {
+  if (isText(node)) return preformatted ? node.value : collapse(node.value);
+  if (!isElement(node) || SKIPPED.has(node.tagName)) return "";
+  if (node.tagName === "br") return "\n";
+  if (node.tagName === "img") {
+    return node.attrs.find((attribute) => attribute.name === "alt")?.value ?? "";
+  }
+  // rt 是拼音等注音，混进正文会让摘录对不上。
+  if (node.tagName === "rt" || node.tagName === "rp") return "";
+  const inner = node.childNodes
+    .map((child) => visibleText(child, preformatted || node.tagName === "pre"))
+    .join("");
+  if (node.tagName === "td" || node.tagName === "th") return `${inner} `;
+  return INLINE.has(node.tagName) ? inner : `\n${inner}\n`;
+}
+
+function blockText(node: Tree.ChildNode): string {
+  return cleanText(visibleText(node))
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join("\n");
+}
+
+function listText(list: Tree.Element, depth: number): Array<{ item: Tree.Element; text: string }> {
+  let number = Number(list.attrs.find((attribute) => attribute.name === "start")?.value ?? 1);
+  return childrenOf(list)
+    .filter((child) => child.tagName === "li")
+    .map((item) => {
+      const marker = list.tagName === "ol" ? `${number}.` : "-";
+      number += 1;
+      const nested = childrenOf(item).filter(isList);
+      const own = item.childNodes
+        .filter((child) => !isElement(child) || !isList(child))
+        .map((child) => visibleText(child))
+        .join("");
+      const lines = cleanText(own)
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean);
+      const indent = "  ".repeat(depth);
+      const text = [
+        `${indent}${marker} ${lines.join(" ")}`,
+        ...nested.flatMap((child) => listText(child, depth + 1).map((entry) => entry.text)),
+      ].join("\n");
+      return { item, text };
+    });
+}
+
+function isList(element: Tree.Element): boolean {
+  return element.tagName === "ul" || element.tagName === "ol";
+}
+
+function rowsOf(table: Tree.Element): Tree.Element[] {
+  return childrenOf(table).flatMap((child) =>
+    child.tagName === "tr"
+      ? [child]
+      : /^t(?:head|body|foot)$/u.test(child.tagName)
+        ? childrenOf(child).filter((row) => row.tagName === "tr")
+        : [],
+  );
+}
+
+function spanOf(cell: Tree.Element, name: "colspan" | "rowspan"): number {
+  const value = Number(cell.attrs.find((attribute) => attribute.name === name)?.value ?? 1);
+  return Number.isInteger(value) && value > 0 ? Math.min(value, MAX_SPAN) : 1;
+}
+
+function readGrid(rows: readonly Tree.Element[]) {
+  const cells: string[][] = rows.map(() => []);
+  const taken: boolean[][] = rows.map(() => []);
+  const merges: CellMerge[] = [];
+  let truncated = false;
+  rows.forEach((row, top) => {
+    let left = 0;
+    for (const cell of childrenOf(row)) {
+      if (cell.tagName !== "td" && cell.tagName !== "th") continue;
+      while (taken[top]![left]) left += 1;
+      if (left >= MAX_TABLE_COLUMNS) {
+        truncated = true;
+        break;
+      }
+      const right = Math.min(left + spanOf(cell, "colspan"), MAX_TABLE_COLUMNS) - 1;
+      const bottom = Math.min(top + spanOf(cell, "rowspan"), rows.length) - 1;
+      for (let line = top; line <= bottom; line += 1) {
+        for (let column = left; column <= right; column += 1) {
+          taken[line]![column] = true;
+          cells[line]![column] ??= "";
+        }
+      }
+      cells[top]![left] = blockText(cell);
+      if (right > left || bottom > top) merges.push({ top, bottom, left, right });
+      left = right + 1;
+    }
+  });
+  return { cells: cells.map((row) => Array.from(row, (cell) => cell ?? "")), merges, truncated };
+}
+
+const LAYOUT_CONTENT = new Set(["table", "h1", "h2", "h3", "h4", "h5", "h6"]);
+
+class HtmlReader {
+  #inline = "";
+  #from = 0;
+  #to = 0;
+
+  constructor(
+    private readonly builder: DocumentBuilder,
+    private readonly lineOffset: number,
+  ) {}
+
+  read(nodes: readonly Tree.ChildNode[]): void {
+    for (const node of nodes) this.#visit(node);
+    this.#flush();
+  }
+
+  #visit(node: Tree.ChildNode): void {
+    if (isText(node)) {
+      this.#append(node, collapse(node.value));
+      return;
+    }
+    if (!isElement(node) || SKIPPED.has(node.tagName)) return;
+    const name = node.tagName;
+    if (INLINE.has(name) && !hasBlockContent(node)) {
+      this.#append(node, visibleText(node));
+      return;
+    }
+    if (INLINE.has(name)) {
+      for (const child of node.childNodes) this.#visit(child);
+      return;
+    }
+    this.#flush();
+    if (/^h[1-6]$/u.test(name)) {
+      this.builder.heading(this.#anchor(node), Number(name[1]), visibleText(node));
+    } else if (isList(node)) this.#list(node);
+    else if (name === "table") this.#table(node);
+    else if (name === "pre") this.builder.text(this.#anchor(node), visibleText(node, true));
+    else for (const child of node.childNodes) this.#visit(child);
+    this.#flush();
+  }
+
+  #append(node: Tree.ChildNode, text: string): void {
+    if (!this.#inline && !text.trim()) return;
+    const location = node.sourceCodeLocation;
+    if (!this.#inline) this.#from = location?.startLine ?? 1;
+    this.#inline += text;
+    if (text.trim()) this.#to = location?.endLine ?? this.#from;
+  }
+
+  #flush(): void {
+    const text = this.#inline
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .join("\n");
+    this.#inline = "";
+    if (text) this.builder.text(this.#lines(this.#from, this.#to), text);
+  }
+
+  #lines(from: number, to: number): string {
+    return lineAnchor(from + this.lineOffset, to + this.lineOffset);
+  }
+
+  #anchor(node: Tree.Element, last = node): string {
+    const from = node.sourceCodeLocation?.startLine ?? 1;
+    return this.#lines(from, last.sourceCodeLocation?.endLine ?? from);
+  }
+
+  #list(list: Tree.Element): void {
+    const entries = listText(list, 0);
+    let first = 0;
+    while (first < entries.length) {
+      let next = first + 1;
+      let size = entries[first]!.text.length;
+      while (next < entries.length && size + entries[next]!.text.length <= MAX_LIST_CHARS) {
+        size += entries[next]!.text.length;
+        next += 1;
+      }
+      const group = entries.slice(first, next);
+      const anchor = this.#anchor(group[0]!.item, group.at(-1)!.item);
+      this.builder.text(anchor, group.map((entry) => entry.text).join("\n"), "list");
+      first = next;
+    }
+  }
+
+  #table(table: Tree.Element): void {
+    const allRows = rowsOf(table);
+    const widest = Math.max(0, ...allRows.slice(0, 200).map((row) => childrenOf(row).length));
+    // 邮件和旧网页用表格排版：只有一列，或单元格里还有标题和表格时，按普通内容读。
+    if (widest < 2 || allRows.some((row) => hasDescendant(row, LAYOUT_CONTENT))) {
+      for (const row of allRows) {
+        for (const cell of childrenOf(row)) {
+          for (const child of cell.childNodes) this.#visit(child);
+          this.#flush();
+        }
+      }
+      return;
+    }
+    for (const caption of childrenOf(table).filter((child) => child.tagName === "caption")) {
+      this.builder.text(this.#anchor(caption), blockText(caption));
+    }
+    const rows = allRows.slice(0, MAX_TABLE_ROWS + 1);
+    const grid = readGrid(rows);
+    const shape = shapeTable(grid.cells, grid.merges);
+    if (!shape) return;
+    for (const index of shape.leading) {
+      const cells = grid.cells[index]!.filter((cell) => cell.trim());
+      this.builder.text(this.#anchor(rows[index]!), cells.join("  "));
+    }
+    if (shape.columns.length === 0) return;
+    const truncated = grid.truncated || rows.length < allRows.length;
+    this.builder.table({
+      columns: shape.columns,
+      rows: shape.rows.map((row) => ({ anchor: this.#anchor(rows[row.index]!), cells: row.cells })),
+      truncated,
+      blockAnchor: (first, last) =>
+        this.#anchor(
+          rows[first < 0 ? shape.header : shape.rows[first]!.index]!,
+          rows[last < 0 ? shape.header : shape.rows[last]!.index]!,
+        ),
+    });
+    if (truncated) {
+      this.builder.warn({ code: "content-truncated", detail: String(shape.rows.length) });
+    }
+  }
+}
+
+/** 编辑器常把段落、表格包在 <a> 或 <span> 里，这时按块级内容读。 */
+function hasBlockContent(element: Tree.Element): boolean {
+  return childrenOf(element).some((child) => !INLINE.has(child.tagName) || hasBlockContent(child));
+}
+
+function findElement(nodes: readonly Tree.ChildNode[], name: string): Tree.Element | null {
+  for (const node of nodes) {
+    if (!isElement(node)) continue;
+    if (node.tagName === name) return node;
+    const found = findElement(node.childNodes, name);
+    if (found) return found;
+  }
+  return null;
+}
+
+export function parseHtmlDocument(html: string): ParsedDocument {
+  const tree = parse(html, { sourceCodeLocationInfo: true });
+  const head = findElement(tree.childNodes, "head");
+  const title = head && findElement(head.childNodes, "title");
+  const builder = new DocumentBuilder();
+  new HtmlReader(builder, 0).read(findElement(tree.childNodes, "body")?.childNodes ?? []);
+  const titleText = title?.childNodes.filter(isText).map((node) => node.value);
+  return builder.finish("html", titleText?.join("") ?? null);
+}
+
+/** 把一段 HTML 写进已有文档；line 是片段在原文件里的起始行。 */
+export function appendHtmlFragment(builder: DocumentBuilder, html: string, line: number): void {
+  const fragment = parseFragment(html, { sourceCodeLocationInfo: true });
+  new HtmlReader(builder, line - 1).read(fragment.childNodes);
+}
+
+/** 还原 &amp; 等实体，供 Markdown 的行内文字使用；其中的 < 是正文，不当作标签。 */
+export function decodeEntities(text: string): string {
+  if (!text.includes("&")) return text;
+  const { childNodes } = parseFragment(text.replaceAll("<", "&lt;"));
+  return childNodes
+    .filter(isText)
+    .map((node) => node.value)
+    .join("");
+}
+
+/** 从文件开头读取 <meta charset>；只看前 4KB 的 ASCII 部分。 */
+export function declaredHtmlCharset(bytes: Uint8Array): string | null {
+  const head = new TextDecoder("latin1").decode(bytes.subarray(0, 4096));
+  const match = /<meta[^>]+charset\s*=\s*["']?\s*([\w-]+)/iu.exec(head);
+  return match?.[1] ?? null;
+}

@@ -186,6 +186,7 @@
   "packages/services/test/cuaAgentSpawnEnv.test.ts",
   "packages/services/test/discoverProviderModels.test.ts",
   "packages/services/test/geminiProviderSettingsFlow.test.ts",
+  "packages/services/test/libraryPrivacy.test.ts",
   "packages/services/test/mcodePrivacyGuards.test.ts",
   "packages/services/test/systemEnvironmentLoad.test.ts",
   "packages/shared/test/mcodeEndpoint.test.ts",

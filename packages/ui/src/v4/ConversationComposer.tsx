@@ -103,6 +103,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog.js";
 import { Spinner } from "@/components/ui/spinner.js";
+import { toast } from "@/components/ui/toast.js";
 import {
   useComposerVoiceInput,
   useVoiceInputShortcut,
@@ -222,6 +223,11 @@ import {
   recordSentConversationSelections,
 } from "@/lib/conversationSelectionReference.js";
 import { deleteConversationAnnotationWithUndo } from "@/selection-comment/index.js";
+import {
+  ComposerLibraryToggle,
+  hasMentionReference,
+  type ComposerLibrary,
+} from "@/v4/composer/V4ComposerModeControls.js";
 import { V4ComposerCuaEntry } from "@/v4/composer/V4ComposerCuaEntry.js";
 import type { ModelConfigSelectGuide } from "@/ModelConfigSelect.js";
 import {
@@ -420,6 +426,8 @@ export interface ConversationComposerProps {
   persistComposerContent: (content: ComposerDraftContent) => void;
   updateComposerContent: (content: ComposerDraftContent) => void;
   replaceComposerDraft: (draft: Omit<V4ComposerDraft, "updatedAt">) => void;
+  /** 新任务草稿可以改问公司资料；null 时不显示开关。 */
+  library?: ComposerLibrary | null;
   /** 当前 Composer 是否能构造完整 Submission；空模型或空 Reasoning 时为 false。 */
   submissionReady?: boolean;
   createSubmissionFromComposer?: () => ComposerSubmissionConfig | null;
@@ -597,6 +605,7 @@ function ConversationComposerImpl({
   updateComposerContent,
   persistComposerContent,
   replaceComposerDraft,
+  library = null,
   submissionReady = true,
   createSubmissionFromComposer,
   telemetryDraftConfig,
@@ -1501,13 +1510,18 @@ function ConversationComposerImpl({
     connectionPendingRef.current = pending;
     setConnectionPending(pending);
   }, []);
-  const canReload = recoveryAllowed && reloadText && remoteAvailable;
+  const libraryActive = library?.active === true;
+  const canReload = !libraryActive && recoveryAllowed && reloadText && remoteAvailable;
+  // 问公司资料不走会话；附件没传完时也放行，由 submit 提示不支持附件。
+  const sendTargetReady =
+    submissionReady &&
+    (libraryActive || (routingAllowsSend && attachmentsReady && !runtimeBlocked));
   const canSend =
     !connectionPending &&
     !disabled &&
     !pending &&
     hasDraftToSubmit &&
-    (canReload || (routingAllowsSend && attachmentsReady && submissionReady && !runtimeBlocked));
+    (canReload || sendTargetReady);
   // 旧 UI 状态机：streaming + 空草稿 → Stop；有草稿 → 发送键（入队）。
   const showStopControl = canStop && !hasDraftToSubmit;
 
@@ -1575,6 +1589,71 @@ function ConversationComposerImpl({
       const currentConversationSelections = conversationSelectionReferences;
       const hasPendingConversationSelections = currentConversationSelections.length > 0;
       const submittedShareContext = pendingShareContext;
+      // 问公司资料：不建会话，也不进发送埋点和排队，所以在它们之前截获。
+      if (library?.active) {
+        sendTriggerRef.current = "shortcut";
+        if (
+          pendingRef.current ||
+          targetSelectionPendingRef.current ||
+          !remoteAvailable ||
+          !submissionReady
+        ) {
+          return;
+        }
+        if (/^\/[^\s/]+(?:\s|$)/u.test(trimmed)) {
+          toast(intl.formatMessage({ id: "library.composer.commandUnsupported" }), {
+            variant: "warning",
+          });
+          return;
+        }
+        if (
+          hasPendingAttachments ||
+          hasPendingCodeCommentContexts ||
+          hasPendingWebElementContexts ||
+          hasPendingPluginUiContexts ||
+          hasPendingPptxElementReferences ||
+          hasPendingConversationSelections ||
+          submittedShareContext ||
+          hasMentionReference(inputApiRef.current?.getEditorState())
+        ) {
+          toast(intl.formatMessage({ id: "library.composer.attachmentUnsupported" }), {
+            variant: "warning",
+          });
+          return;
+        }
+        if (!trimmed) return;
+        const revision = contentRevisionRef.current;
+        const scope = draftScopeRef.current;
+        pendingRef.current = true;
+        setPending(true);
+        try {
+          const conversationId = await library.ask(trimmed);
+          if (conversationId === null) return;
+          const history = appendPromptHistoryEntry(
+            readPromptHistoryEntries(workspacePath),
+            trimmed,
+          );
+          persistPromptHistoryEntries(workspacePath, history);
+          setPromptHistory(history);
+          const sameDraft = composerMountedRef.current && scope === draftScopeRef.current;
+          if (sameDraft && revision === contentRevisionRef.current) {
+            inputApiRef.current?.clear();
+            updateText("");
+            conversationTelemetry?.resetComposerInputStart();
+            // Lexical 在微任务里才提交清空；先等它落定再切到资料库，
+            // 否则输入框卸载时会把已经问过的原文存回草稿。
+            await Promise.resolve();
+            persistDraftNow(scope);
+          }
+          // 等待期间已经切去别处时不抢界面，答案留在资料库里。
+          if (sameDraft) library.openAnswer(conversationId);
+          library.setActive(false);
+        } finally {
+          pendingRef.current = false;
+          setPending(false);
+        }
+        return;
+      }
       // /reload 是本地操作，在模型配置、队列和消息历史处理之前截获；参数和附件不发给模型。
       if (/^\/reload(?:\s|$)/.test(trimmed)) {
         if (
@@ -1986,6 +2065,8 @@ function ConversationComposerImpl({
       draftScopeIdProp,
       createSubmissionFromComposer,
       submissionReady,
+      library,
+      intl,
       remoteAvailable,
       runtimeBlocked,
       getCodeCommentContexts,
@@ -2180,8 +2261,14 @@ function ConversationComposerImpl({
       : null;
   // 切回已有会话时 lease 先切换、快照后到；未知历史不能当作新草稿，
   // 否则运行中的输入框会闪出新任务提示。只等待当前快照，不复用上一会话状态。
-  const normalPlaceholder =
-    sessionId !== null && snapshot === null
+  const normalPlaceholder = libraryActive
+    ? intl.formatMessage({
+        id:
+          layout === "inline"
+            ? "library.composer.placeholderShort"
+            : "library.composer.placeholder",
+      })
+    : sessionId !== null && snapshot === null
       ? ""
       : workingDurationLabel
         ? intl.formatMessage({ id: "chat.history.workingFor" }, { duration: workingDurationLabel })
@@ -2782,7 +2869,13 @@ function ConversationComposerImpl({
           </span>
         ) : null}
         {remoteAvailable ? (
-          <span className="flex min-w-0 shrink items-center gap-1 overflow-hidden empty:hidden">
+          <span
+            className={cn(
+              "flex min-w-0 shrink items-center gap-1 overflow-hidden empty:hidden",
+              // 编程模型不回答公司资料问题，显示它会让人以为在用它；只隐藏，保留正在切换的连接状态。
+              libraryActive && "hidden",
+            )}
+          >
             {/* 扩展插槽 composer.status：紧挨用量圆环左边（docs/plugins/extension-host.md §6）。
                 作用域用有效会话：草稿取预热会话，与插件 UI 同一来源。 */}
             <ComposerStatusSlot
@@ -2805,7 +2898,7 @@ function ConversationComposerImpl({
               draftMode={draftMode}
               draftConfig={draftConfig}
               usage={composerUsage}
-              disabled={disabled || runtimeBlocked}
+              disabled={disabled || runtimeBlocked || libraryActive}
               modelSelectionPending={modelSelectionPending}
               onConnectionPendingChange={handleConnectionPendingChange}
               modelLocked={highspeedCard !== null}
@@ -2889,6 +2982,7 @@ function ConversationComposerImpl({
       modelSelectionPending,
       handleConnectionPendingChange,
       runtimeBlocked,
+      libraryActive,
       draftConfig,
       draftMode,
       handleStopClick,
@@ -2941,11 +3035,13 @@ function ConversationComposerImpl({
           workspaceIdentity={workspaceIdentity}
           provider={provider}
           draftConfig={draftConfig}
-          disabled={disabled || runtimeBlocked}
+          disabled={disabled || runtimeBlocked || libraryActive}
           activeConfigPicker={activeConfigPicker}
           onConfigPickerOpenChange={handleConfigPickerOpenChange}
           onSwitchMode={onSwitchMode}
         />
+        {/* 不看 disabled：编程额度用完时输入框停用，但仍可以改问公司资料。 */}
+        {library ? <ComposerLibraryToggle library={library} disabled={pending} /> : null}
         {sessionId && workspaceHookAdmission ? (
           <WorkspaceHookPendingIndicator
             key={JSON.stringify([sessionId, workspaceHookAdmission.bundleDigest])}
@@ -2972,13 +3068,15 @@ function ConversationComposerImpl({
         ) : null}
         {/* Bug 原因：附件画廊 rebase 曾整段覆盖 leadingActions，误删 staging 的 CUA 常驻入口。
             入口自身继续负责平台、远程与设置可见性，不在 composer 重复判定。 */}
-        <V4ComposerCuaEntry
-          workspacePath={workspacePath}
-          workspaceIdentity={workspaceIdentity}
-          remoteSessionId={remoteSessionId}
-          isWebRemoteControl={isWebRemoteControl}
-          currentSessionBusy={canStop}
-        />
+        {libraryActive ? null : (
+          <V4ComposerCuaEntry
+            workspacePath={workspacePath}
+            workspaceIdentity={workspaceIdentity}
+            remoteSessionId={remoteSessionId}
+            isWebRemoteControl={isWebRemoteControl}
+            currentSessionBusy={canStop}
+          />
+        )}
       </>
     ),
     [
@@ -2989,7 +3087,10 @@ function ConversationComposerImpl({
       draftConfig,
       handleConfigPickerOpenChange,
       isWebRemoteControl,
+      library,
+      libraryActive,
       onSwitchMode,
+      pending,
       provider,
       remoteSessionId,
       sessionId,
@@ -3147,13 +3248,13 @@ function ConversationComposerImpl({
               : intl.formatMessage({ id: "remote.conversation.sendUnavailable" })
           }
           disabled={disabled || (mode === "reject" && !recoveryAvailable)}
-          submitting={pending}
-          submitDisabled={
-            pending ||
-            connectionPending ||
-            (!canReload &&
-              (runtimeBlocked || !routingAllowsSend || !attachmentsReady || !submissionReady))
+          disabledReason={
+            libraryActive
+              ? intl.formatMessage({ id: "library.composer.attachmentUnsupported" })
+              : undefined
           }
+          submitting={pending}
+          submitDisabled={pending || connectionPending || (!canReload && !sendTargetReady)}
           allowSubmitWhenEmpty={
             // 发送按钮已把代码评论视为可发送上下文，但这里曾漏掉同一状态，
             // 导致空文本仅附代码评论时 Enter 被编辑器判为空，必须改点发送按钮。
@@ -3180,11 +3281,11 @@ function ConversationComposerImpl({
           compactPlaceholder={compactMobilePlaceholder}
           // Bugfix 原因：命令目录必须完整来自 CLI workspace slash catalog；UI 只在
           // secondary pane 按产品能力隐藏 goal，不再追加任何内建命令或别名。
-          excludedSlashCommandNames={suppressGoalCommands ? ["goal"] : undefined}
+          excludedSlashCommandNames={suppressGoalCommands || libraryActive ? ["goal"] : undefined}
           appSlashCommands={appSlashCommands?.filter((command) =>
             command.recovery ? recoveryAvailable : !runtimeBlocked,
           )}
-          enableMentionPanel
+          enableMentionPanel={!libraryActive}
           leadingActions={leadingActionsNode}
           submitControl={submitControlNode}
           layout={layout}

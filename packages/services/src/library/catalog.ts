@@ -1,0 +1,177 @@
+import type {
+  LibraryDocument,
+  LibraryIssueCode,
+  LibraryListInput,
+  LibraryListResult,
+  LibraryModelRef,
+  LibraryPoint,
+  LibraryRule,
+  McodeWorkspaceGenerateTextResult,
+  McodeWorkspaceModelMessage,
+  McodeWorkspaceModelTool,
+} from "@mcode/shared";
+
+/** 按条件筛选的公共部分；日期为 YYYY-MM-DD 闭区间，部门按包含关系匹配。 */
+export interface LibraryScope {
+  from?: string | null;
+  to?: string | null;
+  department?: string | null;
+  documentIds?: readonly string[];
+}
+
+export interface LibraryPointQuery extends LibraryScope {
+  /** 关键词；match 为 all 时要求全部命中。要点文字、章节、文档标题和关键词都参与匹配。 */
+  terms?: readonly string[];
+  match?: "all" | "any";
+  limit: number;
+  offset?: number;
+}
+
+export interface LibraryPointHit {
+  point: LibraryPoint;
+  document: LibraryDocument;
+}
+
+export interface LibraryPointResult {
+  items: LibraryPointHit[];
+  total: number;
+  /** 关键词命中但要点和文档都没有日期，因此没有算进日期范围的数量。 */
+  undated: number;
+  /** 其他条件都符合，但要点和文档都没有写部门，因此没有算进该部门的数量。 */
+  noDepartment: number;
+}
+
+export interface LibraryOriginalHit {
+  documentId: string;
+  anchor: string;
+  section: string | null;
+  text: string;
+}
+
+export interface LibraryOriginalSearchResult {
+  hits: LibraryOriginalHit[];
+  /** 已在原文里查过的文档。 */
+  scannedIds: string[];
+  /** 打不开原文的文档。 */
+  unreadableIds: string[];
+  /** 因数量或时间上限没有查的文档数。 */
+  remaining: number;
+}
+
+export interface LibrarySectionInput {
+  documentId: string;
+  /** 不传时从文档开头读。 */
+  anchor?: string | null;
+  maxChars: number;
+}
+
+export interface LibrarySectionText {
+  document: LibraryDocument;
+  section: string | null;
+  /** 每段带定位符，供模型引用；各段可能属于不同的小节。 */
+  blocks: Array<{ anchor: string; section: string | null; text: string }>;
+  /** 后面还有内容时，下一段的定位符。 */
+  nextAnchor: string | null;
+}
+
+export interface LibraryTableFilter {
+  column: string;
+  op: "equals" | "contains" | "not-equals" | "date-range" | "at-least" | "at-most" | "not-empty";
+  /** date-range 时为开始日期。 */
+  value?: string;
+  /** date-range 的结束日期。 */
+  to?: string;
+}
+
+export interface LibraryTableQuery {
+  documentId: string;
+  /** 工作表名。不传时按用到的列名选；没有用到任何列时取第一个表，有几个表都符合时报错。 */
+  table?: string | null;
+  filters: readonly LibraryTableFilter[];
+  /** 按某一列分组计数。 */
+  groupBy?: string | null;
+  limit: number;
+}
+
+export interface LibraryTableResult {
+  document: LibraryDocument;
+  table: string;
+  columns: string[];
+  /** 该文档里可用的其他表，供模型改选。 */
+  tables: Array<{ name: string; columns: string[]; rowCount: number }>;
+  /** 符合条件的行数，由程序统计。 */
+  matched: number;
+  /** 日期或数字条件遇到识别不了的内容（例如“待定”“11月5日”），因此没有算进去的行数。 */
+  unrecognized: number;
+  rowCount: number;
+  rows: Array<{ anchor: string; cells: string[] }>;
+  groups: Array<{ value: string; count: number }>;
+  truncated: boolean;
+}
+
+export interface LibraryCoverageDetail {
+  documents: number;
+  notReadyIds: string[];
+  missingIds: string[];
+  changedIds: string[];
+}
+
+/** 回答问题时使用的只读查询。打开原文失败不改变文档状态以外的内容。 */
+export interface LibraryCatalog {
+  listDocuments(input: LibraryListInput & LibraryScope): Promise<LibraryListResult>;
+  /** 不存在时返回 null。 */
+  getDocument(id: string): Promise<LibraryDocument | null>;
+  searchPoints(query: LibraryPointQuery): Promise<LibraryPointResult>;
+  /** 重新打开原文，逐份按关键词查找；先查与条件最相关的文档，达到上限即停。 */
+  searchOriginals(
+    query: LibraryScope & { terms: readonly string[]; limit: number; signal?: AbortSignal },
+  ): Promise<LibraryOriginalSearchResult>;
+  readSection(input: LibrarySectionInput, signal?: AbortSignal): Promise<LibrarySectionText>;
+  queryTable(query: LibraryTableQuery, signal?: AbortSignal): Promise<LibraryTableResult>;
+  /** 摘录在当前原文的该位置附近是否仍然存在；忽略空白和全半角差异。 */
+  verifyQuote(
+    input: { documentId: string; anchor: string | null; quote: string },
+    signal?: AbortSignal,
+  ): Promise<boolean>;
+  listRules(): Promise<LibraryRule[]>;
+  /** 检查原文件后返回没有算进去的文档。 */
+  checkCoverage(): Promise<LibraryCoverageDetail>;
+}
+
+export interface LibraryModelInfo {
+  ref: LibraryModelRef;
+  contextWindow: number;
+  maxOutputTokens: number;
+  supportsToolCall: boolean;
+}
+
+export interface LibraryModelRequest {
+  purpose: "read" | "answer";
+  messages: McodeWorkspaceModelMessage[];
+  tools?: McodeWorkspaceModelTool[];
+  maxOutputTokens: number;
+  timeoutMs: number;
+  signal: AbortSignal;
+}
+
+/** toolCalls 和 reasoning 要原样放进下一次请求的 assistant 消息，部分思考模型缺了会拒绝请求。 */
+export type LibraryModelResponse = Pick<
+  McodeWorkspaceGenerateTextResult,
+  "text" | "toolCalls" | "reasoning" | "finishReason"
+> & { model: LibraryModelRef };
+
+/**
+ * 资料库唯一的模型出口。每次调用都重新读设置并解析模型；没有指定模型时抛 model-not-selected，
+ * 不发出任何请求。失败抛 LibraryError，不附带厂商返回的原文。
+ */
+export interface LibraryModelGateway {
+  describe(purpose: LibraryModelRequest["purpose"]): Promise<LibraryModelInfo>;
+  generate(request: LibraryModelRequest): Promise<LibraryModelResponse>;
+}
+
+/** 可以稍后自动重试的错误。 */
+export const LIBRARY_TRANSIENT_ISSUES: ReadonlySet<LibraryIssueCode> = new Set([
+  "model-rate-limited",
+  "model-timeout",
+  "model-failed",
+]);

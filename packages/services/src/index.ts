@@ -245,6 +245,12 @@ export type { ProjectMemoryFileSummary, ProjectMemoryWorkspaceSummary } from "./
 
 // Favorites service — IFavoritesService is both a type (interface) and value (descriptor).
 export { IFavoritesService } from "./favorites/contract.js";
+// Library services — 资料库与资料库问答。
+export { ILibraryService, LIBRARY_BROADCAST_CHANNEL } from "./library/contract.js";
+export {
+  ILibraryAnswerService,
+  LIBRARY_ANSWERS_BROADCAST_CHANNEL,
+} from "./library-answers/contract.js";
 
 // OutputStyle service — IOutputStyleService is both a type (interface) and value (descriptor).
 export { IOutputStyleService } from "./output-style/outputStyle.js";

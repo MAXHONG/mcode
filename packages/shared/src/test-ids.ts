@@ -851,6 +851,88 @@ export const TID_V4_ROW_ATTACHMENTS = "v4-row-attachments";
 /** Plugin 设置页里进入插件商店的入口按钮（商店是 WorkspaceShell 主视图，不是设置页分区） */
 export const TID_PLUGIN_STORE_BROWSE = "plugin-store-browse";
 
+// 资料库
+/** 侧栏一级入口 */
+export const TID_LIBRARY_OPEN = "library-sidebar-open";
+/** 页面、标签页（动态后缀为 LibraryTab）和导入入口 */
+export const TID_LIBRARY_PAGE = "library-page";
+export const TID_LIBRARY_TAB = "library-tab";
+export const TID_LIBRARY_IMPORT_FILES = "library-import-files";
+export const TID_LIBRARY_IMPORT_FOLDERS = "library-import-folders";
+export const TID_LIBRARY_FILE_INPUT = "library-file-input";
+export const TID_LIBRARY_MODELS = "library-models";
+export const TID_LIBRARY_DROP = "library-drop";
+/** 新任务输入框里的“公司资料”开关 */
+export const TID_LIBRARY_COMPOSER_TOGGLE = "library-composer-toggle";
+/** 首次使用的三步引导 */
+export const TID_LIBRARY_GUIDE = "library-guide";
+export const TID_LIBRARY_GUIDE_MODEL = "library-guide-model";
+export const TID_LIBRARY_GUIDE_IMPORT = "library-guide-import";
+export const TID_LIBRARY_GUIDE_ASK = "library-guide-ask";
+/** 模型设置弹窗 */
+export const TID_LIBRARY_MODEL_DIALOG = "library-model-dialog";
+export const TID_LIBRARY_MODEL_READER = "library-model-reader";
+export const TID_LIBRARY_MODEL_ANSWER = "library-model-answer";
+export const TID_LIBRARY_MODEL_CLEAR = "library-model-clear";
+export const TID_LIBRARY_MODEL_SAVE = "library-model-save";
+/** 导入进度、结果和上传前的说明 */
+export const TID_LIBRARY_IMPORT_STATUS = "library-import-status";
+export const TID_LIBRARY_IMPORT_CANCEL = "library-import-cancel";
+export const TID_LIBRARY_IMPORT_CLOSE = "library-import-close";
+export const TID_LIBRARY_IMPORT_FAILURES = "library-import-failures";
+export const TID_LIBRARY_UPLOAD_NOTICE = "library-upload-notice";
+export const TID_LIBRARY_UPLOAD_NOTICE_CONFIRM = "library-upload-notice-confirm";
+/** 文档列表 */
+export const TID_LIBRARY_DOCUMENTS = "library-documents";
+export const TID_LIBRARY_SEARCH = "library-search";
+export const TID_LIBRARY_FILTER_STATUS = "library-filter-status";
+export const TID_LIBRARY_FILTER_DEPARTMENT = "library-filter-department";
+export const TID_LIBRARY_FILTER_DOC_TYPE = "library-filter-doc-type";
+export const TID_LIBRARY_CLEAR_FILTERS = "library-clear-filters";
+export const TID_LIBRARY_QUEUE = "library-queue";
+export const TID_LIBRARY_QUEUE_ACTION = "library-queue-action";
+export const TID_LIBRARY_DOCUMENT_ITEM = "library-document-item";
+export const TID_LIBRARY_LOAD_MORE = "library-load-more";
+/** 文档详情；FIELD 的动态后缀为 LibraryCardField */
+export const TID_LIBRARY_DETAIL = "library-detail";
+export const TID_LIBRARY_DETAIL_BACK = "library-detail-back";
+export const TID_LIBRARY_DETAIL_ORIGINAL = "library-detail-original";
+export const TID_LIBRARY_DETAIL_REMOVE = "library-detail-remove";
+export const TID_LIBRARY_DETAIL_REREAD = "library-detail-reread";
+export const TID_LIBRARY_DETAIL_STAR = "library-detail-star";
+export const TID_LIBRARY_FIELD = "library-field";
+export const TID_LIBRARY_POINTS = "library-points";
+export const TID_LIBRARY_POINT = "library-point";
+export const TID_LIBRARY_POINT_ADD = "library-point-add";
+export const TID_LIBRARY_POINT_ORIGINAL = "library-point-original";
+/** 原文侧栏 */
+export const TID_LIBRARY_ORIGINAL = "library-original";
+export const TID_LIBRARY_ORIGINAL_CLOSE = "library-original-close";
+/** 问答 */
+export const TID_LIBRARY_ANSWERS = "library-answers";
+export const TID_LIBRARY_HISTORY = "library-history";
+export const TID_LIBRARY_CONVERSATION = "library-conversation";
+export const TID_LIBRARY_CONVERSATION_NEW = "library-conversation-new";
+export const TID_LIBRARY_CONVERSATION_REMOVE = "library-conversation-remove";
+export const TID_LIBRARY_THREAD = "library-thread";
+export const TID_LIBRARY_TURN = "library-turn";
+export const TID_LIBRARY_ANSWER = "library-answer";
+export const TID_LIBRARY_ANSWER_COPY = "library-answer-copy";
+export const TID_LIBRARY_ANSWER_RETRY = "library-answer-retry";
+export const TID_LIBRARY_ANSWER_SAVE_RULE = "library-answer-save-rule";
+export const TID_LIBRARY_ANSWER_STOP = "library-answer-stop";
+export const TID_LIBRARY_CITATION = "library-citation";
+export const TID_LIBRARY_CITATIONS = "library-citations";
+export const TID_LIBRARY_COVERAGE = "library-coverage";
+export const TID_LIBRARY_QUESTION = "library-question";
+export const TID_LIBRARY_QUESTION_SEND = "library-question-send";
+/** 口径 */
+export const TID_LIBRARY_RULE = "library-rule";
+export const TID_LIBRARY_RULE_ADD = "library-rule-add";
+export const TID_LIBRARY_RULE_DIALOG = "library-rule-dialog";
+export const TID_LIBRARY_RULE_TEXT = "library-rule-text";
+export const TID_LIBRARY_RULE_SAVE = "library-rule-save";
+
 // Automations / 定时任务
 export const TID_AUTOMATIONS_OPEN = "automations-open";
 export const TID_AUTOMATIONS_LIST = "automations-list";

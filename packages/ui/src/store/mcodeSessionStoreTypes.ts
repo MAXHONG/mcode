@@ -171,6 +171,11 @@ export interface WorkspaceMcodeUIState {
    * 每次 startDraft 重置为关闭，不记住上次的选择。
    */
   draftWorktree?: { ref: string | null } | null;
+  /**
+   * 草稿开启了“公司资料”：问题交给资料库回答，不创建会话（docs/library/2026-12-22-library-spec.md §5）。
+   * 与 draftWorktree 一样，每次 startDraft 重置为关闭。
+   */
+  draftLibraryEnabled?: boolean;
   /** 当前 workspace 主区展示的 worktree 创建记录；记录本身只在 Host（§6.2）。 */
   draftWorktreeCreationId?: string | null;
   /**
@@ -283,6 +288,11 @@ export interface McodeSessionStoreState {
   setDraftWorktree: (
     workspacePath: string,
     worktree: { ref: string | null } | null,
+    workspaceIdentity?: string,
+  ) => void;
+  setDraftLibraryEnabled: (
+    workspacePath: string,
+    enabled: boolean,
     workspaceIdentity?: string,
   ) => void;
   /** 记录 worktree 创建成功后的交接（§3.3）。 */

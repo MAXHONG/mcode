@@ -106,6 +106,7 @@ export function ChatPromptEditor({
   syncInitialValueOnMount?: boolean;
   placeholder?: string;
   disabled?: boolean;
+  /** 只停用“+”菜单并说明原因，正文和发送不受影响。 */
   disabledReason?: string;
   submitting?: boolean;
   submitDisabled?: boolean;
@@ -395,7 +396,7 @@ export function ChatPromptEditor({
         actionMenuTitle={actionMenuTitle}
         excludedSlashCommandNames={excludedSlashCommandNames}
         attachmentAction={attachmentAction}
-        disabled={disabled}
+        disabled={disabled || Boolean(disabledReason)}
         disabledReason={disabledReason}
         inputApiRef={resolvedInputApiRef}
         workspacePath={workspacePath}

@@ -6146,6 +6146,98 @@ describe("McodeProtocolAgentServer", () => {
     expect(generateWorkspaceText.mock.calls[0]?.[0]).not.toHaveProperty("modelSelection");
   });
 
+  it("round-trips tool calls and reasoning for workspace text tool loops", async () => {
+    const generateWorkspaceText = vi.fn(async () => ({
+      text: "",
+      selection: { providerId: "glm", modelId: "glm-4.6" },
+      finishReason: "tool-calls",
+      toolCalls: [
+        {
+          id: "call_2",
+          name: "read_section",
+          input: { at: "S1" },
+          blockIndex: 1,
+          providerExecuted: undefined,
+          providerReplay: { google: { thoughtSignature: "next" } },
+        },
+      ],
+      reasoning: [{ text: "再读一节" }],
+    }));
+    let appOptions: McodeAppOptions | undefined;
+    const server = new McodeProtocolAgentServer({
+      createMcodeApp: (options) => {
+        appOptions = options;
+        return createFakeApp(options, { generateWorkspaceText });
+      },
+      cwd: workspace.workspacePath,
+    });
+    const toolCall = {
+      id: "call_1",
+      name: "find_points",
+      input: { terms: ["异常"] },
+      providerReplay: { google: { thoughtSignature: "first" } },
+    };
+
+    // strict 协议结果不接受运行时的内部字段，这里用 Host 同一份 schema 校验。
+    const result = mcodeWorkspaceGenerateTextResultSchema.parse(
+      await requestResult(server, {
+        id: 1,
+        method: mcodeProtocolMethods.workspaceGenerateText,
+        params: {
+          workspace,
+          selection: { providerId: "glm", modelId: "glm-4.6" },
+          messages: [
+            { role: "user", content: "问题" },
+            {
+              role: "assistant",
+              content: "先查",
+              toolCalls: [toolCall],
+              reasoning: [{ text: "想一想", providerOptions: { vendor: { signature: "s" } } }],
+            },
+            { role: "tool", content: "[S1] 结果", toolCallId: "call_1", toolName: "find_points" },
+          ],
+          tools: [{ name: "find_points", inputSchema: { type: "object" } }],
+          querySource: "library_answer",
+          maxOutputTokens: 256,
+        },
+      }),
+    );
+
+    expect(result.toolCalls).toEqual([
+      {
+        id: "call_2",
+        name: "read_section",
+        input: { at: "S1" },
+        providerReplay: { google: { thoughtSignature: "next" } },
+      },
+    ]);
+    expect(result.reasoning).toEqual([{ text: "再读一节" }]);
+    expect(appOptions?.runtimeConfig?.mcp).toEqual({ enabled: false, servers: {} });
+    expect(generateWorkspaceText).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messages: [
+          { role: "user", content: "问题" },
+          {
+            role: "assistant",
+            content: [
+              {
+                type: "reasoning",
+                text: "想一想",
+                providerOptions: { vendor: { signature: "s" } },
+              },
+              { type: "text", text: "先查" },
+            ],
+            toolCalls: [toolCall],
+            providerId: "glm",
+            modelId: "glm-4.6",
+          },
+          { role: "tool", content: "[S1] 结果", toolCallId: "call_1", toolName: "find_points" },
+        ],
+      }),
+      { abortSignal: undefined },
+    );
+  });
+
   it("tests provider connectivity through the selected formal Model", async () => {
     const calls: string[] = [];
     const refreshProviderRegistry = vi.fn(async () => {

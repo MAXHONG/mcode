@@ -206,6 +206,10 @@ export const ServiceChannels = {
   /** Memory 管理服务 */
   Memory: "memory",
   Favorites: "favorites",
+  /** 资料库：文档卡片、要点、口径和整理设置 */
+  Library: "library",
+  /** 资料库问答 */
+  LibraryAnswers: "library-answers",
   /** OutputStyle 管理服务 */
   OutputStyle: "output-style",
   /** 首次启动设置同步服务 */

@@ -41,8 +41,6 @@ import type {
   McpToolCatalogPort,
   MessageWithParts,
   ModelSelection,
-  ModelToolCall,
-  ModelUsage,
   OffPeakPort,
   TopicResourcePort,
   PdfDocumentPort,
@@ -678,13 +676,7 @@ export interface McodeApp {
   generateWorkspaceText(
     input: WorkspaceGenerateTextInput,
     options?: { abortSignal?: AbortSignal; traceContext?: TraceContext },
-  ): Promise<{
-    text: string;
-    selection: WorkspaceGenerateTextInput["selection"];
-    finishReason: string;
-    usage?: ModelUsage;
-    toolCalls?: ModelToolCall[];
-  }>;
+  ): ReturnType<AgentRuntime["generateWorkspaceText"]>;
   testModelConnectivity(
     input: { selection: ModelSelection },
     options?: { abortSignal?: AbortSignal; traceContext?: TraceContext },

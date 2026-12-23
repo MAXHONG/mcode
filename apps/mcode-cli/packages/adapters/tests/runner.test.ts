@@ -1263,6 +1263,49 @@ describe("AiSdkModelAdapter", () => {
     }
   });
 
+  it("does not write model-io for a stream request marked to skip transcripts", async () => {
+    const debugDir = await mkdtemp(join(tmpdir(), "mcode-model-io-stream-skip-"));
+    const adapter = new AiSdkModelAdapter({
+      debugDir,
+      env: { MCODE_RUNTIME_ENV: "development" },
+      registry: registry(),
+      runtime: {
+        async generateText() {
+          throw new Error("not used");
+        },
+        streamText() {
+          return {
+            fullStream: stream([
+              { type: "text-delta", id: "1", text: "library answer" },
+              {
+                type: "finish",
+                finishReason: "stop",
+                rawFinishReason: undefined,
+                totalUsage: usage(5, 6),
+              },
+            ]),
+          } as never;
+        },
+      },
+    });
+
+    try {
+      let text = "";
+      for await (const event of executeAdapterStreamText(adapter, {
+        metadata: { sessionId: "sess_library", skipTranscript: true, traceId: "trace_library" },
+        providerId: "test" as never,
+        modelId: "model-a" as never,
+        messages: [{ role: "user", content: "company document" }],
+      })) {
+        if (event.type === "text_delta") text += event.text;
+      }
+      expect(text).toBe("library answer");
+      expect(await readdir(debugDir)).toEqual([]);
+    } finally {
+      await rm(debugDir, { recursive: true, force: true });
+    }
+  });
+
   it("writes request payload into model-io when streamText fails before response metadata", async () => {
     const debugDir = await mkdtemp(join(tmpdir(), "mcode-model-io-stream-fail-"));
     const runtime: AiSdkModelRuntime = {

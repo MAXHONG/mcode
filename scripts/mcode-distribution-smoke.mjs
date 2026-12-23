@@ -9,6 +9,7 @@ import { join, resolve } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { promisify, stripVTControlCharacters } from "node:util";
 import { pathToFileURL } from "node:url";
+import { checkLibrary } from "./mcode-distribution/library-smoke.mjs";
 import {
   checkFormerOwnerAdopted,
   checkWebProjects,
@@ -120,6 +121,7 @@ try {
     workspace,
     secondRoot,
   });
+  await checkLibrary({ connection: { base, token, WebSocket }, dataDir: join(home, ".mcode") });
   await stopWeb();
   const configDir = join(home, ".mcode", "v2");
   await seedFormerOwnerData({ configDir, workspace });
@@ -136,7 +138,7 @@ try {
       platform: process.platform,
       arch: process.arch,
       tui: "native import, initialized render, keyboard exit passed",
-      web: "HTML, server-info, workspace, WebSocket, local projects, former owner data, shutdown passed",
+      web: "HTML, server-info, workspace, WebSocket, local projects, library parsing, former owner data, shutdown passed",
       isolated: true,
     }),
   );

@@ -582,6 +582,11 @@ import { createCommandsService } from "./commands/commandsService.js";
 import { createHooksService } from "./hooks/hooksService.js";
 import { createMemoryService } from "./memory/memoryService.js";
 import { createFavoritesService } from "./favorites/favoritesService.js";
+import { createLibraryAnswers } from "./library-answers/index.js";
+import { ILibraryAnswerService } from "./library-answers/contract.js";
+import { createLibraryParser } from "./library-parse/index.js";
+import { createLibrary } from "./library/index.js";
+import { ILibraryService } from "./library/contract.js";
 import { createOutputStyleService } from "./output-style/outputStyleService.js";
 import { createSettingsSyncService } from "./settings-sync/settingsSyncService.js";
 import {
@@ -779,6 +784,8 @@ const providerProvisioningTriggerDisposers = new WeakMap<
 >();
 // 自动归档定时扫描器不是 IPC 服务，随 services 释放时停掉定时器与设置监听。
 const taskAutoArchiveDisposers = new WeakMap<ServiceCollection, () => void>();
+// 释放动作不能挂在服务对象上：RPC 会把服务的方法原样暴露给页面。
+const libraryDisposers = new WeakMap<ServiceCollection, () => Promise<void>>();
 // TaskIndexRepo / OffPeakTaskRepo 等各自持有 tasks-index.sqlite 的连接句柄；
 // dispose 链必须统一关闭：Windows 上句柄悬着会让宿主回收后临时目录 rm 撞 EBUSY
 // （stdioDesktopPresentationSurface 单测稳定复现），Linux 的 unlink-while-open 语义掩盖了泄漏。
@@ -1350,6 +1357,8 @@ export function createLocalServices(options: {
   runtimeProcessEnvPatch?: Record<string, string>;
   /** 仅桌面 Local Host 有本机发布目标时注入；安装前路径固定，仅定位程序，不下发给远端或 Web。 */
   preinstalledToolsBinDir?: string;
+  /** 资料库解析线程的打包产物。只有用户自己的电脑或 Linux Web 服务端注入；SSH/WSL 远端不注入，也就没有资料库。 */
+  libraryParseWorkerUrl?: URL;
   /** 本地桌面上次 workspace 缺失时，仅用于 Agent 子进程 spawn.cwd 兜底。 */
   zcodeAgentSpawnFallbackCwd?: string;
   /** desktop-attached remote server 从 Desktop Host 收到的一次性 Agent 网络配置。 */
@@ -3463,6 +3472,30 @@ export function createLocalServices(options: {
     },
   );
 
+  if (options.libraryParseWorkerUrl) {
+    const parser = createLibraryParser({ workerUrl: options.libraryParseWorkerUrl });
+    const library = createLibrary({
+      agent: zcodeAgentService,
+      models: providerRuntime.modelSelection,
+      parser,
+      broadcast: (channel) => void broadcastService.send({ channel, payload: {} }),
+    });
+    const answers = createLibraryAnswers({
+      catalog: library.catalog,
+      gateway: library.gateway,
+      dataDir: library.dataDir,
+      broadcast: (channel, payload) => void broadcastService.send({ channel, payload }),
+    });
+    services
+      .register(ILibraryService, library.service)
+      .register(ILibraryAnswerService, answers.service);
+    libraryDisposers.set(services, async () => {
+      // 先停问答再停整理：两者共用资料库的数据库和解析线程。
+      await answers.disposeAllAndWait();
+      await library.disposeAllAndWait();
+      await parser.dispose();
+    });
+  }
   // 见 sharedSqliteRepos 声明处注释：登记全部 tasks-index sqlite 句柄，dispose 链统一关闭
   sqliteReposToClose.push(taskIndexRepo);
   sharedSqliteRepos.set(services, sqliteReposToClose);
@@ -3557,6 +3590,10 @@ export function disposeServiceResources(services: ServiceCollection): void {
   // Bugfix: host process 退出前以前没有统一遍历本地服务做资源回收，
   // terminal/task wrapper 这类会拉起子进程的服务只能等宿主进程自己结束，时序上可能留下短暂残留。
   // 这里集中调用各服务的本地 disposeAll 钩子，把“退出 app = 回收所有托管资源”落成机械动作。
+  void libraryDisposers
+    .get(services)?.()
+    .catch(() => {});
+  libraryDisposers.delete(services);
   const disposableServices = [
     services.getOptional(ITerminalService),
     services.getOptional(IMcodeTaskService),
@@ -3595,6 +3632,11 @@ export async function disposeServiceResourcesAndWait(services: ServiceCollection
   (
     services.getOptional(IGenUiService) as (IGenUiService & { dispose?(): void }) | undefined
   )?.dispose?.();
+  // 资料库通过 Agent 进程发模型请求，要先取消请求并交还整理中的文档，再回收 Agent。
+  await libraryDisposers
+    .get(services)?.()
+    .catch(() => {});
+  libraryDisposers.delete(services);
   // app 关闭时 host 需要等 agent 进程树完成 graceful + force 清理。
   // 旧的同步 dispose 会在 host 退出时丢掉强杀 timer，导致 mcode-cli/app-server 变成孤儿进程。
   // CLI 的 EOF 宽限不能被云内容或终端清理消耗；先关闭 Agent admission 并完成进程回收。
@@ -3709,6 +3751,8 @@ export async function createServerHostServices(options: {
   sourceServerId: string;
   zcodeBuiltinProviderConfigFilePath: string;
   providerProvisioningTargetEnabled?: boolean;
+  /** 见 createLocalServices 的同名选项。 */
+  libraryParseWorkerUrl?: URL;
   credentialCipherProvider?: CredentialCipher;
   /** 正在进行的受管 worktree 操作（docs/git/worktree.md §6.4）：Core 列入运行中任务清单。 */
   worktreeActivityReporter?: NonNullable<
@@ -3763,6 +3807,9 @@ export async function createServerHostServices(options: {
     topicResourceRelayChannel: options.topicResourceRelayChannel,
     projectStorageHostId,
     sourceServerWorkspaceService,
+    ...(options.libraryParseWorkerUrl
+      ? { libraryParseWorkerUrl: options.libraryParseWorkerUrl }
+      : {}),
     ...(options.worktreeActivityReporter
       ? { worktreeActivityReporter: options.worktreeActivityReporter }
       : {}),

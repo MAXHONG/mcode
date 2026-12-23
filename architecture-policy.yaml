@@ -2141,6 +2141,82 @@ modules:
     layers:
       adapters: .
     owner: favorites
+  # 资料库（docs/library/2026-12-22-library-spec.md）：共享类型、文件解析、存储与整理、问答、界面
+  - id: library-shared
+    roots:
+      - packages/shared/src/library
+    managed: true
+    requires: []
+    publicEntrypoints:
+      - packages/shared/src/library/index.ts
+      - packages/shared/src/library/contract.ts
+    layers:
+      contract: .
+    owner: library
+  - id: library-parse
+    roots:
+      - packages/services/src/library-parse
+    managed: true
+    requires:
+      - library-shared
+      - shared
+    publicEntrypoints:
+      - packages/services/src/library-parse/index.ts
+      - packages/services/src/library-parse/contract.ts
+      - packages/services/src/library-parse/worker.ts
+    layers:
+      adapters: .
+    owner: library
+  - id: library-service
+    roots:
+      - packages/services/src/library
+    managed: true
+    requires:
+      - library-shared
+      - library-parse
+      - services
+      - shared
+      - sqlite-migrations
+    publicEntrypoints:
+      - packages/services/src/library/index.ts
+      - packages/services/src/library/contract.ts
+      - packages/services/src/library/catalog.ts
+    layers:
+      adapters: .
+    owner: library
+  - id: library-answers
+    roots:
+      - packages/services/src/library-answers
+    managed: true
+    requires:
+      - library-shared
+      - library-service
+      - services
+      - shared
+      - sqlite-migrations
+    publicEntrypoints:
+      - packages/services/src/library-answers/index.ts
+      - packages/services/src/library-answers/contract.ts
+    layers:
+      adapters: .
+    owner: library
+  - id: library-ui
+    roots:
+      - packages/ui/src/library
+    managed: true
+    requires:
+      - library-shared
+      - library-service
+      - library-answers
+      - services
+      - shared
+      - ui
+    publicEntrypoints:
+      - packages/ui/src/library/index.ts
+      - packages/ui/src/library/contract.ts
+    layers:
+      adapters: .
+    owner: library
   # web-self-update：Linux Web 在线升级（/api/web-update/*），规则与 scripts/mcode-distribution/self-update.mjs 一致
   - id: web-self-update
     roots:

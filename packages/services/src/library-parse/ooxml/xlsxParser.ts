@@ -1,0 +1,94 @@
+import { LibraryError } from "@mcode/shared";
+import type { ParsedDocument } from "../contract.js";
+import { columnName, formatSheetName } from "../anchors.js";
+import { DocumentBuilder } from "../documentBuilder.js";
+import { MAX_TABLE_CELLS } from "../tableLimits.js";
+import { shapeTable } from "../tableShape.js";
+import { readCellDisplays } from "./xlsxFormats.js";
+import { readSharedStrings, readSheet, type SheetData, type WorkbookContext } from "./xlsxSheet.js";
+import { readCoreTitle, readRelationships, visitXml } from "./xml.js";
+import type { ZipPackage } from "./zipPackage.js";
+
+interface SheetReference {
+  name: string;
+  part: string;
+}
+
+async function readWorkbook(zip: ZipPackage, mainPart: string) {
+  const relationships = await readRelationships(zip, mainPart);
+  const partOf = (type: string) =>
+    [...relationships.values()].find((item) => item.type.endsWith(`/${type}`))?.target ?? "";
+  const sheets: SheetReference[] = [];
+  let date1904 = false;
+  const found = await visitXml(zip, mainPart, {
+    open(name, attributes) {
+      if (name === "workbookPr") date1904 = /^(?:1|true)$/u.test(attributes.date1904 ?? "");
+      if (name !== "sheet" || !attributes.name) return;
+      const id = Object.entries(attributes).find(([key]) => key.endsWith(":id"))?.[1];
+      const relationship = id ? relationships.get(id) : undefined;
+      // 图表工作表没有单元格。
+      if (relationship?.type.endsWith("/worksheet")) {
+        sheets.push({ name: attributes.name, part: relationship.target });
+      }
+    },
+  });
+  if (!found || sheets.length === 0) throw new LibraryError("file-corrupt");
+  const context: WorkbookContext = {
+    strings: await readSharedStrings(zip, partOf("sharedStrings")),
+    displays: await readCellDisplays(zip, partOf("styles")),
+    date1904,
+  };
+  return { sheets, context };
+}
+
+/** 写出一个工作表，返回保留的数据行数。 */
+function appendSheet(builder: DocumentBuilder, name: string, sheet: SheetData): number {
+  const shape = shapeTable(sheet.cells, sheet.merges);
+  if (!shape && !sheet.truncated) return 0;
+  const sheetName = formatSheetName(name);
+  builder.heading(`${sheetName}!A1`, 1, name);
+  if (!shape) return 0;
+  const range = (first: number, last: number, from: number, to: number) =>
+    `${sheetName}!${columnName(from + 1)}${sheet.rowNumbers[first]}` +
+    `:${columnName(to + 1)}${sheet.rowNumbers[last]}`;
+  for (const row of shape.leading) {
+    const cells = sheet.cells[row]!;
+    const from = cells.findIndex((cell) => cell.trim());
+    const text = cells.filter((cell) => cell.trim()).join("  ");
+    builder.text(range(row, row, from, cells.length - 1), text);
+  }
+  if (shape.columns.length === 0) return 0;
+  const { rows } = shape;
+  const rowRange = (first: number, last: number) =>
+    range(first, last, shape.firstColumn, shape.lastColumn);
+  builder.table({
+    name,
+    columns: shape.columns,
+    rows: rows.map((row) => ({
+      anchor: rowRange(row.index, row.index),
+      cells: row.cells.map((cell) => cell.trim()),
+    })),
+    truncated: sheet.truncated,
+    blockAnchor: (first, last) =>
+      first < 0
+        ? rowRange(shape.header, shape.header)
+        : rowRange(rows[first]!.index, rows[last]!.index),
+  });
+  return rows.length;
+}
+
+export async function parseXlsx(zip: ZipPackage, mainPart: string): Promise<ParsedDocument> {
+  const { sheets, context } = await readWorkbook(zip, mainPart);
+  const builder = new DocumentBuilder();
+  let budget = MAX_TABLE_CELLS;
+  let truncated = false;
+  let rowCount = 0;
+  for (const { name, part } of sheets) {
+    const sheet = await readSheet(zip, part, context, budget);
+    budget -= sheet.cellCount;
+    truncated ||= sheet.truncated;
+    rowCount += appendSheet(builder, name, sheet);
+  }
+  if (truncated) builder.warn({ code: "content-truncated", detail: String(rowCount) });
+  return builder.finish("xlsx", await readCoreTitle(zip));
+}

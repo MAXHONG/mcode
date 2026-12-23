@@ -9,6 +9,9 @@ const { loadBuiltinProviderConfig } = await import(
 const { stageThirdPartyNotices } = await import(
   pathToFileURL(resolve(import.meta.dirname, "../../scripts/third-party-notices.mjs")).href
 );
+const { libraryParseWorkerConfig } = await import(
+  pathToFileURL(resolve(import.meta.dirname, "../../scripts/library-parse-worker.mjs")).href
+);
 
 // tsup config 可能从不同 cwd 加载，基于配置文件自身目录解析仓库根 package.json。
 const rootPackageJsonPath = resolve(import.meta.dirname, "../../package.json");
@@ -63,32 +66,44 @@ export const SERVER_HTTP_EXTERNAL_DEPENDENCIES = [
   "yauzl",
 ];
 
-export default defineConfig({
-  // HTTP server 产物外置并内联第三方代码，dist 旁必须附带完整声明（Web/统一分发包直接复制 dist）。
-  onSuccess: async () => {
-    await stageThirdPartyNotices(resolve(import.meta.dirname, "dist"));
+export default defineConfig((options) => [
+  {
+    // HTTP server 产物外置并内联第三方代码，dist 旁必须附带完整声明（Web/统一分发包直接复制 dist）。
+    // 开发时改为启动服务；不能用命令行 --onSuccess，它会覆盖每一份配置，把服务启动两次。
+    onSuccess: options.watch
+      ? "node dist/entry-http.js"
+      : async () => {
+          await stageThirdPartyNotices(resolve(import.meta.dirname, "dist"));
+        },
+    entry: { "entry-http": "src/entry-http.ts" },
+    outDir: "dist",
+    format: "esm",
+    platform: "node",
+    // node:sqlite 只有带前缀的内置入口；tsup 去掉 node: 会错误加载第三方 sqlite 包。
+    removeNodeProtocol: false,
+    target: "node22",
+    // workspace 包的 exports 指向 .ts 源码，node 运行时无法直接加载，需要 bundle 进来
+    noExternal: [
+      "@mcode/shared",
+      "@mcode/rpc",
+      "@mcode/services",
+      "@mcode/services/node",
+      "@mcode/client",
+    ],
+    // ssh2 / node-pty 含 .node native addon，不能被 esbuild 处理。
+    // undici / axios 这类 CJS 依赖被内联进 ESM bundle 后，运行时会走到
+    // require("assert") / require("util") / require("url") 等动态 require，Node 的 ESM wrapper 下会直接报 Dynamic require not supported。
+    // HTTP server 场景保留为外部依赖，交给 Node 原生加载；remote 单文件 bundle 仍由 build-remote.ts 负责内联。
+    external: SERVER_HTTP_EXTERNAL_DEPENDENCIES,
+    define: createSharedDefines(),
+    // esbuild 不认识 tsconfig.json 里的 es2025，用专门的 tsconfig.build.json 消除 warning
+    tsconfig: "tsconfig.build.json",
   },
-  entry: { "entry-http": "src/entry-http.ts" },
-  outDir: "dist",
-  format: "esm",
-  platform: "node",
-  // node:sqlite 只有带前缀的内置入口；tsup 去掉 node: 会错误加载第三方 sqlite 包。
-  removeNodeProtocol: false,
-  target: "node22",
-  // workspace 包的 exports 指向 .ts 源码，node 运行时无法直接加载，需要 bundle 进来
-  noExternal: [
-    "@mcode/shared",
-    "@mcode/rpc",
-    "@mcode/services",
-    "@mcode/services/node",
-    "@mcode/client",
-  ],
-  // ssh2 / node-pty 含 .node native addon，不能被 esbuild 处理。
-  // undici / axios 这类 CJS 依赖被内联进 ESM bundle 后，运行时会走到
-  // require("assert") / require("util") / require("url") 等动态 require，Node 的 ESM wrapper 下会直接报 Dynamic require not supported。
-  // HTTP server 场景保留为外部依赖，交给 Node 原生加载；remote 单文件 bundle 仍由 build-remote.ts 负责内联。
-  external: SERVER_HTTP_EXTERNAL_DEPENDENCIES,
-  define: createSharedDefines(),
-  // esbuild 不认识 tsconfig.json 里的 es2025，用专门的 tsconfig.build.json 消除 warning
-  tsconfig: "tsconfig.build.json",
-});
+  {
+    ...libraryParseWorkerConfig({
+      entryName: "library-parse-worker",
+      outDir: resolve(import.meta.dirname, "dist"),
+    }),
+    tsconfig: "tsconfig.build.json",
+  },
+]);

@@ -1,9 +1,11 @@
 import { modeTriggerColor } from "@/chat-input-toolbar/display-help.js";
-import { memo, useCallback, useMemo } from "react";
+import { createContext, memo, useCallback, useContext, useMemo } from "react";
+import { $nodesOfType, type EditorState } from "lexical";
 import { LightbulbIcon, XIcon, ChevronDownIcon } from "lucide-react";
 import {
   MCODE_AGENT_PROVIDER,
   getMcodeAgentAvailableModes,
+  libraryErrorCode,
   type McodeConfigOption,
 } from "@mcode/shared";
 import {
@@ -23,6 +25,7 @@ import {
 } from "@/components/ui/dropdown-menu.js";
 import { RollingToolbarLabel } from "@/chat-input-toolbar/RollingToolbarLabel.js";
 import { Button } from "@/components/ui/button.js";
+import { toast } from "@/components/ui/toast.js";
 import { cn } from "@/components/lib/utils.js";
 import {
   getModeOptionDisplayLabel,
@@ -31,7 +34,16 @@ import {
 } from "@/chat-input-toolbar/display.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { useYoloModeConfirmation } from "@/hooks/useConfirmDialog.js";
+import { useOptionalBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
+import {
+  LibraryComposerToggle,
+  useLibraryComposerAvailability,
+  type LibraryNavigationTarget,
+} from "@/library/index.js";
+import { logger } from "@/logger.js";
+import { PromptMentionNode } from "@/mentions/nodes/PromptMentionNode.js";
 import { useConfirmDialogStore } from "@/store/confirmDialogStore.js";
+import { useMcodeSessionStore } from "@/store/mcodeSessionStore.js";
 import { isCoarseTouchDevice } from "@/lib/pickerFocus.js";
 import { useShortcutCommandLabel } from "@/shortcuts/useShortcutBindings.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
@@ -234,3 +246,106 @@ function V4ComposerModeSwitchImpl({
   );
 }
 export const V4ComposerModeSwitch = memo(V4ComposerModeSwitchImpl);
+
+export type OpenLibrary = (target?: Omit<LibraryNavigationTarget, "key">) => void;
+
+/**
+ * 切主视图只有壳能做，中间隔着好几层 pane，所以用 context 而不是逐层 props。
+ * 手机远控壳没有资料库，不提供值；取到 null 时不显示开关。
+ */
+const OpenLibraryContext = createContext<OpenLibrary | null>(null);
+
+export const OpenLibraryProvider = OpenLibraryContext.Provider;
+
+export interface ComposerLibrary {
+  active: boolean;
+  setActive(active: boolean): void;
+  openDocuments(): void;
+  /** 成功返回对话 id；失败已经提示过用户，返回 null。 */
+  ask(question: string): Promise<string | null>;
+  openAnswer(conversationId: string): void;
+}
+
+/**
+ * 新任务输入框的“公司资料”接线：开关、提问和跳到答案。
+ * 问题只交给 library-answers，不建会话，也不走发送、预热和标题生成；会话已经建立、
+ * 只读、侧边对话和手机远控时返回 null，输入框保持原样。
+ */
+export function useComposerLibrary({
+  enabled,
+  workspacePath,
+  workspaceIdentity,
+}: {
+  enabled: boolean;
+  workspacePath: string;
+  workspaceIdentity?: string;
+}): ComposerLibrary | null {
+  const { intl } = useMcodeIntl();
+  const openLibrary = useContext(OpenLibraryContext);
+  // 资料库只在本机：SSH / WSL 项目里提问也用本机服务。
+  const answers = useOptionalBaseWorkspaceServices()?.libraryAnswerService ?? null;
+  const active = useMcodeSessionStore((store) =>
+    Boolean(store.getWorkspaceState(workspacePath, workspaceIdentity).draftLibraryEnabled),
+  );
+  const setDraftLibraryEnabled = useMcodeSessionStore((store) => store.setDraftLibraryEnabled);
+
+  return useMemo(() => {
+    if (!enabled || !openLibrary || !answers) return null;
+    const openDocuments = () => openLibrary({ tab: "documents" });
+    return {
+      active,
+      setActive: (next) => setDraftLibraryEnabled(workspacePath, next, workspaceIdentity),
+      openDocuments,
+      ask: async (question) => {
+        try {
+          return (await answers.ask({ conversationId: null, question })).conversationId;
+        } catch (error) {
+          const code = libraryErrorCode(error) ?? "internal";
+          // 错误原文可能带问题内容或文件路径，只记错误码。
+          logger.warn("[v4-composer] 公司资料提问失败", { code });
+          toast(intl.formatMessage({ id: `library.issue.${code}` }), { variant: "warning" });
+          if (code === "model-not-selected") openDocuments();
+          return null;
+        }
+      },
+      openAnswer: (conversationId) => openLibrary({ tab: "answers", conversationId }),
+    };
+  }, [
+    active,
+    answers,
+    enabled,
+    intl,
+    openLibrary,
+    setDraftLibraryEnabled,
+    workspaceIdentity,
+    workspacePath,
+  ]);
+}
+
+/** 只在 library 可用时挂载，手机远控因此不会去读资料库。 */
+export const ComposerLibraryToggle = memo(function ComposerLibraryToggle({
+  library,
+  disabled,
+}: {
+  library: ComposerLibrary;
+  disabled: boolean;
+}) {
+  const availability = useLibraryComposerAvailability();
+  // 开着的时候文档被删光也要留着开关，否则回不到普通任务。
+  if (availability.state === "unavailable" && !library.active) return null;
+  return (
+    <LibraryComposerToggle
+      active={library.active}
+      disabled={disabled}
+      onChange={(next) => {
+        if (next && availability.state === "needs-model") library.openDocuments();
+        else library.setActive(next);
+      }}
+    />
+  );
+});
+
+/** 正文里有没有 @ 文件、技能、插件等引用。手打的 @ 只是普通文字，不算引用。 */
+export function hasMentionReference(state: EditorState | undefined): boolean {
+  return state?.read(() => $nodesOfType(PromptMentionNode).length > 0) ?? false;
+}

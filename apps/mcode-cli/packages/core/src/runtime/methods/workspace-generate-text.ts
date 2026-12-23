@@ -1,3 +1,4 @@
+import { isLibraryQuerySource } from "@mcode/shared";
 import {
   SessionEventType,
   createChildTraceContext,
@@ -5,7 +6,9 @@ import {
   traceContextToLogContext,
 } from "../deps.js";
 import type {
+  Model,
   ModelInputMessage,
+  ModelReasoningContentBlock,
   ModelSelection,
   ModelRequest,
   ModelToolCall,
@@ -44,6 +47,8 @@ export interface WorkspaceGenerateTextResult {
   finishReason: string;
   usage?: ModelUsage;
   toolCalls?: ModelToolCall[];
+  /** 只在带工具的请求里返回，调用方须随下一次请求带回。 */
+  reasoning?: Array<Pick<ModelReasoningContentBlock, "text" | "providerOptions">>;
 }
 
 export interface ModelConnectivityTestInput {
@@ -191,7 +196,8 @@ async function generateWorkspaceTextImpl(
   const requestMaxOutputTokens =
     querySource === GIT_COMMIT_MESSAGE_QUERY_SOURCE ? undefined : input.maxOutputTokens;
 
-  const modelRequest = {
+  const isLibraryQuery = isLibraryQuerySource(querySource);
+  const modelRequest: ModelRequest = {
     abortSignal,
     messages,
     tools,
@@ -203,7 +209,11 @@ async function generateWorkspaceTextImpl(
   using statusSink = this.createModelStatusSink(modelTraceContext, events);
   const result = await runWithModelInvocationContext(
     {
-      metadata: traceContextToLogContext(modelTraceContext),
+      metadata: {
+        ...traceContextToLogContext(modelTraceContext),
+        // 资料库的请求带有公司文档全文，不能写进本机的请求诊断记录。
+        ...(isLibraryQuery ? { skipTranscript: true } : {}),
+      },
       modelCall: {
         operation:
           querySource === GIT_COMMIT_MESSAGE_QUERY_SOURCE
@@ -221,7 +231,11 @@ async function generateWorkspaceTextImpl(
         traceContext: modelTraceContext,
       }),
     },
-    () => model.generateText(modelRequest),
+    // 资料库的长回答可能要几分钟，非流式请求期间连接没有数据，容易被网关断开。
+    () =>
+      isLibraryQuery
+        ? collectStreamedResult(model, modelRequest)
+        : model.generateText(modelRequest),
   ).catch(async (error: unknown) => {
     await recordModelUsageFact(this, {
       error,
@@ -272,7 +286,56 @@ async function generateWorkspaceTextImpl(
     finishReason: result.finishReason,
     usage: result.usage,
     ...(toolCalls.length > 0 ? { toolCalls } : {}),
+    ...(tools.length > 0 && result.reasoning?.length
+      ? {
+          reasoning: result.reasoning.map(({ text, providerOptions }) => ({
+            text,
+            ...(providerOptions ? { providerOptions } : {}),
+          })),
+        }
+      : {}),
   };
+}
+
+async function collectStreamedResult(
+  model: Model,
+  request: ModelRequest,
+): ReturnType<Model["generateText"]> {
+  let text = "";
+  const toolCalls: ModelToolCall[] = [];
+  const reasoning = new Map<string, ModelReasoningContentBlock>();
+  for await (const event of model.streamText(request)) {
+    switch (event.type) {
+      case "text_delta":
+        text += event.text;
+        break;
+      case "tool_call":
+        toolCalls.push(event.toolCall);
+        break;
+      case "reasoning_start":
+      case "reasoning_delta":
+      case "reasoning_end": {
+        const id = event.id ?? "";
+        const block = reasoning.get(id) ?? { type: "reasoning", text: "" };
+        if (event.type === "reasoning_delta") block.text += event.text;
+        if (event.providerMetadata) block.providerOptions = event.providerMetadata;
+        reasoning.set(id, block);
+        break;
+      }
+      case "error":
+        throw normalizeStreamError(event.error);
+      case "finish":
+        return {
+          text,
+          finishReason: event.finishReason,
+          usage: event.usage,
+          toolCalls,
+          reasoning: [...reasoning.values()],
+        };
+    }
+  }
+  // 没有 finish 说明连接中途断开；返回残缺内容会被当成完整答案。
+  throw new Error("模型输出流在 finish 事件前结束");
 }
 
 function assertWorkspaceModelInput(input: WorkspaceGenerateTextInput): void {

@@ -192,6 +192,7 @@ import {
   resolveSessionModelUnavailable,
   type ComposerSubmissionConfig,
 } from "@/v4/composer/composerSubmissionConfig.js";
+import { useComposerLibrary } from "@/v4/composer/V4ComposerModeControls.js";
 import { useDraftSessionPrewarm } from "@/v4/composer/useDraftSessionPrewarm.js";
 import { projectSessionConfigToTaskConfigOptions } from "@/v4/composer/sessionConfigTaskCache.js";
 import { useDraftRuntimeRebuildGate } from "@/v4/composer/useDraftRuntimeRebuildGate.js";
@@ -748,6 +749,13 @@ export function SessionPane({
   const draftWorktreeEnabled = useMcodeSessionStore((store) =>
     Boolean(store.getWorkspaceState(workspacePath, workspaceIdentity).draftWorktree),
   );
+  const composerLibrary = useComposerLibrary({
+    enabled:
+      sessionId === null && !workspaceReadOnly && !selectionSideChat && !compactForRemoteControl,
+    workspacePath,
+    workspaceIdentity,
+  });
+  const libraryActive = composerLibrary?.active === true;
   const viewWorktreeCreation = useMcodeSessionStore((state) => state.viewWorktreeCreation);
   // worktree 被删除后，任务按"工作区目录失效"规则只读（docs/git/worktree.md §3.12）。
   const {
@@ -3524,8 +3532,13 @@ export function SessionPane({
   // 对外绑定语义不变（shell activeTaskId 仍 null），预热会话只是 pane 内部 effective 订阅目标。
   const { binding: prewarmBinding, waitForSession: waitForDraftSession } = useDraftSessionPrewarm({
     // worktree 草稿不预热：会话要等 worktree 建好后由 Host 创建，cwd 一次确定（§3.2）。
+    // “公司资料”打开时问题不进会话，也不预热。
     enabled:
-      sessionId === null && draftAgentStartupAllowed && !recoveringDraft && !draftWorktreeEnabled,
+      sessionId === null &&
+      draftAgentStartupAllowed &&
+      !recoveringDraft &&
+      !draftWorktreeEnabled &&
+      !libraryActive,
     workspaceKey,
     paneId,
     invalidationVersion: draftRuntimeInvalidationVersion,
@@ -6627,12 +6640,12 @@ export function SessionPane({
       rootDraftScopeKey={composerScopeKey(newTaskComposerScope)}
       replaceComposerDraft={replaceComposerDraft}
       modelSelectionPending={modelSelectionPending}
+      library={composerLibrary}
+      // 问公司资料不用编程模型和运行时，只需等上一次首发恢复完。
       submissionReady={
-        draftProjectReady &&
-        composerSubmissionReady &&
-        runtimeReady &&
         !recoveringDraft &&
-        !modelSelectionPending
+        (libraryActive ||
+          (draftProjectReady && composerSubmissionReady && runtimeReady && !modelSelectionPending))
       }
       stageComposerContent={stageComposerContent}
       captureComposerContentLifecycleCommit={captureComposerContentLifecycleCommit}
@@ -6656,9 +6669,8 @@ export function SessionPane({
       ownsKeyboardShortcut={ownsComposerKeyboardShortcut}
       disabled={
         connecting ||
-        draftRuntimeRebuilding ||
         composerEdit.pendingLockQueueItemId !== null ||
-        quotaBanner.state.blocksSubmit
+        (!libraryActive && (draftRuntimeRebuilding || quotaBanner.state.blocksSubmit))
       }
       isWebRemoteControl={compactForRemoteControl}
       workspacePath={workspacePath}
@@ -6888,7 +6900,8 @@ export function SessionPane({
       !isFloatingPresentation &&
       (!isOfficeMode || sharedSettings?.proactiveSuggestionsEnabled === true) ? (
         <ConversationDraftSuggestedPromptsContainer
-          className={isOfficeMode ? "mt-4" : "mt-6"}
+          // 推荐提示和定时入口都是给编码任务的；只隐藏不卸载，开关时布局不跳。
+          className={cn(isOfficeMode ? "mt-4" : "mt-6", libraryActive && "invisible")}
           proactive={isOfficeMode}
           onOpenAutomations={
             onOpenAutomationsMain && !compactForRemoteControl

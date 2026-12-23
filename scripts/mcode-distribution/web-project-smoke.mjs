@@ -13,7 +13,8 @@ const FORMER_HOSTS = ["remote:server:old-hostname", "remote:server:renamed-hostn
 // SSH/WSL/Docker 的 Source Server 使用安装级 UUID，同机共库时不能被接管。
 const SOURCE_SERVER_HOST = "remote:server:3f0c5a52-6a53-4c56-9f0e-0f3f6f3f8a11";
 
-async function connectProjectService({ base, token, WebSocket }) {
+/** 以浏览器的方式连上 `/ws`，按频道名取得服务代理。 */
+export async function connectWebServices({ base, token, WebSocket }) {
   const { ChannelClient, Emitter, ProxyChannel, SocketProtocol, VSBuffer } = await tsImport(
     "../../packages/rpc/src/index.ts",
     import.meta.url,
@@ -38,7 +39,7 @@ async function connectProjectService({ base, token, WebSocket }) {
   );
   await once(socket, "open");
   return {
-    projects: ProxyChannel.toService(client.getChannel("project")),
+    service: (channel) => ProxyChannel.toService(client.getChannel(channel)),
     async dispose() {
       socket.close();
       await once(socket, "close");
@@ -48,7 +49,8 @@ async function connectProjectService({ base, token, WebSocket }) {
 
 /** 全新数据：没有项目也能新建任务；能浏览目录、新建多目录项目，并按 local 读取。 */
 export async function checkWebProjects({ connection, info, workspace, secondRoot }) {
-  const { projects, dispose } = await connectProjectService(connection);
+  const { service, dispose } = await connectWebServices(connection);
+  const projects = service("project");
   try {
     const draft = await projects.prepareSession({});
     assert.equal(draft.projectId, null);
@@ -162,7 +164,8 @@ export async function seedFormerOwnerData({ configDir, workspace }) {
 
 /** 重启后旧数据归到本机：项目、任务归属与归档状态保留，Core 与控制端影子数据不变。 */
 export async function checkFormerOwnerAdopted({ connection, configDir, projectId }) {
-  const { projects, dispose } = await connectProjectService(connection);
+  const { service, dispose } = await connectWebServices(connection);
+  const projects = service("project");
   try {
     const tree = await projects.readTree({ hostId: "local" });
     assert.deepEqual(

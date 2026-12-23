@@ -1,5 +1,9 @@
 import { join } from "node:path";
-import { TID_AUTOMATIONS_OPEN, TID_TASK_NEW_BUTTON } from "@mcode/shared/test-ids";
+import {
+  TID_AUTOMATIONS_OPEN,
+  TID_LIBRARY_OPEN,
+  TID_TASK_NEW_BUTTON,
+} from "@mcode/shared/test-ids";
 import { prepareV4ConversationE2E } from "#e2e/helpers/v4-conversation";
 
 describe("桌面侧栏主导航", () => {
@@ -7,7 +11,7 @@ describe("桌面侧栏主导航", () => {
     await prepareV4ConversationE2E({ skipProvider: true });
   });
 
-  it("SNAV01：桌面保留自动化和插件市场入口及导航", async () => {
+  it("SNAV01：桌面保留自动化、插件市场和资料库入口及导航", async () => {
     for (const theme of ["zai-light", "zai-dark"]) {
       for (const locale of ["zh-CN", "en-US"]) {
         await browser.execute(
@@ -31,8 +35,10 @@ describe("桌面侧栏主导航", () => {
         await navigation.waitForDisplayed();
         const automation = navigation.$(`[data-testid="${TID_AUTOMATIONS_OPEN}"]`);
         const plugins = navigation.$('[data-testid="plugin-store-sidebar-open"]');
+        const library = navigation.$(`[data-testid="${TID_LIBRARY_OPEN}"]`);
         await automation.waitForDisplayed();
         await plugins.waitForDisplayed();
+        await library.waitForDisplayed();
         expect(await navigation.$(`[data-testid="${TID_TASK_NEW_BUTTON}"]`).isDisplayed()).toBe(
           true,
         );
@@ -45,6 +51,11 @@ describe("桌面侧栏主导航", () => {
           async () => (await plugins.getAttribute("aria-pressed")) === "true",
         );
         expect(await automation.getAttribute("aria-pressed")).toBe("false");
+        await library.click();
+        await browser.waitUntil(
+          async () => (await library.getAttribute("aria-pressed")) === "true",
+        );
+        expect(await plugins.getAttribute("aria-pressed")).toBe("false");
         await browser.saveScreenshot(
           join(process.env.MCODE_E2E_ARTIFACT_DIR!, `sidebar-navigation-${theme}-${locale}.png`),
         );

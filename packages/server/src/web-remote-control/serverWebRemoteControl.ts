@@ -4,7 +4,7 @@
  * 与桌面版共用同一个 WebRemoteControlManager：它负责 relay 设备注册、二维码、配对、
  * workspace bridge 与可靠传输。桌面版的 "host 进程" 由 Electron utility process 提供；
  * 这里直接在 server 进程内用 MessageChannel 把 bridge 接到本进程的 ServiceCollection，
- * 并按 `web-remote-replayable` 客户端模式暴露服务（与普通 `/ws` 浏览器客户端同权限）。
+ * 并按 `web-remote-replayable` 客户端模式暴露服务（除资料库外，与普通 `/ws` 浏览器客户端同权限）。
  */
 import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
@@ -18,6 +18,8 @@ import {
 } from "@mcode/rpc";
 import {
   ICredentialService,
+  ILibraryAnswerService,
+  ILibraryService,
   IMcodeAgentService,
   IMcodeTaskService,
   IProviderProvisioningTargetService,
@@ -117,10 +119,7 @@ function adaptHostPort(port: MessagePort): WebRemoteControlHostPort {
   };
 }
 
-function toTaskTarget(
-  task: McodeTaskMeta,
-  workspaceLabel: string,
-): WebRemoteControlTaskTarget {
+function toTaskTarget(task: McodeTaskMeta, workspaceLabel: string): WebRemoteControlTaskTarget {
   return {
     taskId: task.taskId,
     title: task.title,
@@ -177,6 +176,9 @@ export async function createServerWebRemoteControl(options: {
         },
       });
     }
+    // 资料库里是公司文档，手机远控暂不开放；界面不显示入口，这里再拒绝直接调用。
+    overrides.set(ILibraryService.channelName, {});
+    overrides.set(ILibraryAnswerService.channelName, {});
     services.exposeOnChannelServer(channelServer, overrides);
     attachments.set(attachmentId, {
       port: port2,
