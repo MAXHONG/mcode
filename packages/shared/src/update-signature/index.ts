@@ -67,6 +67,14 @@ export function releaseManifestPayload(manifest: SignedReleaseFields): Buffer {
   return Buffer.from(`mcode-release-manifest-v1\n${version}\n${tarball}\n${sha256}\n`, "utf8");
 }
 
+/**
+ * latest.json 里更新要点的待签名内容。已安装的客户端只按上面三个字段验签，要点不能并入同一个签名，
+ * 因此单独签名。包含版本号，避免把旧版本的要点配到新版本上。
+ */
+export function releaseNotesPayload(version: string, notes: string): Buffer {
+  return Buffer.from(`mcode-release-notes-v1\n${version}\n${notes}`, "utf8");
+}
+
 function checkSignature(
   payload: Buffer,
   signature: unknown,
@@ -128,4 +136,16 @@ export function checkReleaseManifestSignature(
 ): SignatureCheck {
   if (!isOfficialUpdateBase(base)) return { ok: true };
   return checkSignature(releaseManifestPayload(manifest), signature, trustedKeys);
+}
+
+/** 校验 latest.json 的更新要点。要点只用于展示，校验不通过时调用方不显示，不能因此停止更新。 */
+export function checkReleaseNotesSignature(
+  base: string,
+  version: string,
+  notes: string,
+  signature: unknown,
+  trustedKeys: readonly string[] = TRUSTED_UPDATE_PUBLIC_KEYS,
+): SignatureCheck {
+  if (!isOfficialUpdateBase(base)) return { ok: true };
+  return checkSignature(releaseNotesPayload(version, notes), signature, trustedKeys);
 }

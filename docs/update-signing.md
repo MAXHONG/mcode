@@ -8,10 +8,12 @@
 | ---------------------------------- | ------------- | --------------------------------------- | ------------------------------ |
 | 桌面端（Windows / Linux / macOS）  | `latest*.yml` | 文件最后一行注释 `# mcode-signature: …` | 文件名和签名行之前的全部内容   |
 | `mcode update`、Linux Web 在线升级 | `latest.json` | `signature` 字段                        | `version`、`tarball`、`sha256` |
+| 网页版更新按钮上的更新要点         | `latest.json` | `releaseNotesSignature` 字段            | `version`、`releaseNotes`      |
 
 - 算法是 Ed25519。公钥列表 `TRUSTED_UPDATE_PUBLIC_KEYS` 位于 `packages/shared/src/update-signature/index.ts`，是唯一来源。
 - 列表为空：未启用签名，客户端沿用 HTTPS + 哈希校验，发版只给出警告。
 - 列表非空：官方更新源（`mcode.hjh.im` 与官方仓库的 GitHub Releases）的清单缺少签名、签名损坏或不匹配，都拒绝更新。
+- 更新要点单独签名，因为已安装的客户端只认三个字段的 `signature`。要点只用于展示：签名缺失或无效时不显示，更新照常。
 - 用 `MCODE_DIST_BASE_URL` 指定的自建更新源不要求签名，由部署者自己负责。
 - 4.3.0 及更早的客户端会忽略签名行和 `signature` 字段，可以照常更新到带签名的版本。
 

@@ -38,7 +38,7 @@ PR 改版本号 ─ 合并 ─ main 的 PR checks 通过 ─ auto-release 判断
 
 其他合并不改版本号，因此不会发布。发布进行中又有合并时，第二次发布会排队，开始构建前再确认一次，版本已发布就直接结束，不会重复发。
 
-- **发布说明**：`docs/releases/v<版本>.md` 只写本版更新内容。下载表格和安装方法由 `scripts/ci/release-notes.mjs` 统一补上。缺少这个文件时 PR checks 不通过。
+- **发布说明**：`docs/releases/v<版本>.md` 只写本版更新内容。下载表格和安装方法由 `scripts/ci/release-notes.mjs` 统一补上。缺少这个文件时 PR checks 不通过。每条开头的加粗句会显示在客户端的更新按钮上，单独看也要能看懂；`release-notes.mjs check` 会打印按钮上显示的内容（规则见 [更新按钮上的说明](desktop/update-button-release-notes-hover.md)）。
 - **没有发布成功**：在失败的运行里点 “Re-run failed jobs”。Release 还没建立时，下一次合并到 `main` 也会再次触发。
 - **预发布版本**（如 `4.4.0-beta.1`）不自动发布，手动运行 Release Desktop，填写 `tag` 并勾选 `prerelease`。
 - **暂停自动发布**：删除或停用 `ci.yml` 的 `auto-release` job，手动入口不受影响。

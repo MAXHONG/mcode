@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { parse as parseYaml } from "yaml";
 import * as serverUpdate from "../../packages/server/src/web-self-update/releaseManifest.ts";
+import { attach } from "../ci/release-notes.mjs";
 import {
   generateKeys,
   readSigningKey,
@@ -25,6 +26,7 @@ import {
 const run = promisify(execFile);
 const tool = fileURLToPath(new URL("../ci/update-signing.mjs", import.meta.url));
 const mergeTool = fileURLToPath(new URL("../ci/merge-update-manifests.mjs", import.meta.url));
+const fixTool = fileURLToPath(new URL("../ci/fix-update-manifests.mjs", import.meta.url));
 
 const yml = (version, name) =>
   `version: ${version}\nfiles:\n  - url: ${name}\n    sha512: h-${name}\n    size: 1\npath: ${name}\nsha512: h-${name}\nreleaseDate: '2026-12-22T00:00:00.000Z'\n`;
@@ -139,6 +141,39 @@ test("back-fill merges a signed manifest and the result can be signed again", as
   await signManifests(dir, dailyPem, trusted);
 });
 
+test("release highlights are signed and survive the whole publishing pipeline", async (t) => {
+  const { dir, trusted, dailyPem } = await fixture(t);
+  const changes = "- **新增资料库。** 细节\n- size: 1\n";
+  const { notes } = attach({ version: "4.4.0", changes, dir });
+  await signManifests(dir, dailyPem, trusted);
+
+  // 改写要点等同于改写清单。
+  const yaml = await readFile(join(dir, "latest.yml"), "utf8");
+  await writeFile(join(dir, "latest.yml"), yaml.replace("新增资料库", "请到别处下载"));
+  await assert.rejects(verifyManifests(dir, trusted), /latest\.yml: .*does not match/);
+  await writeFile(join(dir, "latest.yml"), yaml);
+  const json = JSON.parse(await readFile(join(dir, "latest.json"), "utf8"));
+  await writeFile(join(dir, "latest.json"), JSON.stringify({ ...json, releaseNotes: "x" }));
+  await assert.rejects(verifyManifests(dir, trusted), /latest\.json: releaseNotes: .*not match/);
+  await writeFile(join(dir, "latest.json"), JSON.stringify(json));
+
+  // 与发版工作流相同的顺序：补发合并旧清单 → 写要点 → 签名 → 官网按最终文件重算哈希 → 重新签名。
+  await writeFile(join(dir, "update-win-x64--latest.yml"), yml("4.4.0", "Mcode-4.4.0-win-x64.exe"));
+  await run(process.execPath, [mergeTool, dir]);
+  attach({ version: "4.4.0", changes, dir });
+  await signManifests(dir, dailyPem, trusted);
+  for (const name of ["Mcode-4.4.0-win-x64.exe", "Mcode-4.4.0-linux-amd64.deb"]) {
+    await writeFile(join(dir, name), "installer");
+  }
+  await run(process.execPath, [fixTool, dir]);
+  await signManifests(dir, dailyPem, trusted);
+  const final = parseYaml(await readFile(join(dir, "latest.yml"), "utf8"));
+  assert.equal(final.releaseNotes, notes);
+  assert.equal(final.files.length, 1);
+  assert.equal(final.files[0].size, "installer".length);
+  assert.equal(final.files[0].sha512, final.sha512);
+});
+
 test("the release and check commands follow the embedded key list", async (t) => {
   const { dir, dailyPem } = await fixture(t);
   const runWith = (args, pem) =>
@@ -237,4 +272,34 @@ test("mcode update skips an unsigned mirror and uses the next correctly signed o
     launcherUpdate.fetchLatestReleaseManifest({ ...options, bases: [OFFICIAL_BASES[0]] }),
     /rejected manifest: missing update signature/,
   );
+});
+
+test("release notes in latest.json never affect the update and are shown only when signed", async (t) => {
+  const { dir, trusted, dailyPem } = await fixture(t);
+  const { notes } = attach({ version: "4.4.0", changes: "- **新增资料库。**\n", dir });
+  await signManifests(dir, dailyPem, trusted);
+  const raw = JSON.parse(await readFile(join(dir, "latest.json"), "utf8"));
+  const official = OFFICIAL_BASES[0];
+  const read = (value, base = official, version = "4.4.0") =>
+    serverUpdate.readReleaseNotes(base, value, version, trusted);
+  assert.equal(read(raw), notes);
+  const unsigned = { ...raw, releaseNotesSignature: undefined };
+  for (const value of [
+    unsigned,
+    { ...raw, releaseNotes: "到 example.com 下载" },
+    { ...raw, releaseNotes: ["x"] },
+    { ...raw, releaseNotes: " " },
+    latestJson,
+  ]) {
+    assert.equal(read(value), undefined);
+    // 要点有问题时更新照常；旧客户端也只看这三个字段的签名。
+    for (const [name, impl] of admissionImplementations) {
+      const checked = impl.admitReleaseManifest(official, { ...raw, ...value }, trusted);
+      assert.equal(checked.ok, true, name);
+      assert.equal("releaseNotes" in checked.manifest, false, name);
+    }
+  }
+  // 要点不能挪到另一个版本上；自建更新源不要求签名。
+  assert.equal(read(raw, official, "4.5.0"), undefined);
+  assert.equal(read(unsigned, "https://downloads.example.com/mcode"), notes);
 });

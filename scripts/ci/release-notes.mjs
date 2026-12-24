@@ -1,8 +1,10 @@
 #!/usr/bin/env node
-// GitHub Release 说明：每版的更新内容写在 docs/releases/v<版本>.md，下载与安装部分由这里统一补上。
-//   node scripts/ci/release-notes.mjs check                         当前版本必须有说明（PR checks 用）
-//   node scripts/ci/release-notes.mjs render <版本> [--incomplete]   输出完整说明
-import { existsSync, readFileSync } from "node:fs";
+// 每版的更新内容写在 docs/releases/v<版本>.md，这里生成 GitHub Release 说明和更新按钮上显示的要点。
+//   node scripts/ci/release-notes.mjs check                         当前版本必须有说明，并打印要点（PR checks 用）
+//   node scripts/ci/release-notes.mjs render <版本> [--incomplete]   输出完整的 Release 说明，补上下载与安装部分
+//   node scripts/ci/release-notes.mjs attach <版本> <发布目录>       把要点写进更新清单，必须在签名之前运行
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REPO = "https://github.com/MAXHONG/mcode";
@@ -43,20 +45,79 @@ macOS 安装包使用 Developer ID 签名并经过苹果公证。Windows 安装�
 `;
 }
 
-function main([mode, version, ...flags]) {
+/**
+ * 提炼更新按钮上显示的要点（规则见 docs/desktop/update-button-release-notes-hover.md）。
+ * 按钮的浮层很小，全文放不下：列表项取开头的加粗句，加粗的不是完整句子时取整条；
+ * 正文段落只在以加粗句开头时取那一句。
+ */
+export function highlights({ version, changes }) {
+  // 后面几个字符在 YAML 或正则里也算换行，留在要点里会破坏单行格式。
+  const lines = changes.trim().split(/\r\n?|[\n\u0085\u2028\u2029]/);
+  const picked = [];
+  for (const line of lines) {
+    const [, bullet, text] = /^(?:([-*]|\d+\.)\s+)?(.*)$/.exec(line);
+    const lead = /^\*\*([^*]*[。！？.!?])\*\*/.exec(text)?.[1];
+    if (bullet && text) picked.push(`- ${lead ?? text}`);
+    else if (lead) picked.push(`\n${lead}\n`);
+  }
+  const summary = picked.join("\n").trim() || lines.join("\n");
+  return `${summary}\n\n[查看完整说明](${REPO}/releases/tag/v${version})`;
+}
+
+/**
+ * 把要点写进目录里的 latest*.yml 和 latest.json。可重复执行：补发时取回的旧清单已经带有要点。
+ * 清单里的要点必须是单行 JSON 字符串（也是合法的 YAML）：merge-update-manifests.mjs、
+ * fix-update-manifests.mjs 和发版工作流都按行处理清单，换行会让说明里的文字被当成清单字段。
+ */
+export function attach({ version, changes, dir }) {
+  const notes = highlights({ version, changes });
+  const names = readdirSync(dir).filter((name) => /^latest.*\.yml$|^latest\.json$/.test(name));
+  for (const name of names) {
+    const path = join(dir, name);
+    const text = readFileSync(path, "utf8");
+    const found = name.endsWith(".json")
+      ? JSON.parse(text).version
+      : /^version: (.*)$/m.exec(text)?.[1];
+    if (found !== version) throw new Error(`${name} 的版本是 ${found}，不是 ${version}`);
+    const next = name.endsWith(".json")
+      ? JSON.stringify({ ...JSON.parse(text), releaseNotes: notes }, null, 2)
+      : text
+          .replace(/^releaseNotes: .*\n/m, "")
+          .replace(/^version: .*$/m, (head) => `${head}\nreleaseNotes: ${JSON.stringify(notes)}`);
+    writeFileSync(path, next);
+  }
+  return { names, notes };
+}
+
+function main([mode, version, ...rest]) {
   if (mode === "check") {
     const current = JSON.parse(readFileSync("package.json", "utf8")).version;
     const path = notesPath(current);
-    if (!existsSync(path) || !readFileSync(path, "utf8").trim()) {
+    const changes = existsSync(path) ? readFileSync(path, "utf8") : "";
+    if (!changes.trim()) {
       throw new Error(`缺少 ${path}：改版本号时要同时写好本版更新内容，合并后会自动发布`);
     }
+    console.log(`v${current} 的更新按钮上会显示：\n\n${highlights({ version: current, changes })}`);
     return;
   }
-  if (mode !== "render" || !version)
-    throw new Error("用法：release-notes.mjs check | render <版本> [--incomplete]");
+  if (!version || !(mode === "render" || (mode === "attach" && rest[0]))) {
+    throw new Error(
+      "用法：release-notes.mjs check | render <版本> [--incomplete] | attach <版本> <发布目录>",
+    );
+  }
   const path = notesPath(version);
   const changes = existsSync(path) ? readFileSync(path, "utf8") : undefined;
-  process.stdout.write(render({ version, changes, incomplete: flags.includes("--incomplete") }));
+  if (mode === "attach") {
+    if (!changes?.trim()) {
+      // 要点只用于展示，缺少时不能拦住发布。
+      console.log(`::warning::没有 ${path}，更新按钮上不会显示更新内容。`);
+      return;
+    }
+    const { names, notes } = attach({ version, changes, dir: rest[0] });
+    console.log(`已写入 ${names.join(", ")}：\n\n${notes}`);
+    return;
+  }
+  process.stdout.write(render({ version, changes, incomplete: rest.includes("--incomplete") }));
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) main(process.argv.slice(2));

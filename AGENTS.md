@@ -4,7 +4,7 @@
 
 1. **验证**：至少执行本文件「实现与验证」要求的检查（`pnpm typecheck`、`pnpm lint`、受影响的单测），以及与改动相关的运行验证（桌面启动、`node --test scripts/mcode-distribution.test.mjs`、`pnpm build:mcode` + `node scripts/mcode-distribution-smoke.mjs <tar.gz>` 等）。存在严重问题时停止发布，先修复。
 2. **版本号**：按语义化版本递增根目录 `package.json` 的 `version`（测试中硬编码的示例版本无需修改；同步上游时才修改 `mcodeUpstreamVersion`）。合并后会自动发布，所以只在准备发版的 PR 里改。
-3. **文档**：把本版更新内容写进 `docs/releases/v<version>.md`（会成为 Release 说明，缺少时 PR checks 不通过）；更新 `README.md` 与 `README.en.md` 的「更新 / Updates」章节（日期、版本、变更摘要），以及所有受影响的文档（`REBRAND.md`、`docs/`、`specs/`、`deploy/` 等），保证文档与代码一致。
+3. **文档**：把本版更新内容写进 `docs/releases/v<version>.md`（会成为 Release 说明，缺少时 PR checks 不通过；每条开头的加粗句会显示在更新按钮上，单独看也要能看懂）；更新 `README.md` 与 `README.en.md` 的「更新 / Updates」章节（日期、版本、变更摘要），以及所有受影响的文档（`REBRAND.md`、`docs/`、`specs/`、`deploy/` 等），保证文档与代码一致。
 4. **合并到仓库**：在分支上提交 → 推送 → 创建 PR → 等 **PR checks** 检查通过（见 `docs/github-actions.md`）→ 合并到 `main`。不得把未合并的代码作为发布版本。
 5. **发布 Release**：合并后不需要手动操作。`main` 的 PR checks 通过且该版本还没发布时，`ci.yml` 自动启动 `.github/workflows/release-desktop.yml`（见 `docs/github-actions.md`「自动发布」），不要再手动推标签。它会构建全部平台桌面安装包与命令行 / Web 发行包，并发布为最新 GitHub Release。
 6. **核对产物**：确认工作流成功，Release 资产齐全（各平台安装包、`latest*.yml`、`SHA256SUMS.txt`、`mcode-<version>.tar.gz`、`latest.json`、`install.sh`），版本号正确。失败时修复后重新发布，不得留下半成品 Release。个别平台失败（如苹果公证排队超时）时，已成功平台照常发布，Release 说明注明暂缺；随后用 Release Desktop 工作流的 `platforms` 输入补发同一标签，补齐后更新 Release 说明（见 `docs/macos-signing.md`）。

@@ -601,6 +601,12 @@ jobs:
             console.log(`CLI bundle ${meta.tarball} ok (${sha})`);
           ' "$VERSION"
 
+      # 把 docs/releases/v<版本>.md 的要点写进更新清单，客户端在更新按钮上显示。必须在签名之前。
+      - name: Attach release highlights
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: node scripts/ci/release-notes.mjs attach "${TAG#v}" dist-release
+
       # 给 latest*.yml 与 latest.json 签名，客户端据此拒绝被替换的更新（docs/update-signing.md）。
       # 仓库 Secret MCODE_UPDATE_SIGNING_KEY 只暴露给签名步骤。客户端内置公钥后，缺少或配错私钥
       # 会在发布任何文件之前失败。
@@ -702,7 +708,9 @@ jobs:
           node scripts/ci/publish-website-release.mjs --version "${TAG#v}" --dir "$SITE_DIR" "${FLAGS[@]}"
           if [ "$PROMOTE" = "true" ]; then
             for file in latest.yml latest-mac.yml latest-linux.yml; do
-              curl -fsS "https://mcode.hjh.im/download/latest/$file" | grep -q "^version: ${TAG#v}$" \
+              # 不能用 curl | grep -q：grep 找到后立即退出，清单还没传完时 curl 会报错，误判为发布失败。
+              LIVE="$(curl -fsS "https://mcode.hjh.im/download/latest/$file")"
+              grep -q "^version: ${TAG#v}$" <<< "$LIVE" \
                 || { echo "::error::官网 $file 版本不是 ${TAG#v}"; exit 1; }
             done
             # 签名按字节校验：官网返回的清单必须与签名后的文件完全一致。
