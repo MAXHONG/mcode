@@ -19,6 +19,7 @@ import {
   voidCards,
   voidItems,
 } from "./planStore.js";
+import { findAccount } from "./readingGrant.js";
 import { skipIncompleteRows } from "./rowOrder.js";
 import { noteUse } from "./settingsStore.js";
 import { replacePlan, restingState } from "./standingPlan.js";
@@ -188,23 +189,20 @@ function decideRestore(
 
 function decideGrant(
   { db, task, accepted, accounts, now }: Decision,
-  { connector, accountId, grants }: Extract<CardBody, { kind: "grant" }>,
+  { connector, accountId, grants, documents }: Extract<CardBody, { kind: "grant" }>,
 ): Decided {
   requireKnown(
     accepted,
     grants.map((id) => ({ id })),
   );
-  const account = accounts.find(
-    (candidate) => candidate.connector === connector && candidate.accountId === accountId,
-  );
-  if (accepted.length > 0 && account?.comments.state !== "granted")
-    throw new ConnectorError("permission-missing");
-  updateTask(
-    db,
-    task.id,
-    { state: "reading", comments_declined: Number(accepted.length === 0) },
-    now,
-  );
+  const account = findAccount(accounts, { connector, accountId });
+  const isHeld = (grant: string) =>
+    documents
+      ? account?.reading.some(({ id, state }) => id === grant && state === "granted")
+      : account?.comments.state === "granted";
+  if (!accepted.every(isHeld)) throw new ConnectorError("permission-missing");
+  const declined = documents ? {} : { comments_declined: Number(accepted.length === 0) };
+  updateTask(db, task.id, { state: "reading", ...declined }, now);
   return "work";
 }
 

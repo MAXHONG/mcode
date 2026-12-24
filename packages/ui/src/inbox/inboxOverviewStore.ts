@@ -10,6 +10,7 @@ import {
   useServiceOverviewState,
   type ServiceOverviewStore,
 } from "@/panel-kit/index.js";
+import { useHasMessagesCandidate } from "@/connectors/index.js";
 import type { InboxEntry } from "./contract.js";
 import { isInboxUnavailable, reportInboxFailure } from "./inboxErrors.js";
 import { useInboxServices } from "./useInboxServices.js";
@@ -51,7 +52,8 @@ export function useInboxOverview() {
 const subscribeNothing = () => () => {};
 
 /**
- * 侧栏入口。读不到概况时不显示，手机连着旧版电脑就是这种情况。
+ * 侧栏入口。连接了能收消息的产品、还没有开启的也显示，打开是开启的引导。读不到概况时不显示，手机连着旧版
+ * 电脑就是这种情况。
  * 外壳很大，只在显示与否和数字变了时才重新渲染，因此按数值订阅，不拿整份概况。
  */
 export function useInboxEntry(): InboxEntry {
@@ -81,5 +83,7 @@ export function useInboxEntry(): InboxEntry {
     const timer = setInterval(() => void store.refresh(), RECHECK_MS);
     return () => clearInterval(timer);
   }, [needsCheck, store]);
-  return useMemo(() => ({ state: status, unread }), [status, unread]);
+  const canEnable = useHasMessagesCandidate();
+  const state = status === "hidden" && canEnable ? "shown" : status;
+  return useMemo(() => ({ state, unread }), [state, unread]);
 }

@@ -21,6 +21,7 @@ export interface DocumentRow {
   title: string;
   library_id: string | null;
   role: AssistantDocument["role"];
+  /** 这四列是从平台取回来多少，用来判断计划会不会漏；给用户看的“读了多少”在 reading。 */
   read_count: number;
   total_count: number | null;
   complete: number;
@@ -37,6 +38,8 @@ export interface DocumentRow {
   comment_grant: EditStep["grant"] | null;
   /** 处理评论时读到过的评论 id，JSON 数组；没有处理评论时为 null。 */
   comment_ids: string | null;
+  /** AI 看过多少，AssistantCoverage，JSON；还没有看过时为 null。 */
+  reading: string | null;
 }
 
 /** 能整篇退回到动手之前存下的那个版本。 */
@@ -95,6 +98,10 @@ export function updateDocument(
   columns: Partial<Omit<DocumentRow, "task_id" | "number">>,
 ): void {
   updateRow<DocumentRow>(db, "task_documents", { task_id: taskId, number }, columns);
+}
+
+export function forgetReading(db: AssistantDb, taskId: string): void {
+  statement(db, "UPDATE task_documents SET reading = NULL WHERE task_id = ?").run(taskId);
 }
 
 /** 重新出计划：没存成版本、不让改的，动手之前再试一次。这时这一篇还一处都没有改过。 */

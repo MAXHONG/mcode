@@ -24,6 +24,7 @@ import {
   listItems,
   type StoredTodo,
 } from "./planStore.js";
+import { nothingRead } from "./readingRecord.js";
 import { findTask, isHeld, lockHolder, type TaskRow } from "./taskStore.js";
 import { isUndoable } from "./undoChoice.js";
 
@@ -80,12 +81,10 @@ function toDocument(row: DocumentRow): AssistantDocument {
     title: row.title,
     libraryId: row.library_id,
     role: row.role,
-    coverage: {
-      read: row.read_count,
-      total: row.total_count,
-      complete: row.complete === 1,
-      unread: row.unread,
-    },
+    coverage: readJson(
+      row.reading,
+      nothingRead({ kind: row.kind, isOnline: row.remote_id !== null }),
+    ),
     version:
       row.version_state === "saved" && row.version_at !== null
         ? { savedAt: row.version_at, restorable: row.restorable === 1 }

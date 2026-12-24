@@ -131,8 +131,14 @@ export function ThreadMenu({
                   <span className="w-full truncate text-ui-base text-foreground">
                     {thread.title}
                   </span>
-                  <span className="flex items-center gap-1.5 text-ui-sm text-foreground-subtle">
-                    {moment(thread.updatedAt)}
+                  <span className="flex w-full min-w-0 items-center gap-1.5 text-ui-sm text-foreground-subtle">
+                    {/* 第一句话多半都是“总结这份文档”，靠它才分得清是哪一段。 */}
+                    {thread.document ? (
+                      <span className="min-w-0 truncate" title={thread.document}>
+                        {title(thread.document)}
+                      </span>
+                    ) : null}
+                    <span className="shrink-0">{moment(thread.updatedAt)}</span>
                     {thread.state && thread.state !== "done" ? (
                       <PanelChip tone={thread.state === "waiting" ? "warning" : "neutral"}>
                         {text(`history.state.${thread.state}`)}

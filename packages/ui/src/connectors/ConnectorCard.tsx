@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PanelChip } from "@/panel-kit/index.js";
 import { AccountPanel } from "./AccountPanel.js";
-import { useConnections } from "./connectionsController.js";
+import { useConnections, usePending } from "./connectionsController.js";
 import { ConnectorIcon } from "./ConnectorIcon.js";
 import { useConnectorText } from "./connectorText.js";
 import type { ConnectorGroup } from "./connectorView.js";
@@ -13,7 +13,8 @@ import { LoginNotice } from "./LoginNotice.js";
 export function ConnectorCard({ group }: { group: ConnectorGroup }) {
   const { intl } = useMcodeIntl();
   const text = useConnectorText();
-  const { dialog, dismissing, show } = useConnections();
+  const { dialog, dismissing, connect } = useConnections();
+  const [pending, track] = usePending();
   const { connector, accounts, login } = group;
   const name = connector ? text(connector.title) : group.id;
   // 登录弹窗开着时不在卡片上重复显示同一件事。
@@ -32,8 +33,12 @@ export function ConnectorCard({ group }: { group: ConnectorGroup }) {
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <h3 className="min-w-0 break-words text-ui-base font-medium text-foreground">{name}</h3>
             {connector && !connector.verified ? (
-              <PanelChip tone="warning">
-                {intl.formatMessage({ id: "connections.unverified" })}
+              <PanelChip tone={connector.verifiedNote ? "neutral" : "warning"}>
+                {intl.formatMessage({
+                  id: connector.verifiedNote
+                    ? "connections.partlyVerified"
+                    : "connections.unverified",
+                })}
               </PanelChip>
             ) : null}
           </div>
@@ -46,9 +51,10 @@ export function ConnectorCard({ group }: { group: ConnectorGroup }) {
             type="button"
             size="lg"
             variant={accounts.length === 0 ? "default" : "outline"}
+            disabled={pending}
             data-focus-fallback
             data-testid={testId(TID_CONNECTIONS_CONNECT, connector.id)}
-            onClick={() => show({ kind: "connect", connector, account: null })}
+            onClick={() => void track(() => connect(connector))}
           >
             {intl.formatMessage({
               id: accounts.length === 0 ? "connections.connect" : "connections.connectAnother",

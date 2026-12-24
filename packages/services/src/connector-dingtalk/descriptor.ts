@@ -1,5 +1,6 @@
 import type { ConnectorDescriptor, ConnectorText } from "@mcode/shared";
 import { EDIT_GRANT, MESSAGES_GRANT, SEND_GRANT } from "./credentials.js";
+import { toolMegabytes } from "./dws/release.js";
 import { COMMENTS_SERVICE, GRANT_SERVICES, type GrantService } from "./tools.js";
 
 /** 每项授权对应钉钉的一个服务。说明写给用户看，不写接口名。 */
@@ -48,8 +49,23 @@ const GRANTS: Record<GrantService, { title: ConnectorText; description: Connecto
   },
 };
 
+/** 第一次连接要的两项：少了知识库列表，列不出有哪些知识库可以同步。 */
+const INITIAL: ReadonlySet<GrantService> = new Set(["doc", "wiki"]);
+
 export function grantTitle(service: GrantService): ConnectorText {
   return GRANTS[service].title;
+}
+
+/** 开启收消息之前要准备的。官方没有这台电脑的版本时不写，点了会直接说用不了。 */
+function messagesSetup(): { setup?: ConnectorText } {
+  const size = toolMegabytes();
+  if (size === null) return {};
+  return {
+    setup: {
+      "zh-CN": `第一次开启时，会从 npm 官方源下载钉钉官方命令行工具（约 ${size} MB），核对校验值后放在 Mcode 的数据目录里，不会装到系统中。它的权限和你本人一样，Mcode 只用它收消息、读历史，以及发送你同意发送的内容。`,
+      "en-US": `The first time, Mcode downloads DingTalk's official command-line tool from the official npm registry (about ${size} MB), checks it against a known checksum and keeps it in the Mcode data folder. Nothing is installed system-wide. The tool can do everything you can; Mcode only uses it to receive messages, read history, and send what you agreed to send.`,
+    },
+  };
 }
 
 export const dingtalkDescriptor: ConnectorDescriptor = {
@@ -72,16 +88,14 @@ export const dingtalkDescriptor: ConnectorDescriptor = {
   },
   identity: "user",
   approval: {
-    "zh-CN":
-      "你在钉钉官方页面登录后自己同意。文档：企业管理员可以关闭这种连接方式。消息：钉钉默认不允许，要公司管理员先打开“其他渠道”。",
+    "zh-CN": "你在钉钉官方页面登录后自己同意；企业管理员可以关闭这种连接方式。",
     "en-US":
-      "You sign in on DingTalk's official page and approve it yourself. Documents: your organization's administrator can turn this kind of connection off. Messages: DingTalk does not allow them by default, so your administrator has to turn on “Other channels” first.",
+      "You sign in on DingTalk's official page and approve it yourself. Your organization's administrator can turn this kind of connection off.",
   },
   limits: {
-    "zh-CN":
-      "钉钉没有公布次数上限；文档多时第一次同步会慢一些。新消息实时提醒，连不上时改为每 1 到 5 分钟收一次。",
+    "zh-CN": "钉钉没有公布次数上限；文档多时第一次同步会慢一些。",
     "en-US":
-      "DingTalk has not published a request limit. The first sync takes longer when there are many documents. New messages arrive in real time, or every 1 to 5 minutes when that is unavailable.",
+      "DingTalk has not published a request limit. The first sync takes longer when there are many documents.",
   },
   notices: [
     {
@@ -101,21 +115,8 @@ export const dingtalkDescriptor: ConnectorDescriptor = {
         "Documents shared with you one by one and team files in DingTalk Drive are not listed automatically. Paste the link of the one you need.",
     },
     {
-      "zh-CN": "钉钉可能要求每一项分别同意，这时会依次打开几次授权页面。",
-      "en-US":
-        "DingTalk may ask you to approve each item separately. If so, the approval page opens several times in a row.",
-    },
-    {
-      "zh-CN":
-        "收发消息用的是钉钉官方的命令行工具，第一次连接时下载（约 20 MB，来自 npm 官方源）。它的权限和你本人一样，还能改文档、管理群；Mcode 只用它收消息、读历史，以及发送你同意发送的内容。",
-      "en-US":
-        "Messages go through DingTalk's official command-line tool, which is downloaded the first time you connect (about 20 MB, from the official npm registry). It can do everything you can, including editing documents and managing groups. Mcode only uses it to receive messages, read history, and send what you agreed to send.",
-    },
-    {
-      "zh-CN":
-        "加密消息读不到内容，只显示有这么一条。对方撤回的消息，钉钉不会告诉 Mcode。你公司的管理员可以看到这个工具的调用记录。",
-      "en-US":
-        "Encrypted messages cannot be read; Mcode only shows that there is one. DingTalk does not tell Mcode when someone recalls a message. Your organization's administrator can see a log of what this tool does.",
+      "zh-CN": "每一项要分别同意，Mcode 会自动接着打开下一项。",
+      "en-US": "Each item needs its own approval. Mcode opens the next one automatically.",
     },
     {
       "zh-CN": "一次连接只对应登录时选的那个组织。",
@@ -135,12 +136,19 @@ export const dingtalkDescriptor: ConnectorDescriptor = {
     },
   ],
   verified: false,
+  verifiedNote: {
+    "zh-CN":
+      "用真实的钉钉账号走通了：登录、逐项授权、列出知识库。还没有用真实账号验证的：同步和读取正文、在线表格和 AI 表格的内容、修改文档、评论、收发消息。",
+    "en-US":
+      "Confirmed with a real DingTalk account: signing in, approving each item, and listing knowledge bases. Not yet confirmed with a real account: syncing and reading documents, the contents of spreadsheets and AI tables, editing, comments, and messages.",
+  },
   grants: [
     ...GRANT_SERVICES.map((id) => ({
       id,
       ...GRANTS[id],
       feature: id === COMMENTS_SERVICE ? ("comments" as const) : ("documents" as const),
       required: id === "doc" || id === COMMENTS_SERVICE,
+      ...(INITIAL.has(id) ? { initial: true as const } : {}),
     })),
     {
       id: EDIT_GRANT,
@@ -159,12 +167,13 @@ export const dingtalkDescriptor: ConnectorDescriptor = {
       title: { "zh-CN": "消息", "en-US": "Messages" },
       description: {
         "zh-CN":
-          "收你在钉钉里的单聊和群消息，放进收件箱。要单独同意一次，还要公司管理员在“AI安全 - DWS CLI管理”里打开“其他渠道”；没打开时会登录失败，文档不受影响。",
+          "收你在钉钉里的单聊和群消息，放进收件箱；新消息实时提醒，连不上时每 1 到 5 分钟收一次。要单独登录一次，还要公司管理员在“AI安全 - DWS CLI管理”里打开“其他渠道”；没打开时会登录失败，文档不受影响。加密消息只显示有这么一条，对方撤回的消息钉钉不会告诉 Mcode，公司管理员能看到收发消息的调用记录。",
         "en-US":
-          "Receive your DingTalk direct and group messages and put them in the inbox. It needs a separate sign-in, and your organization's administrator has to turn on “Other channels” under “AI Security - DWS CLI Management”. Until then this sign-in fails; documents are not affected.",
+          "Receive your DingTalk direct and group messages and put them in the inbox, in real time or every 1 to 5 minutes when that is unavailable. It needs a separate sign-in, and your organization's administrator has to turn on “Other channels” under “AI Security - DWS CLI Management”. Until then this sign-in fails; documents are not affected. Encrypted messages only show that there is one, DingTalk does not tell Mcode when someone recalls a message, and your administrator can see a log of what is received and sent.",
       },
       feature: "messages",
       required: true,
+      ...messagesSetup(),
     },
     {
       id: SEND_GRANT,

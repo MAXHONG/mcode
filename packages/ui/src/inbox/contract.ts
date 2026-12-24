@@ -11,7 +11,7 @@ export interface InboxPageProps {
   onUseInNewTask?: (text: string) => void;
 }
 
-/** 侧栏入口。没有授权消息的账号，或当前连接没有收件箱时为 hidden。 */
+/** 侧栏入口。没有连接能收消息的账号，或当前连接没有收件箱时为 hidden；还没有开启收消息的也是 shown。 */
 export interface InboxEntry {
   state: "loading" | "hidden" | "shown";
   /** 需要回复和需要处理、还没看过的。 */

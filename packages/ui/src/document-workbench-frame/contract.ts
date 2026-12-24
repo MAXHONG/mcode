@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
+import type { LibraryDocument } from "@mcode/shared";
+import type { CompanySiteWorkbenchEntry } from "@/company-sites/contract.js";
 import type {
   SidePaneFullViewController,
   SidePaneFullViewPlacement,
-  SidePaneFullViewTier,
 } from "@/side-pane-full-view/contract.js";
 
 /**
@@ -19,14 +20,16 @@ export interface DocumentWorkbenchView {
   /** 正在放大。 */
   readonly isActive: boolean;
   readonly controller: SidePaneFullViewController;
-  open(): void;
+  /** 已经在里面时不变。 */
+  open(entry: CompanySiteWorkbenchEntry): void;
   /** 回到进来之前的页面。 */
   close(): void;
 }
 
 /** 右侧面板在工作台里多出来的两边。 */
 export interface WorkbenchPaneLayout {
-  readonly tier: SidePaneFullViewTier;
+  /** 文档列表固定在左边；放不下时为 false，收进标签栏的抽屉。 */
+  readonly hasList: boolean;
   readonly isDocked: boolean;
   /** 停靠占位；会话由 SidePaneFullViewConversationHost 摆上来，不挂在这里。 */
   readonly dockSlotRef: (element: HTMLDivElement | null) => void;
@@ -60,6 +63,12 @@ export interface LibraryWorkbenchTabProps extends WorkbenchTabProps {
   onOpened: () => void;
   /** 用户看得见文档助手时，应用里不再提示。 */
   onShownChange: (shown: boolean) => void;
+}
+
+export interface LibraryReadButtonProps {
+  document: Pick<LibraryDocument, "sourceUrl">;
+  /** 文档在面板或小窗口里打开以后，去显示文档助手。 */
+  onOpened: () => void;
 }
 
 export interface WorkbenchPaneBodyProps extends WorkbenchTabProps {

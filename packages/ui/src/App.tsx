@@ -90,6 +90,7 @@ import type {
 } from "@/v4/legacyChatViewTypes.js";
 import { getActiveSidePaneTab } from "@/lib/workspaceSidePane.js";
 import { logger } from "@/logger.js";
+import { useConnectorLoginReminder } from "@/connectors/index.js";
 import { useInboxNotifications } from "@/inbox/index.js";
 import { taskListE2EActions } from "@/lib/taskListE2EActions.js";
 import {
@@ -656,7 +657,7 @@ export function App({
     if (showsOnlyCompanySites(workspaceMainView)) {
       // 资料库和收件箱里能放大的只有公司网址。
       if (documentWorkbench.isActive) documentWorkbench.close();
-      else if (pickCompanySiteTabId(sidePaneState) !== null) documentWorkbench.open();
+      else if (pickCompanySiteTabId(sidePaneState) !== null) documentWorkbench.open("edit");
       return;
     }
     // 面板关闭时快捷键先打开面板再进入完整视图；记录先写入，面板展开后即生效。
@@ -1106,6 +1107,7 @@ export function App({
     enabled: Boolean(isDesktop && notificationEnabled),
     onOpen: handleOpenInboxFromNotification,
   });
+  useConnectorLoginReminder({ platform, enabled: Boolean(isDesktop && notificationEnabled) });
   const [isLibraryAssistantShown, setIsLibraryAssistantShown] = useState(false);
   const canReturnToWorkbench =
     documentWorkbench.canEnlarge && pickCompanySiteTabId(sidePaneState) !== null;
@@ -1113,7 +1115,7 @@ export function App({
     () =>
       runVisibleWorkspaceCommand(() => {
         preserveNextSettingsExit();
-        if (canReturnToWorkbench) documentWorkbench.open();
+        if (canReturnToWorkbench) documentWorkbench.open("read");
         else handleOpenLibrary({ tab: "workbench" });
       }),
     [

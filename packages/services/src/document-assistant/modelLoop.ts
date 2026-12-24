@@ -11,12 +11,14 @@ import {
   type LibraryModelResponse,
 } from "#src/library/catalog.js";
 import { untilAborted } from "./abort.js";
+import { documentProblem } from "./documentProblem.js";
 import {
   inputLimit,
   omitOldResults,
   outputLimit,
   resultLimit,
   totalTokens,
+  wholeLimit,
 } from "./messageBudget.js";
 import type { TaskSession } from "./taskSession.js";
 import { isDocumentIssue, TaskStop } from "./taskStop.js";
@@ -87,13 +89,21 @@ function noteRound(session: TaskSession, { ref }: LibraryModelInfo): Promise<voi
 
 type Answered<Result> = { end: Result } | { again: string };
 
+/** 一个工具的结果最多多长；wholeTokens 只给 read_whole 用。 */
+export interface ResultRoom {
+  maxChars: number;
+  wholeTokens: number;
+}
+
 interface ToolLoop<Result> {
   tools: readonly ToolName[];
   thinking: NonNullable<LibraryModelRequest["thinking"]>;
   /** 每一轮开始之前，例如把用户刚说的话加进去。 */
   beforeRound?(messages: McodeWorkspaceModelMessage[]): Promise<void>;
+  /** 模型回应过以后，这时对话里的内容它都看过。 */
+  onResponse?(): Promise<void>;
   /** 返回给模型看的文字；end 有值时这一轮以后就结束。 */
-  run(name: ToolName, input: unknown, maxChars: number): Promise<{ text: string; end?: Result }>;
+  run(name: ToolName, input: unknown, room: ResultRoom): Promise<{ text: string; end?: Result }>;
   /** 模型不再调用工具、直接说话。返回字符串时退回去让它接着做。 */
   onText(text: string): Answered<Result> | Promise<Answered<Result>>;
 }
@@ -108,6 +118,7 @@ export async function runToolLoop<Result>(
   for (;;) {
     await loop.beforeRound?.(messages);
     const response = await askModel(session, messages, { tools, thinking: loop.thinking });
+    await loop.onResponse?.();
     const text = withoutThinking(response.text);
     const reasoning = response.reasoning?.length ? { reasoning: response.reasoning } : {};
     const calls = response.toolCalls ?? [];
@@ -119,7 +130,12 @@ export async function runToolLoop<Result>(
       continue;
     }
     const model = await session.parts.gateway.describe("assist");
-    const maxChars = resultLimit(inputLimit(model, tools), Math.min(calls.length, MAX_CALLS));
+    const limit = inputLimit(model, tools);
+    const wholes = calls.filter(({ name }) => name === ("read_whole" satisfies ToolName)).length;
+    const room: ResultRoom = {
+      maxChars: resultLimit(limit, Math.min(calls.length, MAX_CALLS)),
+      wholeTokens: wholeLimit(messages, limit, Math.min(wholes, MAX_CALLS)),
+    };
     const round: McodeWorkspaceModelMessage[] = [
       { role: "assistant", content: text, toolCalls: calls.map(withObjectInput), ...reasoning },
     ];
@@ -127,15 +143,17 @@ export async function runToolLoop<Result>(
     for (const [position, call] of calls.entries()) {
       session.soft.throwIfAborted();
       const isEnded = ended !== null;
-      const result: CallResult<Result> = await runCall(loop, call, { position, maxChars, isEnded });
+      const result: CallResult<Result> = await runCall(loop, call, { position, room, isEnded });
       if (result.end !== undefined) ended = { result: result.end };
-      round.push({
+      const message: McodeWorkspaceModelMessage = {
         role: "tool",
         content: result.text,
         toolCallId: call.id,
         toolName: call.name,
         ...(result.isError ? { isError: true } : {}),
-      });
+      };
+      session.memory.record.attach(message);
+      round.push(message);
     }
     messages.push(...round);
     if (ended) return ended.result;
@@ -152,7 +170,7 @@ interface CallResult<Result> {
 async function runCall<Result>(
   loop: ToolLoop<Result>,
   call: ToolCall,
-  { position, maxChars, isEnded }: { position: number; maxChars: number; isEnded: boolean },
+  { position, room, isEnded }: { position: number; room: ResultRoom; isEnded: boolean },
 ): Promise<CallResult<Result>> {
   const refuse = (text: string) => ({ text, isError: true as const });
   if (isEnded) return refuse("已经交给用户了，这一个没有执行。");
@@ -161,17 +179,15 @@ async function runCall<Result>(
   const name = loop.tools.find((tool) => tool === call.name);
   if (!name) return refuse(`现在没有这个工具。能用的：${loop.tools.join("、")}。`);
   try {
-    return await loop.run(name, call.input, maxChars);
+    return await loop.run(name, call.input, room);
   } catch (error) {
     if (error instanceof ToolInputError) return refuse(error.message);
-    if (isDocumentIssue(error)) return refuse(DOCUMENT_PROBLEM);
+    if (isDocumentIssue(error))
+      return refuse(`这份文档读不了：${documentProblem(error.code)}。不要再试，照实告诉用户。`);
     if (connectorErrorCode(error) === "conflict") return refuse(DOCUMENT_CHANGING);
     throw error;
   }
 }
-
-const DOCUMENT_PROBLEM =
-  "这份文档现在打不开：用户没有权限、已经删除，或者平台不让用接口读。不要再试，告诉用户。";
 
 const DOCUMENT_CHANGING =
   "这份文档一直有人在改，没有读全。可以再试一次；还不行就告诉用户过一会儿再来。";

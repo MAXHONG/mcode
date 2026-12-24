@@ -1,6 +1,7 @@
 import type { McodeWorkspaceModelMessage, McodeWorkspaceModelTool } from "@mcode/shared";
 import type { LibraryModelInfo } from "#src/library/catalog.js";
 import { estimateTokens } from "#src/private-model/index.js";
+import type { ToolName } from "./toolSchemas.js";
 
 const OMITTED = "（内容已省略，需要时重新读）";
 /** 一次要写 50 行，每行一两百字。 */
@@ -8,6 +9,7 @@ const MAX_OUTPUT_TOKENS = 16_000;
 const MIN_INPUT_TOKENS = 4_000;
 const MAX_RESULT_CHARS = 20_000;
 const MIN_RESULT_CHARS = 1_500;
+const MIN_WHOLE_TOKENS = 1_500;
 
 export function outputLimit(model: LibraryModelInfo): number {
   const share = Math.max(1, Math.floor(model.contextWindow / 4));
@@ -28,6 +30,23 @@ export function resultLimit(inputTokens: number, calls: number): number {
   return Math.min(MAX_RESULT_CHARS, Math.max(MIN_RESULT_CHARS, share));
 }
 
+/** 整份的内容和要点留得最久：先省略别的结果。 */
+const isWhole = (message: McodeWorkspaceModelMessage) =>
+  message.role === "tool" && message.toolName === ("read_whole" satisfies ToolName);
+
+/** 这一轮里每个 read_whole 最多给多少 token。以前读过的整份还在，新的放不下时改成给要点，不把它们挤掉。 */
+export function wholeLimit(
+  messages: readonly McodeWorkspaceModelMessage[],
+  inputTokens: number,
+  calls: number,
+): number {
+  const kept = totalTokens(
+    messages.filter((message) => message.role !== "tool" || isWhole(message)),
+  );
+  const room = Math.min(inputTokens * 0.6, (inputTokens - kept) * 0.8);
+  return Math.max(MIN_WHOLE_TOKENS, Math.floor(room / Math.max(calls, 1)));
+}
+
 function messageTokens(message: McodeWorkspaceModelMessage): number {
   const extra =
     message.role === "assistant" ? JSON.stringify([message.toolCalls, message.reasoning]) : "";
@@ -44,11 +63,18 @@ export function totalTokens(messages: readonly McodeWorkspaceModelMessage[]): nu
  */
 export function omitOldResults(messages: McodeWorkspaceModelMessage[], limit: number): boolean {
   const newest = messages.findLastIndex(({ role }) => role === "tool");
+  const results = [...messages.keys()].filter(
+    (index) =>
+      index < newest && messages[index]!.role === "tool" && messages[index]!.content !== OMITTED,
+  );
+  const [others, wholes] = [false, true].map((wanted) =>
+    results.filter((index) => isWhole(messages[index]!) === wanted),
+  );
   let total = totalTokens(messages);
   let isOmitted = false;
-  for (let index = 0; index < newest && total > limit; index += 1) {
+  for (const index of [...others!, ...wholes!]) {
+    if (total <= limit) break;
     const message = messages[index]!;
-    if (message.role !== "tool" || message.content === OMITTED) continue;
     const replaced = { ...message, content: OMITTED };
     total += messageTokens(replaced) - messageTokens(message);
     messages[index] = replaced;

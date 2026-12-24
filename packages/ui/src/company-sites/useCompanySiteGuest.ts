@@ -252,6 +252,10 @@ export function useCompanySiteGuest({
     webviewRef: setWebview,
     goBack: run((target) => target.goBack()),
     goForward: run((target) => target.goForward()),
+    open: (url: string) => {
+      if (url.startsWith("https:")) resumeUrlRef.current = url;
+      retry();
+    },
     reload: state.failure?.kind === "closed" ? retry : run((target) => target.reload()),
     retry,
   };

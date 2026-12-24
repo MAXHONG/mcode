@@ -1,6 +1,7 @@
 import { ConnectorError, connectorErrorCode } from "@mcode/shared";
 import type { EditChange, PreparedChange } from "#src/connectors/editingData.js";
 import { gridRowRules } from "#src/connectors/gridRows.js";
+import { readAgain } from "./abort.js";
 import { narrowChange, placeKey, type PlaceKey, withNewOptions } from "./changeShape.js";
 import { dangersOfPlace, knownText } from "./dangers.js";
 import type { OpenDocument } from "./documentBook.js";
@@ -67,7 +68,7 @@ export class ChangeWriter {
     const { parts, soft } = this.session;
     const { account, ref } = document.online!;
     try {
-      return await parts.editing.prepare(account, ref, change, soft);
+      return await readAgain(soft, () => parts.editing.prepare(account, ref, change, soft));
     } catch (error) {
       if (connectorErrorCode(error) !== "conflict") throw toWriteFailure(error, document.title);
       return null;

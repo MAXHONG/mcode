@@ -28,15 +28,12 @@ export function useSidePaneFullView({
   ownerId,
   isSidePaneOpen,
   enabled,
-  enterState = SIDE_PANE_FULL_VIEW_ENTER_STATE,
 }: {
   workspacePath: string;
   workspaceIdentity?: string;
   ownerId: string | null;
   isSidePaneOpen: boolean;
   enabled: boolean;
-  /** 进入时的样子；传常量，每次渲染都换对象会让 controller 跟着变。 */
-  enterState?: SidePaneFullViewState;
 }): SidePaneFullViewController {
   const memoryKey = buildTaskSidePaneMemoryKey({
     workspacePath,
@@ -79,10 +76,13 @@ export function useSidePaneFullView({
 
   // 修复原因：这里曾要求面板已经打开，而“先打开面板再进入”时面板还没提交，记录写不进去，
   // 面板关着按快捷键只会打开面板。记录先写入，面板展开后即生效。
-  const enter = useCallback(() => {
-    if (!enabled || latestRef.current.stored) return;
-    write(enterState);
-  }, [enabled, enterState, write]);
+  const enter = useCallback(
+    (state?: SidePaneFullViewState) => {
+      if (!enabled || (latestRef.current.stored && !state)) return;
+      write(state ?? SIDE_PANE_FULL_VIEW_ENTER_STATE);
+    },
+    [enabled, write],
+  );
   const exit = useCallback(() => {
     if (latestRef.current.stored) write(null);
   }, [write]);
@@ -90,9 +90,9 @@ export function useSidePaneFullView({
     if (latestRef.current.stored) {
       write(null);
     } else if (activeRef.current) {
-      write(enterState);
+      write(SIDE_PANE_FULL_VIEW_ENTER_STATE);
     }
-  }, [enterState, write]);
+  }, [write]);
   const setSurface = useCallback(
     (surface: SidePaneFullViewSurface) => {
       const current = latestRef.current.stored;

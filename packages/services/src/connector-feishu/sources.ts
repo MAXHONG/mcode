@@ -45,6 +45,7 @@ export async function listSources(
         name: plainName(space.name, untitled),
         url: null,
         detail: space.description,
+        suggested: true,
       }),
     );
     return { items, nextCursor: next === null ? DRIVE_CURSOR : WIKI_CURSOR + next };
@@ -55,11 +56,15 @@ async function driveSources(api: FeishuApi, scope: CallScope): Promise<Connector
   const { brand } = await api.account(scope);
   const labels = labelsOf(brand);
   const root = await readRootFolder(api, scope);
-  const items = [candidate({ kind: "folder", token: root }, "folder", labels.drive)];
+  // 根目录已经包含下面的文件夹：默认同步它，下面的不再推荐，免得同一篇列两遍。每个人的根目录都不同。
+  const own = { personal: true, suggested: true } as const;
+  const items: ConnectorSourceOffer[] = [
+    { ...candidate({ kind: "folder", token: root }, "folder", labels.drive), ...own },
+  ];
   if (await hasWikiLibrary(api, scope)) {
     const library = { kind: "space", spaceId: MY_LIBRARY } as const;
     // 每个人的“我的文档库”标识都一样，内容却不同。
-    items.push({ ...candidate(library, "library", labels.wikiLibrary), personal: true });
+    items.push({ ...candidate(library, "library", labels.wikiLibrary), ...own });
   }
   for await (const children of driveChildren(api, root, scope)) {
     for (const child of children) {

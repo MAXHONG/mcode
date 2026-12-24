@@ -8,6 +8,7 @@ import { Progress } from "@/components/ui/progress.js";
 import { Spinner } from "@/components/ui/spinner.js";
 import { AgreedPlan } from "./AgreedPlan.js";
 import { CARD_FOCUS_CLASS } from "./cardFocus.js";
+import { readingProgress } from "./coverageText.js";
 import { useWorkbenchText } from "./workbenchText.js";
 
 /** 模型没有响应时后面会重试好几分钟，这么久没有变化就说一声，免得看着像卡住了。 */
@@ -23,11 +24,20 @@ export function TaskProgress({
   pending: boolean;
   onStop(): void;
 }) {
-  const { text, count, counted, documentTitle, spot } = useWorkbenchText();
+  const workbench = useWorkbenchText();
+  const { text, count, counted, documentTitle, spot } = workbench;
   const { done, skipped, planned, current, minutesLeft } = task.progress;
   const hasCount = task.state === "running" && planned > 0;
   const phase = task.undoing ? "undoing" : task.state === "running" ? "running" : "reading";
-  const isQuiet = useQuiet(JSON.stringify([task.id, phase, done, skipped, planned, current]));
+  const reading =
+    phase === "reading" && task.documents.find(({ number }) => number === current?.document);
+  const read = reading ? readingProgress(reading.coverage, workbench) : null;
+  const fraction = hasCount
+    ? (done + skipped) / planned
+    : read?.total
+      ? read.done / read.total
+      : null;
+  const isQuiet = useQuiet(JSON.stringify([task.id, phase, done, skipped, planned, current, read]));
   const headline = task.stopping
     ? text("progress.stopping")
     : hasCount
@@ -44,6 +54,8 @@ export function TaskProgress({
           .filter(Boolean)
           .join(" ")
       : null,
+    read?.label,
+    phase === "reading" && current?.spot ? spot(current.spot) : null,
     task.handledElsewhere ? text("progress.elsewhere") : null,
   ].filter(Boolean);
 
@@ -70,7 +82,7 @@ export function TaskProgress({
             {text(task.stopping ? "progress.stopping" : `progress.${phase}`)}
           </p>
           {details.length > 0 ? (
-            <p className="line-clamp-2 text-ui-sm break-words text-foreground-subtle">
+            <p className="line-clamp-2 text-ui-sm break-words text-foreground-subtle tabular-nums">
               {details.join(" · ")}
             </p>
           ) : null}
@@ -94,12 +106,9 @@ export function TaskProgress({
           {text("progress.stop")}
         </Button>
       </div>
-      {hasCount ? (
-        <Progress
-          value={((done + skipped) / planned) * 100}
-          aria-label={text(`progress.${phase}`)}
-        />
-      ) : null}
+      {fraction === null ? null : (
+        <Progress value={fraction * 100} aria-label={text(`progress.${phase}`)} />
+      )}
       <AgreedPlan task={task} />
     </div>
   );

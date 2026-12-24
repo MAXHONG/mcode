@@ -3,9 +3,11 @@ import type { ConnectorSignInRequest } from "@/connectors/index.js";
 import { GrantCard, QuestionCard } from "./AskCards.js";
 import { ExtraCard, NoVersionCard, RestoreCard } from "./ChoiceCards.js";
 import { PlanCard } from "./PlanCard.js";
+import { accountOf } from "./stoppedAccount.js";
 import { StoppedCard } from "./StoppedCard.js";
 import { TaskProgress } from "./TaskProgress.js";
 import type { TaskActions } from "./useTaskActions.js";
+import type { Ungranted } from "./useUngranted.js";
 import { cardKeyOf } from "./workbenchMemory.js";
 
 export interface TaskDockProps {
@@ -17,6 +19,10 @@ export interface TaskDockProps {
   onAddDocument(document: { libraryId: string; title: string }): void;
   onApprovePlan(): void;
   onGrant(card: Extract<AssistantCard, { kind: "grant" }>): void;
+  /** 有几篇还没有授权所以没读：补上授权，重新出计划。 */
+  onReadUngranted(ungranted: Ungranted): void;
+  /** 停住是因为少一项授权：补上就接着做。 */
+  onGrantAndResume(request: ConnectorSignInRequest): void;
   onSignIn(request: ConnectorSignInRequest): void;
   onChooseModel(): void;
   onOpenThread(threadId: string): void;
@@ -37,7 +43,9 @@ export function TaskDock(props: TaskDockProps) {
         task={task}
         stop={task.stop}
         actions={actions}
+        account={account}
         onSignIn={account ? () => props.onSignIn(account) : null}
+        onGrant={props.onGrantAndResume}
         onChooseModel={props.onChooseModel}
         onOpenDocument={props.onOpenDocument}
         onReloadPage={props.onReloadPage}
@@ -53,6 +61,7 @@ function WaitingCard({
   actions,
   onApprovePlan,
   onGrant,
+  onReadUngranted,
   onOpenThread,
   canAsk,
   onAddDocument,
@@ -71,6 +80,7 @@ function WaitingCard({
           pending={pending}
           onApprove={onApprovePlan}
           onDecline={() => onDecide([])}
+          onGrant={onReadUngranted}
           onOpenThread={onOpenThread}
         />
       );
@@ -100,22 +110,11 @@ function WaitingCard({
         <GrantCard
           key={key}
           card={card}
+          documents={task.documents}
           pending={pending}
           onGrant={() => onGrant(card)}
           onSkip={() => onDecide([])}
         />
       );
   }
-}
-
-/** 停住的那一篇用的是哪个账号。 */
-function accountOf(task: AssistantTask): ConnectorSignInRequest | null {
-  if (task.stop?.reason !== "connector") return null;
-  const wanted = task.stop.document;
-  const document =
-    task.documents.find(({ title }) => title === wanted) ??
-    task.documents.find(({ role }) => role === "target");
-  return document?.connector
-    ? { connectorId: document.connector, accountId: document.accountId, grants: null }
-    : null;
 }

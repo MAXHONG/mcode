@@ -154,6 +154,7 @@ export function ExtraCard({
           <StartNotices
             notices={card.notices}
             documents={task.documents}
+            onGrant={null}
             onOpenThread={onOpenThread}
           />
         </>

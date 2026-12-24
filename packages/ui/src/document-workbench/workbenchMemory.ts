@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import type { AssistantCard, AssistantSendInput } from "@mcode/shared";
 import { createPageMemory } from "@/panel-kit/index.js";
+import type { UseRememberOpenedDocument } from "./contract.js";
 
 /** 用户另外点名的一篇，来自文档列表。 */
 export interface WorkbenchMention {
@@ -21,6 +22,8 @@ export type RailGrouping = "updated" | "type" | "department";
 interface WorkbenchMemory {
   /** null 是一段新的对话；undefined 是还没有选过，打开时看有没有没做完的。 */
   thread: string | null | undefined;
+  /** 上面那段对话是打开哪个网址时选的，换到别的文档要重新选。 */
+  threadUrl: string | null;
   /** 每段对话各有一份没发出去的话。 */
   drafts: Readonly<Record<string, string>>;
   mentions: Readonly<Record<string, readonly WorkbenchMention[]>>;
@@ -37,6 +40,9 @@ interface WorkbenchMemory {
 
 /** 列表和会话摆在两个地方，当前对话和正在写的话由这里共享，不经过外框，也不写进磁盘。 */
 export const useWorkbenchMemory = createPageMemory<WorkbenchMemory>();
+
+export const useRememberOpenedDocument: UseRememberOpenedDocument = () =>
+  useWorkbenchMemory("openedUrl", null)[1];
 
 const NEW_THREAD = "new";
 const NOTHING = {};

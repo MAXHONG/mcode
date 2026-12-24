@@ -13,17 +13,21 @@ import {
 } from "./tableRecords.js";
 
 export async function tableGrids(target: EditTarget): Promise<EditGrid[]> {
-  const { api, document, scope } = target;
-  const { advanced } = await readBitableInfo(api, document, scope);
-  // 开了高级权限，看不到的记录会不作声地少掉，数出来的条数不能当成全部。
-  const complete =
-    !advanced ||
-    (await isAllowed(api, { type: "bitable", token: document }, "manage_public", scope)) === true;
+  const complete = await seesEveryRecord(target);
   const tables = await readTables(target);
   return Promise.all(
     tables.map(async (table) =>
       gridOf(table, complete ? await countRecords(target, table.id) : null),
     ),
+  );
+}
+
+/** 开了高级权限，看不到的记录会不作声地少掉，读到底了也不能当成全部；能管理整个表格的人才确定看得全。 */
+async function seesEveryRecord({ api, document, scope }: EditTarget): Promise<boolean> {
+  const { advanced } = await readBitableInfo(api, document, scope);
+  return (
+    !advanced ||
+    (await isAllowed(api, { type: "bitable", token: document }, "manage_public", scope)) === true
   );
 }
 
@@ -41,5 +45,7 @@ export async function tableRows(
   if (expected !== undefined && page.total !== Number(expected))
     throw new ConnectorError("conflict");
   const items = page.records.map((record) => rowOf(table, record));
-  return { items, nextCursor: page.next === null ? null : `${page.total}:${page.next}`, unread };
+  const nextCursor = page.next === null ? null : `${page.total}:${page.next}`;
+  if (nextCursor !== null || (await seesEveryRecord(target))) return { items, nextCursor, unread };
+  return { items, nextCursor, unread, gap: "hidden-records" };
 }

@@ -20,8 +20,15 @@ export const DOCUMENT_ASSISTANT_BROADCAST_CHANNEL = "state:document-assistant";
  */
 export interface IDocumentAssistantService {
   getThread(input: { threadId: string }): Promise<AssistantThread | null>;
-  /** 最近的在前。给了 libraryId 时只列用到或改过这一篇的。 */
-  listThreads(input: { libraryId?: string; limit: number }): Promise<AssistantThreadSummary[]>;
+  /**
+   * 最近的在前。给了 libraryId 时只列用到或改过这一篇的；给了 url 时只列点名过这个网址对应的文档的，同一篇的几种
+   * 网址都算，不联网。
+   */
+  listThreads(input: {
+    libraryId?: string;
+    url?: string;
+    limit: number;
+  }): Promise<AssistantThreadSummary[]>;
   /** 正在做的先停下。本机保存的原值一起删除，之后不能再逐处退回，界面先问一次。 */
   removeThread(input: { threadId: string }): Promise<void>;
 
@@ -30,7 +37,8 @@ export interface IDocumentAssistantService {
    * 回答或改计划，旧卡片作废，只说“好的”这类话（isApprovalText）时卡片留着，等用户点；stopped 时算补充
    * 要求，先核对没有结果的，再重新出计划。
    * 同一个 requestId 重复调用返回已有结果。没有指定模型时抛 model-not-selected，没有连接过能改文档的
-   * 账号时抛 signed-out，点名的文档不知道该用哪个账号时抛 invalid-request，都是什么都不存；
+   * 账号时抛 signed-out，点名的文档不知道该用哪个账号时抛 invalid-request（一个登录着的都没有时抛
+   * signed-out），都是什么都不存；
    * 正在退回、退到一半停住，或另一个窗口正好也在说话时抛 busy。
    */
   send(input: AssistantSendInput): Promise<AssistantTask>;

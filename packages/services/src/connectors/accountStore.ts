@@ -48,6 +48,8 @@ export interface AccountRow {
   next_messages_at: number | null;
   /** 最近一次有人在看收件箱，任何进程都会写。 */
   watched_at: number | null;
+  /** 1：第一次连接还没有替用户选过知识库，补上“列出知识库”以后要选。 */
+  sources_pending: number;
   created_at: number;
   updated_at: number;
 }
@@ -123,6 +125,11 @@ export function markCredentialStored(db: ConnectorsDb, id: string, now: number):
   db.prepare("UPDATE accounts SET credential_stored = 1, updated_at = ? WHERE id = ?").run(now, id);
 }
 
+/** 自动选过，或用户自己加过、改过、删过来源以后就清掉：再自动选会把用户不要的加回来。 */
+export function setSourcesPending(db: ConnectorsDb, id: string, pending: boolean): void {
+  db.prepare("UPDATE accounts SET sources_pending = ? WHERE id = ?").run(Number(pending), id);
+}
+
 /** 用户退出或移除了；登录还没有完成的也是这样。 */
 export function hasEnded(row: AccountRow): boolean {
   return row.state === "signed-out" || row.state === "removed";
@@ -141,6 +148,7 @@ export function markCredentialDeleted(db: ConnectorsDb, id: string): void {
   ).run(id);
 }
 
+/** 返回新的 credential_revision。 */
 export function completeSignIn(
   db: ConnectorsDb,
   id: string,
@@ -150,16 +158,20 @@ export function completeSignIn(
     /** 用户这次勾选的。 */
     requested: readonly string[];
     grants: readonly ConnectorGrantState[];
+    /** 这次也申请收消息。没有申请的，以前被管理员拦下的原因还留着。 */
+    messages: boolean;
   },
   now: number,
-): void {
+): number {
   const row = getAccount(db, id);
   if (!row) throw new ConnectorError("not-found");
-  const held = row.state === "signed-in" ? readGrants(row) : [];
-  const grants = mergeGrants(held, login.grants, login.requested);
+  const signedIn = row.state === "signed-in";
+  const grants = mergeGrants(signedIn ? readGrants(row) : [], login.grants, login.requested);
+  const blocked =
+    signedIn && !login.messages && readMessagesIssue(row)?.code === "blocked-by-admin";
   db.prepare(
     `UPDATE accounts SET state = 'signed-in', issue = NULL, sync_failures = 0,
-      messages_issue = NULL, messages_failures = 0, next_messages_at = NULL,
+      messages_issue = :messagesIssue, messages_failures = 0, next_messages_at = NULL,
       identity_digest = COALESCE(identity_digest, :digest),
       name = COALESCE(:name, name), organization = COALESCE(:organization, organization),
       created_at = CASE state WHEN 'removed' THEN :now ELSE created_at END,
@@ -172,6 +184,31 @@ export function completeSignIn(
     name: labelOf(login.identity.name),
     organization: labelOf(login.identity.organization),
     grants: JSON.stringify(grants),
+    messagesIssue: blocked ? row.messages_issue : null,
+    now,
+  });
+  return row.credential_revision + 1;
+}
+
+/**
+ * 开启收消息时被管理员拦下：记下原因，重启以后收件箱里还能写明，也还有可以转发给管理员的话。凭证没有变，
+ * 不算换过登录。
+ */
+export function recordMessagesBlocked(
+  db: ConnectorsDb,
+  id: string,
+  requested: readonly string[],
+  issue: ConnectorIssue,
+  now: number,
+): void {
+  const row = getAccount(db, id);
+  if (row?.state !== "signed-in") return;
+  db.prepare(
+    "UPDATE accounts SET grants = :grants, messages_issue = :issue, updated_at = :now WHERE id = :id",
+  ).run({
+    id,
+    grants: JSON.stringify(mergeGrants(readGrants(row), [], requested)),
+    issue: JSON.stringify(issue),
     now,
   });
 }
@@ -205,7 +242,7 @@ export function endAccount(
       credential_revision = credential_revision + 1,
       sync_requested_at = NULL, sync_request = NULL, next_sync_at = NULL, synced_at = NULL,
       messages_state = 'stopped', messages_issue = NULL, messages_failures = 0,
-      next_messages_at = NULL,
+      next_messages_at = NULL, sources_pending = 0,
       updated_at = :now${reset}
     WHERE id = :id`,
   ).run({ id, state, grants: JSON.stringify(grants), now });

@@ -104,9 +104,12 @@ describe("connector privacy boundary", () => {
         expect(() => callback.submit(address)).toThrow("connectors:login-address-mismatch");
       expect((await fetch(`${redirectUri}?code=stolen&state=wrong`)).status).toBe(400);
 
-      const page = await fetch(`${redirectUri}?code=right&state=${state}`);
-      expect([page.status, (await page.text()).includes("right")]).toEqual([200, false]);
+      // 浏览器停着等下一步，回应里不带授权码。
+      const answered = fetch(`${redirectUri}?code=right&state=${state}`);
       await expect(callback.code).resolves.toBe("right");
+      expect(callback.reply({ kind: "page", page: { kind: "step-done" } })).toBe(true);
+      const page = await answered;
+      expect([page.status, (await page.text()).includes("right")]).toEqual([200, false]);
       expect(() => callback.submit(`${redirectUri}?code=again&state=${state}`)).toThrow();
     } finally {
       callback.close();

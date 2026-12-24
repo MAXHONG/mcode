@@ -1,5 +1,6 @@
 export type * from "./contract.js";
 export { AssistantNotifications } from "./AssistantNotifications.js";
+export { LibraryReadButton } from "./LibraryReadButton.js";
 export { LibraryWorkbenchTab } from "./LibraryWorkbenchTab.js";
 export { useDocumentWorkbenchView } from "./useDocumentWorkbenchView.js";
 export { useWorkbenchTier } from "./useWorkbenchTier.js";

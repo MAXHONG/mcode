@@ -96,7 +96,7 @@ export function GrantFeature({
 /** 只有一项的组不再列出这一项，它的说明写在组里。 */
 function FeatureDescription({
   feature,
-  choice: { connector },
+  choice: { connector, account },
 }: {
   feature: ConnectorFeature;
   choice: GrantChoice;
@@ -126,6 +126,7 @@ function FeatureDescription({
         <Detail term={message("stored")}>{message("storedDescription")}</Detail>
         <Detail term={message("approval")}>{text(connector.approval)}</Detail>
       </dl>
+      {account ? null : <p>{message("messagesLater")}</p>}
     </div>
   );
 }

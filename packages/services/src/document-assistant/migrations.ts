@@ -11,6 +11,8 @@ import type { SqliteMigration } from "@mcode/shared/sqlite-migrations";
  * cards.aside：计划里要用户自己做的，和不处理的评论，同意以后写进任务。
  * messages.undo：AI 建议退回时，要退哪一次任务的哪几处。
  * named_documents：用户点名的文档；打开以后 document 是它在任务里的编号。
+ * task_documents.reading：AI 看过多少；read_count、total_count、complete、unread 是从平台取回来多少，两回事。
+ *   messages.reading 是回答那一刻各篇看过多少。
  * task_documents.version_state：saved 存好了；none 存不了、不用问；failed 没存成，等用户决定；waived 用户同意
  *   只靠原值退回；forbidden 只能查看，不改。
  * task_documents.restore：整篇退回时，approved 用户勾了、还没退，tried 已经试过；others_agreed 是用户勾的时候
@@ -291,6 +293,15 @@ CREATE TABLE settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+`,
+  },
+  {
+    id: "0002_document_assistant_reading",
+    appVersion: "4.7.1",
+    touchedTables: ["messages", "task_documents"],
+    sql: `
+ALTER TABLE messages ADD COLUMN reading TEXT;
+ALTER TABLE task_documents ADD COLUMN reading TEXT;
 `,
   },
 ];

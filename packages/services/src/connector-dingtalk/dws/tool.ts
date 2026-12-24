@@ -65,11 +65,14 @@ export class DwsTool {
     return path;
   }
 
-  /** 已经装好就直接返回。取消时抛出 signal 的原因，什么都不留下。 */
-  async install(signal: AbortSignal): Promise<string> {
+  /**
+   * 已经装好就直接返回。取消时抛出 signal 的原因，什么都不留下。onProgress 是下载了多少，1 表示下完了、
+   * 正在核对。
+   */
+  async install(signal: AbortSignal, onProgress?: (ratio: number) => void): Promise<string> {
     const existing = await this.find();
     if (existing) return existing;
-    const files = await this.download(signal);
+    const files = await this.download(signal, onProgress);
     signal.throwIfAborted();
     try {
       await mkdir(this.directory, { recursive: true, mode: 0o755 });
@@ -87,7 +90,10 @@ export class DwsTool {
   }
 
   /** 从外到里逐层核对，全部对上才返回；到这里为止没有写过磁盘。 */
-  private async download(signal: AbortSignal): Promise<Map<string, Buffer>> {
+  private async download(
+    signal: AbortSignal,
+    onProgress?: (ratio: number) => void,
+  ): Promise<Map<string, Buffer>> {
     const { archive, executable, packageSha512, platform } = this.release;
     const name = `dingtalk-workspace-cli-${platform}`;
     const url = `${this.options.npmOrigin ?? NPM_ORIGIN}/${name}/-/${name}-${DWS_VERSION}.tgz`;
@@ -96,12 +102,15 @@ export class DwsTool {
       signal,
       timeoutMs: DOWNLOAD_TIMEOUT_MS,
       maxBytes,
+      // 分包比里面的归档只大一点点；真正下完之前不报 1。
+      onProgress: (received) => onProgress?.(Math.min(received / archive.bytes, 0.99)),
     }).catch((error: unknown) => {
       // 比官方分包大，说明拿到的不是它。
       const tooLarge = error instanceof ConnectorError && error.code === "document-too-large";
       throw tooLarge ? new ConnectorError("tool-unavailable") : error;
     });
     if (status !== 200) throw new ConnectorError("tool-unavailable");
+    onProgress?.(1);
     try {
       expectDigest("sha512", body, "base64", packageSha512);
       const packed = await readTarball(body, {

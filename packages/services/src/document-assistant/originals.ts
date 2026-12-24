@@ -22,6 +22,7 @@ export function clearOriginals(db: AssistantDb, taskId: string, now: number): vo
   // 位置里也有文档的内容：评论划中的原文、行名、小标题。只留是第几行、哪一列。
   for (const { id, spot } of listChanges(db, taskId))
     updateChange(db, id, { spot: JSON.stringify(withoutText(JSON.parse(spot) as EditSpot)) });
+  for (const table of ["messages", "task_documents"] as const) clearHeadings(db, table, taskId);
   for (const sql of [
     "UPDATE changes SET before = NULL, after = NULL, shown = NULL WHERE task_id = ?",
     "UPDATE steps SET body = NULL, state = 'settled' WHERE task_id = ?",
@@ -34,6 +35,24 @@ export function clearOriginals(db: AssistantDb, taskId: string, now: number): vo
     statement(db, sql).run(taskId);
   if (task.state === "waiting") stopTask(db, taskId, { reason: "user" }, now);
   updateTask(db, taskId, { originals_until: null, undoing: null, unhandled: "[]" }, now);
+}
+
+/** “读到哪里”也写着小标题。 */
+function clearHeadings(
+  db: AssistantDb,
+  table: "messages" | "task_documents",
+  taskId: string,
+): void {
+  const rows = db
+    .prepare(`SELECT rowid AS row, reading FROM ${table} WHERE task_id = ? AND reading IS NOT NULL`)
+    .all(taskId) as Array<{ row: number; reading: string }>;
+  const update = db.prepare(`UPDATE ${table} SET reading = ? WHERE rowid = ?`);
+  for (const { row, reading } of rows) {
+    const cleared: unknown = JSON.parse(reading, (key, value: unknown) =>
+      key === "heading" ? null : value,
+    );
+    update.run(JSON.stringify(cleared), row);
+  }
 }
 
 function withoutText(spot: EditSpot): EditSpot {

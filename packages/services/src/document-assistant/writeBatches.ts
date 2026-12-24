@@ -6,7 +6,7 @@ import type { PlaceMark } from "./documentStore.js";
 import { type GridSnapshot, type LabeledRow, locateRow, matchColumn } from "./gridSnapshot.js";
 import { plainRef } from "./labels.js";
 import type { ItemWork } from "./planStore.js";
-import { columnText, headLine, rowLines } from "./readingTools.js";
+import { columnText, headLine, rowLines } from "./gridText.js";
 import { clipText } from "./resultText.js";
 import {
   parseToolInput,

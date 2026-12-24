@@ -5,6 +5,7 @@ export type {
   LibraryPageProps,
   LibraryTab,
 } from "./contract.js";
+export { AnswerMarkdown } from "./LibraryAnswerMarkdown.js";
 export { LibraryComposerToggle } from "./LibraryComposerToggle.js";
 export { libraryIssueText } from "./libraryErrors.js";
 export { canOrganizeLibraryDocument } from "./libraryFormat.js";

@@ -85,6 +85,24 @@ export function editingGrant(
   };
 }
 
+export function readingGrants(
+  descriptor: ConnectorDescriptor,
+  account: GrantHolder,
+): ConnectorGrantState[] {
+  const recorded = statesOf(account);
+  return grantsFor(descriptor, "documents").map(({ id }) => ({
+    id,
+    state: recorded.get(id) ?? "missing",
+  }));
+}
+
+/** 第一次连接就要、又可以不同意的文档授权，例如列出知识库：拿到了才能替用户选知识库。 */
+export function listingGrants(descriptor: ConnectorDescriptor): string[] {
+  return grantsFor(descriptor, "documents")
+    .filter(({ initial, required }) => initial === true && !required)
+    .map(({ id }) => id);
+}
+
 function lackingGrants(
   descriptor: ConnectorDescriptor,
   account: GrantHolder,

@@ -1,8 +1,11 @@
 import { useCallback } from "react";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
+import type { ConnectorSignInRequest } from "./contract.js";
 import { ConnectorIcon } from "./ConnectorIcon.js";
+import { grantStateOf } from "./connectorGrants.js";
 import { useConnectorsOverview } from "./connectorsOverviewStore.js";
 import { useAccountName, useConnectorText } from "./connectorText.js";
+import { isLoginOngoing } from "./connectorView.js";
 
 /** 账号 id 换成姓名；还没读到，或账号已经移除时为 null。 */
 export function useConnectorAccountName(): (
@@ -40,6 +43,64 @@ export function useConnectorGrantNames(): (
         : null;
     },
     [connectors, intl, text],
+  );
+}
+
+/**
+ * 旁边就能直接补的一项授权。账号退出了登录、已经授权或在等审核，或查不到账号和这一项时为 null，
+ * 这时补这一项没有用。
+ */
+export function useGrantRequest(): (
+  connectorId: string,
+  accountId: string | null,
+  grantId: string | undefined,
+) => { name: string; request: ConnectorSignInRequest } | null {
+  const { state } = useConnectorsOverview();
+  const text = useConnectorText();
+  const overview = state.overview;
+  return useCallback(
+    (connectorId, accountId, grantId) => {
+      const account = overview?.accounts.find((item) => item.id === accountId);
+      const grant = overview?.connectors
+        .find((item) => item.id === connectorId)
+        ?.grants.find((item) => item.id === grantId);
+      if (!account?.signedIn || !grant) return null;
+      const state = grantStateOf(account, grant.id);
+      if (state === "granted" || state === "pending-review") return null;
+      return {
+        name: text(grant.title),
+        request: { connectorId, accountId: account.id, grants: [grant.id] },
+      };
+    },
+    [overview, text],
+  );
+}
+
+/** 是不是已经登录、这几项都授权好了。用户可能关掉登录窗口、在浏览器里才点完，也可能去设置里补的。 */
+export function useHasGrants(): (request: ConnectorSignInRequest) => boolean {
+  const { state } = useConnectorsOverview();
+  const accounts = state.overview?.accounts;
+  return useCallback(
+    ({ accountId, grants }) => {
+      const account = accounts?.find((item) => item.id === accountId);
+      if (!account?.signedIn) return false;
+      // null 是重新登录：读写时发现登录失效，账号就会记成已退出，所以登录着就是登录好了。
+      if (grants === null) return true;
+      return grants.length > 0 && grants.every((id) => grantStateOf(account, id) === "granted");
+    },
+    [accounts],
+  );
+}
+
+/** 这个账号的登录还没有走完。每同意一项就存一次，第一项存好时账号已经登录着，后面几项还没有轮到。 */
+export function useIsLoggingIn(): (accountId: string | null) => boolean {
+  const { state } = useConnectorsOverview();
+  const logins = state.overview?.logins;
+  return useCallback(
+    (accountId) =>
+      accountId !== null &&
+      (logins?.some((login) => login.accountId === accountId && isLoginOngoing(login)) ?? false),
+    [logins],
   );
 }
 

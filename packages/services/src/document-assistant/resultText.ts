@@ -40,12 +40,12 @@ export function listText(items: readonly string[], separator: string, max: numbe
   return text;
 }
 
-/** 从 from 开始取放得下的几行，至少一行；返回下一行的下标，取完了为 null。 */
+/** 从 from 开始取放得下的几行，至少一行；返回下一行的下标，取完了为 null。isCut 是第一行自己就放不下，截短了。 */
 export function takeLines(
   lines: readonly string[],
   from: number,
   max: number,
-): { text: string; next: number | null } {
+): { text: string; next: number | null; isCut: boolean } {
   const taken: string[] = [];
   let used = 0;
   let index = from;
@@ -55,5 +55,9 @@ export function takeLines(
     taken.push(clipText(line, max));
     used += line.length + 1;
   }
-  return { text: taken.join("\n"), next: index < lines.length ? index : null };
+  return {
+    text: taken.join("\n"),
+    next: index < lines.length ? index : null,
+    isCut: (lines[from]?.length ?? 0) > max,
+  };
 }

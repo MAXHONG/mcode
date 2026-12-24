@@ -6,11 +6,15 @@ import type {
   AssistantThread,
 } from "@mcode/shared";
 import { TID_ASSISTANT_MESSAGE } from "@mcode/shared/test-ids";
+import { AnswerMarkdown } from "@/library/index.js";
 import { GuideSteps } from "./GuideSteps.js";
+import { ReadingNote } from "./ReadingNote.js";
 import { ResultCard } from "./ResultCard.js";
 import { RowsTable } from "./RowsTable.js";
 import { SuggestedUndo } from "./SuggestedUndo.js";
+import { UnreadGrants } from "./UnreadGrants.js";
 import { useLatestInView } from "./useLatestInView.js";
+import type { Ungranted } from "./useUngranted.js";
 import type { TaskActions } from "./useTaskActions.js";
 import { useWorkbenchText } from "./workbenchText.js";
 
@@ -64,6 +68,7 @@ export function ThreadMessages({
   actions,
   canAsk,
   onAsk,
+  onGrant,
   onOpenDocument,
   reloadPageOf,
 }: {
@@ -71,6 +76,8 @@ export function ThreadMessages({
   actions: TaskActions;
   canAsk: boolean;
   onAsk(text: string, documents: AssistantSendInput["documents"]): void;
+  /** 有几篇还没有授权所以没读：补上授权，接着读。 */
+  onGrant(ungranted: Ungranted): void;
   onOpenDocument(url: string): void;
   /** 网页里开着的正是这次改的那一篇时，刷新它；不是就为 null。 */
   reloadPageOf(task: AssistantTask): (() => void) | null;
@@ -84,6 +91,9 @@ export function ThreadMessages({
   const locked = thread.tasks.some(({ state }) => state !== "done" && state !== "stopped");
   // 用户刚说了要撤销：等着的卡片不挡，正在做的才挡。
   const working = thread.tasks.some(({ state }) => state === "reading" || state === "running");
+  // 后来又说了话、还有事没做完的，按钮就不在这里了：没做完的那一次自己会问。
+  const settled = thread.tasks.every(({ state }) => state === "done");
+  const lastAnswer = settled ? thread.messages.at(-1)?.id : undefined;
   const latest = entries.reduce<Entry | null>(
     (newest, entry) => (newest === null || entry.at >= newest.at ? entry : newest),
     null,
@@ -126,6 +136,7 @@ export function ThreadMessages({
                 working={working}
                 canAsk={canAsk}
                 onAsk={onAsk}
+                onGrant={entry.message.id === lastAnswer ? onGrant : null}
                 onOpenDocument={onOpenDocument}
               />
             )}
@@ -144,6 +155,7 @@ function MessageView({
   working,
   canAsk,
   onAsk,
+  onGrant,
   onOpenDocument,
 }: {
   message: AssistantMessage;
@@ -154,29 +166,42 @@ function MessageView({
   working: boolean;
   canAsk: boolean;
   onAsk(text: string, documents: AssistantSendInput["documents"]): void;
+  /** 只有最新的一条回答能补授权接着读，别的为 null。 */
+  onGrant: ((ungranted: Ungranted) => void) | null;
   onOpenDocument(url: string): void;
 }) {
   const { text } = useWorkbenchText();
   const own = message.role === "user";
+  const read = (message.reading ?? []).flatMap(({ document, coverage }) => {
+    const found = task?.documents.find(({ number }) => number === document);
+    return found ? [{ ...found, coverage }] : [];
+  });
   return (
     <div
       className="flex min-w-0 flex-col gap-2"
       data-testid={TID_ASSISTANT_MESSAGE}
       data-role={message.role}
     >
-      {message.text ? (
-        // 只按纯文字显示：不解释格式，不把里面的网址变成链接。
-        <p
-          className={
-            own
-              ? "ml-auto max-w-[85%] rounded-xl bg-secondary px-3 py-2 text-ui-base break-words whitespace-pre-wrap text-foreground"
-              : "text-ui-base break-words whitespace-pre-wrap text-foreground"
-          }
-        >
-          <span className="sr-only">{text(own ? "thread.you" : "thread.assistant")}</span>
+      {message.text && own ? (
+        <p className="ml-auto max-w-[85%] rounded-xl bg-secondary px-3 py-2 text-ui-base break-words whitespace-pre-wrap text-foreground">
+          <span className="sr-only">{text("thread.you")}</span>
           {message.text}
         </p>
       ) : null}
+      {message.text && !own ? (
+        <div className="min-w-0 break-words text-foreground">
+          <span className="sr-only">{text("thread.assistant")}</span>
+          <AnswerMarkdown text={message.text} />
+        </div>
+      ) : null}
+      {message.reading?.length === 0 ? (
+        <p className="text-ui-sm text-foreground-subtle">{text("coverage.none")}</p>
+      ) : null}
+      {message.reading?.map(({ document, title, coverage }, index) => (
+        // 没有打开的几篇没有编号；回答以后这份单子不再变，用次序就行。
+        <ReadingNote key={document ?? `unopened-${index}`} title={title} coverage={coverage} />
+      ))}
+      {onGrant ? <UnreadGrants documents={read} disabled={!canAsk} onGrant={onGrant} /> : null}
       {message.rowsId ? (
         <RowsTable
           rowsId={message.rowsId}

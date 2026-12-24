@@ -59,6 +59,16 @@ const coverageSchema: z.ZodType<LibraryCoverage> = z.object({
   changed: count,
   listed: count.default(0),
   noAccess: count.default(0),
+  unauthorized: z
+    .array(
+      z.object({
+        connector: z.string(),
+        accountId: z.string(),
+        grant: z.string().nullable(),
+        documents: count,
+      }),
+    )
+    .optional(),
   offlineConnectors: z.array(z.string()).default([]),
   incompleteTables: count.optional(),
 });

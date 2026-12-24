@@ -30,13 +30,14 @@ export async function readTableRows(
   const { records, next } = await readRecordPage(scope, gridId, cursor);
   const unread = records.reduce((sum, record) => sum + unreadIn(fields, record), 0);
   const { signal } = scope;
-  // 看不到的记录平台不会说，算一处没有读到，免得把数出来的当成总数。
+  // 看不到的记录平台不会说，要写明可能有，免得把数出来的当成总数。
   const limited =
     next === null &&
     (await isVisibilityLimited(scope.read, scope.nodeId, { priority: "interactive", signal }));
   return {
     items: records.map((record) => toGridRow(fields, record)),
     nextCursor: next,
-    unread: unread + Number(limited),
+    unread,
+    ...(limited ? { gap: "hidden-records" as const } : {}),
   };
 }

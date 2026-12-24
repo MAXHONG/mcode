@@ -52,6 +52,7 @@ export function LibraryPage({
   isDesktop = false,
   target = null,
   workbench = null,
+  renderRead,
   renderAiChanges,
 }: LibraryPageProps) {
   const { intl } = useMcodeIntl();
@@ -64,6 +65,7 @@ export function LibraryPage({
         isDesktop={isDesktop}
         target={target}
         workbench={workbench}
+        renderRead={renderRead}
         renderAiChanges={renderAiChanges}
         onOverviewChange={accept}
       />
@@ -105,10 +107,11 @@ function LibraryWorkspace({
   isDesktop,
   target,
   workbench,
+  renderRead,
   renderAiChanges,
   onOverviewChange,
 }: Required<Pick<LibraryPageProps, "isDesktop" | "target" | "workbench">> &
-  Pick<LibraryPageProps, "renderAiChanges"> & {
+  Pick<LibraryPageProps, "renderRead" | "renderAiChanges"> & {
     overview: LibraryOverview;
     onOverviewChange: (overview: LibraryOverview) => void;
   }) {
@@ -292,6 +295,7 @@ function LibraryWorkspace({
                 onSelect={showDocument}
                 onOpenModels={openModels}
                 onOpenOriginal={setOriginal}
+                renderRead={renderRead}
                 renderAiChanges={renderAiChanges}
               />
             </TabsContent>

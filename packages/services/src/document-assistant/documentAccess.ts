@@ -1,11 +1,13 @@
 import {
   ASSISTANT_LIMITS,
   ConnectorError,
+  type ConnectorIssueCode,
   type EditableKind,
   type LibraryDocument,
 } from "@mcode/shared";
 import type { EditingAccountRef } from "#src/connectors/editing.js";
 import type { ConnectorDocumentRef, EditableDocument } from "#src/connectors/editingData.js";
+import { readAgain } from "./abort.js";
 import type { OpenDocument } from "./documentBook.js";
 import {
   type DocumentRow,
@@ -27,9 +29,11 @@ const SHEET_FORMATS: ReadonlySet<LibraryDocument["format"]> = new Set(["xlsx", "
 const kindOfFile = ({ format }: Pick<LibraryDocument, "format">): EditableKind =>
   SHEET_FORMATS.has(format) ? "sheet" : "text";
 
-/** 用户点名、但打不开的，告诉模型为什么。 */
+/** 用户点名、但打不开的，告诉模型和用户为什么。 */
 export interface Unopened {
-  reason: "forbidden" | "removed" | "unsupported" | "too-many";
+  reason: ConnectorIssueCode | "too-many";
+  /** 不知道叫什么时为 null。 */
+  title: string | null;
 }
 
 /** 打开任务里的文档。编号按打开的先后，打开以后不变。 */
@@ -50,11 +54,12 @@ export class DocumentAccess {
           noteNamedOpened(db, session.taskId, entry.position, opened.number),
         );
       } catch (error) {
-        if (error instanceof ToolInputError) unopened.push({ reason: "too-many" });
-        else if (isDocumentIssue(error)) unopened.push({ reason: reasonOf(error) });
-        else if (error instanceof ConnectorError)
-          throw toTaskStop(error, await this.titleOf(entry));
-        else throw error;
+        const isFull = error instanceof ToolInputError;
+        if (!isFull && !(error instanceof ConnectorError)) throw error;
+        const title = await this.titleOf(entry);
+        if (isFull) unopened.push({ reason: "too-many", title });
+        else if (isDocumentIssue(error)) unopened.push({ reason: error.code, title });
+        else throw toTaskStop(error, title, (await this.accountOf(entry)) ?? undefined);
       }
     }
     return unopened;
@@ -145,13 +150,22 @@ export class DocumentAccess {
     return (await remoteIndex.find({ connector, remoteId }))[0]?.document.title ?? null;
   }
 
+  /** 点名的一篇用哪个账号打开；本机文件和不是在线文档的为 null。 */
+  private async accountOf(named: NamedDocument): Promise<EditingAccountRef | null> {
+    const { library_id: id, connector, account_id: accountId } = named;
+    if (id === null) return connector && accountId ? { connector, accountId } : null;
+    const remote = (await this.session.parts.remoteIndex.locate([id])).get(id);
+    return remote ? { connector: remote.connector, accountId: remote.accountId } : null;
+  }
+
   private async openOne(named: NamedDocument): Promise<OpenDocument> {
     const { editing, catalog, remoteIndex } = this.session.parts;
     if (named.library_id === null) {
       const account = { connector: named.connector!, accountId: named.account_id! };
       const url = named.url!;
-      const found = await editing.read(account, this.session.soft, (reading, signal) =>
-        reading.locate(url, signal),
+      const { soft } = this.session;
+      const found = await readAgain(soft, () =>
+        editing.read(account, soft, (reading, signal) => reading.locate(url, signal)),
       );
       return this.addOnline(account, found);
     }
@@ -168,8 +182,9 @@ export class DocumentAccess {
   }
 
   private inspect(account: EditingAccountRef, ref: ConnectorDocumentRef) {
-    return this.session.parts.editing.read(account, this.session.soft, (reading, signal) =>
-      reading.inspect(ref, signal),
+    const { parts, soft } = this.session;
+    return readAgain(soft, () =>
+      parts.editing.read(account, soft, (reading, signal) => reading.inspect(ref, signal)),
     );
   }
 
@@ -267,10 +282,3 @@ const toSource = (
   kind: EditableKind,
   libraryId: string | null,
 ): OpenDocument => ({ number, title, kind, libraryId, online: null });
-
-function reasonOf(error: ConnectorError): Unopened["reason"] {
-  if (error.code === "document-forbidden" || error.code === "document-restricted")
-    return "forbidden";
-  const isUnsupported = error.code === "document-unsupported" || error.code === "link-unsupported";
-  return isUnsupported ? "unsupported" : "removed";
-}

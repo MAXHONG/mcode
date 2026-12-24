@@ -14,6 +14,8 @@ export interface SourceCandidates {
   hasMore: boolean;
   /** 读下一页；上一次失败时从失败的那一页重读。 */
   loadMore(): void;
+  /** 从头重读：平台上没变，但哪些正在同步可能变了。 */
+  reload(): void;
   /** 解析粘贴的链接，结果排在最前面。失败时抛出原错误。 */
   resolveLink(url: string): Promise<ConnectorSourceCandidate>;
 }
@@ -94,6 +96,10 @@ export function useSourceCandidates(accountId: string): SourceCandidates {
     issue: state.issue,
     hasMore: !state.complete && !state.loading && state.issue === null,
     loadMore: useCallback(() => void load(cursor), [cursor, load]),
+    reload: useCallback(() => {
+      setState(INITIAL);
+      void load(null);
+    }, [load]),
     resolveLink,
   };
 }

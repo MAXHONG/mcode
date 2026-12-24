@@ -1,4 +1,5 @@
 import type {
+  AssistantUnreadReason,
   ConnectorIssue,
   EditAccess,
   EditAction,
@@ -18,6 +19,14 @@ import type {
 export interface ConnectorDocumentRef {
   remoteId: string;
   remoteType: string;
+}
+
+/** 只看网址认出来的，不联网。 */
+export interface RecognizedDocument {
+  /** 从网址里取，写法和 RemoteItem.remoteId 相同；网址里没有文档编号时为 null。 */
+  remoteId: string | null;
+  /** 对外发布的链接：官方接口认不出对应哪一篇，登录了也读不了。 */
+  published?: true;
 }
 
 export interface EditableDocument extends ConnectorDocumentRef {
@@ -63,6 +72,13 @@ export interface EditGrid {
   columns: readonly EditColumn[];
   /** 平台没有给时为 null。 */
   rowCount: number | null;
+  /**
+   * 表头上面写了字的行，例如标题、单位、统计时间，各格的文字已经用“ | ”连好；整张表只写了一行字时，就是那一行。
+   * 数据行里没有它们，要另外交给用的人。
+   */
+  leading?: ReadonlyArray<{ row: number; text: string }>;
+  /** 这个页签里不是普通的表格，接口读不出来，columns 为空。 */
+  unsupported?: true;
 }
 
 export interface EditColumn {
@@ -82,7 +98,15 @@ export interface EditPage<T> {
   nextCursor: string | null;
   /** 这一页里读不出文字的部分有几处（图片、附件、嵌入的内容）。 */
   unread: number;
+  /** 不止是图片：可能有整行、整列没有给出来。有了它就不能说读全了，也不能拿来断定一共几行。 */
+  gap?: EditGap;
 }
+
+/** 看不到的记录、放不下的列，和没能查清有没有的图片。 */
+export type EditGap = Extract<
+  AssistantUnreadReason,
+  "hidden-records" | "too-wide" | "pictures-unchecked"
+>;
 
 /** mark 是读到时内容的摘要，用来判断之后有没有被改过。 */
 export interface TextBlock {
@@ -103,8 +127,11 @@ export interface GridRow {
   row: number | null;
   /** 给人看的行名，和步骤里 EditSpot 的 name 是同一套规则，见 gridRows.ts 的 nameColumns。 */
   name: string;
-  /** 键是 EditColumn.id。 */
-  cells: Readonly<Record<string, { shown: string; formula?: true }>>;
+  /**
+   * 键是 EditColumn.id。raw 是表里存的数，只在它和 shown 显示的不是同一个数时给：格子设成不显示小数，照显示的
+   * 加起来会差几十元。
+   */
+  cells: Readonly<Record<string, { shown: string; formula?: true; raw?: number }>>;
   /** 整行的摘要，含每一格：要改的格子单独比较，行被挪动时靠其余格子重新找到它。 */
   mark: string;
   /** 现在被隐藏或被筛掉了，用户在网页上看不到这一行。 */

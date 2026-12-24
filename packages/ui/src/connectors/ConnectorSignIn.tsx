@@ -11,6 +11,9 @@ import { reloginGrants } from "./connectorGrants.js";
 import { useConnectorsOverview } from "./connectorsOverviewStore.js";
 import { useConnectorServices } from "./useConnectorServices.js";
 
+/** 两句话的提醒，默认的 3 秒读不完。 */
+const REMINDER_MS = 8_000;
+
 /** 在别的页面里打开同一套登录弹窗。平时什么都不显示。 */
 export function ConnectorSignIn(props: ConnectorSignInProps) {
   const { intl } = useMcodeIntl();
@@ -38,6 +41,7 @@ function SignInDialogs({
   overview: ConnectorsOverview;
   refresh(): Promise<void>;
 }) {
+  const { intl } = useMcodeIntl();
   const controller = useConnectionsController({
     service,
     overview,
@@ -45,7 +49,7 @@ function SignInDialogs({
     onOpenLibrary: null,
     onOpenInbox: null,
   });
-  const { dialog, show, close, beginLogin, dismissLogin } = controller;
+  const { dialog, show, close, beginLogin, connect, dismissLogin } = controller;
 
   const opened = useRef<ConnectorSignInProps["request"]>(null);
   useEffect(() => {
@@ -60,10 +64,11 @@ function SignInDialogs({
       own.find((item) => item.id === request.accountId) ??
       (own.length === 1 && !own[0]!.signedIn ? own[0]! : null);
     const grants = request.grants ?? (account ? reloginGrants(connector, account) : []);
-    // 第一次连接，或不知道原来授权过什么：先看说明再选。
-    if (!account || grants.length === 0) show({ kind: "connect", connector, account });
+    if (!account) void connect(connector);
+    // 不知道原来授权过什么：先看说明再选。
+    else if (grants.length === 0) show({ kind: "connect", connector, account });
     else void beginLogin(connector, { connectorId, accountId: account.id, grants });
-  }, [beginLogin, overview, request, show]);
+  }, [beginLogin, connect, overview, request, show]);
 
   const login =
     dialog?.kind === "login"
@@ -76,11 +81,17 @@ function SignInDialogs({
     const { step } = login;
     onSucceeded({ accountId: step.accountId, missingGrants: step.missingGrants });
     // 是来补授权的：没有要告诉用户的就直接回到原来的地方，不停在结果上，也不转去选知识库。
-    const silent = !step.issue && !step.note && !step.unverified && !step.missingGrants.length;
+    const silent = !step.issue && !step.note && !step.sources && !step.missingGrants.length;
     if (login.accountId === null || !silent) return;
     close();
+    // 只是提醒，没有要他选的：停在这里会挡住已经接着做的事。
+    if (step.unverified)
+      toast(intl.formatMessage({ id: "connections.login.unverifiedGrant" }), {
+        variant: "info",
+        durationMs: REMINDER_MS,
+      });
     void dismissLogin(login.id);
-  }, [close, dismissLogin, login, onSucceeded]);
+  }, [close, dismissLogin, intl, login, onSucceeded]);
 
   return (
     <ConnectionsContext.Provider value={controller}>

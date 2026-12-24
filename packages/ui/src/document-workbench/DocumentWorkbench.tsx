@@ -62,6 +62,7 @@ export function DocumentWorkbench({ onOpenDocument, page = null }: DocumentWorkb
       <div className={cn("min-h-0 min-w-0 flex-1", listOpen && "@max-2xl/workbench:hidden")}>
         <AssistantPaneView
           pageUrl={pageUrl}
+          pageSigningIn={page?.pageSigningIn}
           onOpenDocument={open}
           onReloadPage={page?.onReloadPage ?? null}
           headerStart={

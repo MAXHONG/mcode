@@ -2,6 +2,7 @@ import type { ConnectorIssue } from "../connectors/index.js";
 import type { LibraryDocument } from "../library/index.js";
 import type { AssistantGuide, AssistantTask, AssistantTaskState } from "./contract.js";
 import type { EditAccess, EditableKind, EditTest } from "./edits.js";
+import type { AssistantAnswerReading } from "./reading.js";
 
 /** 工作台界面读写的类型：对话、筛选结果、文档列表、网页对应的文档，和几个操作的入参。 */
 
@@ -9,6 +10,8 @@ export interface AssistantThreadSummary {
   id: string;
   /** 取自用户的第一句话。 */
   title: string;
+  /** 问的是哪一篇：最先打开的那一篇的标题；一篇都没有打开过时为 null。 */
+  document: string | null;
   updatedAt: number;
   /** 最近一个任务的状态；还没有任务时为 null。 */
   state: AssistantTaskState | null;
@@ -36,6 +39,11 @@ export interface AssistantMessage {
    * null 是那一次任务里还能退的全部；places 是当时能退的处数。
    */
   undo: { taskId: string; changeIds: string[] | null; places: number } | null;
+  /**
+   * AI 回答这句话时，这一次任务里读过的每一篇各读了多少；空数组表示没有读文档就回答了。用户的话、不是回答问题的话，
+   * 和 4.7.1 以前的回答为 null。
+   */
+  reading: AssistantAnswerReading[] | null;
   createdAt: number;
 }
 
@@ -94,20 +102,26 @@ export type AssistantPage =
   | {
       state: "unavailable";
       /**
-       * not-connected 认得是哪个产品，但没有登录过；not-a-document 不是文档的网址；unsupported 这一类文档
-       * 处理不了；unrecognized 平台没有认出来；failed 登录过期、没有授权读文档、断网、限流等，原因在 issue 里。
+       * not-connected 认得是哪个产品，但没有登录过；not-a-document 不是文档的网址；published 对外发布的链接，
+       * 接口认不出对应哪篇文档；unsupported 这一类文档处理不了；no-access 这个账号没有权限看；
+       * blocked-by-admin 公司的管理员没有放行；restricted 设置了禁止复制或下载；unrecognized 平台没有认出来；
+       * failed 登录过期、没有授权读文档、断网、限流等，原因在 issue 里。
        */
       reason:
         | "not-connected"
         | "not-a-document"
+        | "published"
         | "unsupported"
         | "no-access"
+        | "blocked-by-admin"
         | "restricted"
         | "unrecognized"
         | "failed";
       /** 认得出是哪个产品时有值，用来给登录按钮。 */
       connector: string | null;
       issue: ConnectorIssue | null;
+      /** 登录着、只差读文档的授权时，要补的是哪个账号的哪几项。几个账号都没有授权时不猜，没有这一项。 */
+      needs?: { accountId: string; grants: string[] };
     };
 
 export interface AssistantSendInput {
@@ -129,7 +143,7 @@ export interface AssistantDecision {
   digest: string;
   /**
    * 同意的编号，空数组表示都不做。plan 要列出全部不用单独打勾的项，再加上用户勾了的；extra、no-version、
-   * restore 是勾了的；grant 是授权好的那几项，空数组表示不看评论、接着做。
+   * restore 是勾了的；grant 是授权好的那几项，空数组表示不授权、接着做。
    */
   accepted: string[];
 }

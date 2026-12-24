@@ -6,7 +6,7 @@ import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PanelNotice } from "@/panel-kit/index.js";
 import { libraryIssueText } from "./libraryErrors.js";
 
-/** 整理进度。暂停时写明原因；和模型有关的原因可以直接去换模型。 */
+/** 整理进度。暂停时写明原因；和模型有关的原因可以直接去换模型。没有选模型时，说明为什么只有标题。 */
 export function LibraryQueueBanner({
   overview,
   onOpenModels,
@@ -16,7 +16,30 @@ export function LibraryQueueBanner({
 }) {
   const { intl } = useMcodeIntl();
   const { queue, counts } = overview;
-  if (queue.state === "idle" || counts.queued + counts.reading === 0) return null;
+  const empty = counts.queued + counts.reading === 0;
+  if (empty && counts.listed > 0 && overview.settings.readerModel === null) {
+    return (
+      <PanelNotice
+        tone="neutral"
+        className="mx-3 mb-2 shrink-0"
+        data-testid={TID_LIBRARY_QUEUE}
+        data-state="no-model"
+        action={
+          <Button
+            type="button"
+            variant="outline"
+            data-testid={TID_LIBRARY_QUEUE_ACTION}
+            onClick={onOpenModels}
+          >
+            {intl.formatMessage({ id: "library.model.choose" })}
+          </Button>
+        }
+      >
+        {intl.formatMessage({ id: "library.queue.noModel" }, { count: counts.listed })}
+      </PanelNotice>
+    );
+  }
+  if (queue.state === "idle" || empty) return null;
   const waiting = intl.formatMessage({ id: "library.queue.waiting" }, { count: counts.queued });
 
   if (queue.state === "paused") {

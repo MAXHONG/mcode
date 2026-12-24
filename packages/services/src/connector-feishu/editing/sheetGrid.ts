@@ -1,6 +1,7 @@
 import { ConnectorError } from "@mcode/shared";
 import {
   gridRowRules,
+  leadingLines,
   nameColumns,
   type GridCells,
   type GridLine,
@@ -16,7 +17,12 @@ export interface SheetInfo {
   id: string;
   name: string;
   rows: number;
+  /** 最多 MAX_COLUMNS 列。 */
   columns: number;
+  /** 后面还有列没有读。 */
+  tooWide?: true;
+  /** 工作表的位置上放着多维表格，接口读不到也写不了；行数、列数都是 0。 */
+  embedded?: true;
   merges: Array<{ top: number; bottom: number; left: number; right: number }>;
   locks: SheetLock[];
 }
@@ -34,6 +40,8 @@ export interface SheetCell {
   shown: string;
   /** 平台原来的值，写回去时用。 */
   value: unknown;
+  /** 公式算出来、没有套用显示格式的值；只有给 AI 读的时候才取。 */
+  result?: unknown;
   /** 有图片、附件等读不出文字的内容。 */
   unread: boolean;
 }
@@ -79,8 +87,6 @@ export async function readSheetInfos(
   );
   const sheets = listOf(data.sheets)
     .map(fieldsOf)
-    // 工作表的位置上也可能放着多维表格，接口读不到也写不了。
-    .filter(({ blockInfo }) => !blockInfo)
     .toSorted((a, b) => countOf(a.index ?? 0) - countOf(b.index ?? 0))
     .map(readInfo);
   return { owner: optionalText(fieldsOf(data.properties ?? {}).ownerUserID), sheets };
@@ -97,11 +103,15 @@ export function sheetIn(sheets: readonly SheetInfo[], id: string): SheetInfo {
 }
 
 function readInfo(sheet: Record<string, unknown>): SheetInfo {
+  const known = { id: tokenOf(sheet.sheetId), name: textOf(sheet.title) };
+  if (sheet.blockInfo)
+    return { ...known, rows: 0, columns: 0, merges: [], locks: [], embedded: true };
+  const width = countOf(sheet.columnCount);
   return {
-    id: tokenOf(sheet.sheetId),
-    name: textOf(sheet.title),
+    ...known,
     rows: countOf(sheet.rowCount),
-    columns: Math.min(countOf(sheet.columnCount), MAX_COLUMNS),
+    columns: Math.min(width, MAX_COLUMNS),
+    ...(width > MAX_COLUMNS ? { tooWide: true as const } : {}),
     merges: listOf(sheet.merges ?? []).map((item) => {
       const { startRowIndex, startColumnIndex, rowCount, columnCount } = fieldsOf(item);
       const [top, left] = [countOf(startRowIndex), countOf(startColumnIndex)];
@@ -132,6 +142,7 @@ async function readSpans(
   target: EditTarget,
   info: SheetInfo,
   spans: readonly Span[],
+  withResults = false,
 ): Promise<SheetRows> {
   const { brand } = await target.api.account(target.scope);
   const labels = labelsOf(brand);
@@ -142,15 +153,21 @@ async function readSpans(
       readValues(target, ranges, { valueRenderOption: "Formula" }, spans),
       readValues(target, ranges, FORMATTED, spans),
     ]);
+    const computed =
+      withResults && raw.spans.flat(2).some(isFormula)
+        ? await readValues(target, ranges, { valueRenderOption: "UnformattedValue" }, spans)
+        : null;
     if (raw.revision !== formatted.revision) continue;
+    if (computed && computed.revision !== raw.revision) continue;
     const rows = spans.flatMap(([from, to], span) =>
       Array.from({ length: to - from + 1 }, (_, offset): SheetRow => {
         const values = raw.spans[span]![offset] ?? [];
         const texts = formatted.spans[span]![offset] ?? [];
         const width = Math.max(values.length, texts.length);
-        const cells = Array.from({ length: width }, (__, column) =>
-          readCell(values[column], texts[column], labels),
-        );
+        const cells = Array.from({ length: width }, (__, column) => ({
+          ...readCell(values[column], texts[column], labels),
+          ...(computed ? { result: computed.spans[span]![offset]?.[column] } : {}),
+        }));
         return { row: from + offset, cells };
       }),
     );
@@ -193,9 +210,10 @@ function readCell(value: unknown, formatted: unknown, labels: FeishuLabels): She
   const shown = sheetCell(formatted, labels, () => {
     unread = true;
   });
-  const formula = typeof value === "string" && value.startsWith("=");
-  return { text: rawText(value), formula, shown, value, unread };
+  return { text: rawText(value), formula: isFormula(value), shown, value, unread };
 }
+
+const isFormula = (value: unknown) => typeof value === "string" && value.startsWith("=");
 
 /** 自动变成链接的网址和原来的文字算一样。 */
 export function rawText(value: unknown): string {
@@ -226,8 +244,12 @@ async function readRows(
   return readSpans(target, info, spansOf(info, rows));
 }
 
-/** 整张工作表，末尾的空行不要。 */
-export async function readWhole(target: EditTarget, info: SheetInfo): Promise<SheetRows> {
+/** 整张工作表，末尾的空行不要。withResults 时公式那几格另外取算出来的数。 */
+export async function readWhole(
+  target: EditTarget,
+  info: SheetInfo,
+  withResults = false,
+): Promise<SheetRows> {
   if (info.rows * info.columns > MAX_CELLS) throw new ConnectorError("document-too-large");
   if (info.rows === 0 || info.columns === 0) return { revision: 0, rows: [] };
   let size = Math.max(1, Math.min(ROWS_PER_REQUEST, Math.floor(CELLS_PER_REQUEST / info.columns)));
@@ -237,7 +259,7 @@ export async function readWhole(target: EditTarget, info: SheetInfo): Promise<Sh
     while (rows.length < info.rows) {
       const to = Math.min(info.rows, rows.length + size);
       try {
-        const page = await readSpans(target, info, [[rows.length + 1, to]]);
+        const page = await readSpans(target, info, [[rows.length + 1, to]], withResults);
         // 前后几段不是同一个版本，拼起来会串行。
         if (revision !== null && page.revision !== revision) break;
         revision = page.revision;
@@ -301,6 +323,8 @@ export interface NamedSheet {
 /** 表头在哪里、每一列叫什么；first 是第一行数据的行号。 */
 export interface SheetHead {
   columns: SheetColumn[];
+  /** 表头上面写了字的行，见 EditGrid.leading。 */
+  leading: ReturnType<typeof leadingLines>;
   first: number;
   /** 行名用哪几列，见 gridRows.ts 的 nameColumns。 */
   naming: readonly number[];
@@ -310,11 +334,12 @@ export function headOf(info: SheetInfo, rows: readonly SheetRow[]): SheetHead {
   const top = rows.filter(({ row }) => row <= HEAD_ROWS);
   const texts = top.map(({ cells }) => cells.map(({ shown }) => shown));
   const merges = info.merges.filter((merge) => merge.top < top.length);
-  const { names, body } = gridRowRules.split(texts, merges);
+  const { names, body, leading } = gridRowRules.split(texts, merges);
   const columns = names.map((name, index) => ({ id: columnName(index + 1), name, index }));
   const naming = nameColumns(body.map((index) => texts[index]!));
   // 只有表头时，数据从读到的这一段下面开始。
-  return { columns, first: (body[0] ?? top.length) + 1, naming };
+  const first = (body[0] ?? top.length) + 1;
+  return { columns, leading: leadingLines(texts, leading), first, naming };
 }
 
 /** 有内容的数据行。 */

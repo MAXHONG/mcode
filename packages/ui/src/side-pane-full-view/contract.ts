@@ -6,13 +6,16 @@ export type SidePaneFullViewSurface = "conversation" | "side-pane";
 export type SidePaneFullViewFloating = "collapsed" | "expanded" | "minimized";
 /** docked：会话占网页右边固定一栏。只有公司文档助手的工作台有，对话页没有。 */
 export type SidePaneFullViewPlacement = SidePaneFullViewFloating | "docked";
-/** 工作台按自己的宽度分三档：wide 放得下停靠栏，narrow 只放得下网页。对话页不分档，为 null。 */
+/**
+ * 工作台按自己的宽度分三档：wide 放得下三栏，medium 放得下网页和一边，narrow 只放得下网页。
+ * 对话页不分档，为 null。
+ */
 export type SidePaneFullViewTier = "wide" | "medium" | "narrow";
 
 export interface SidePaneFullViewState {
   readonly surface: SidePaneFullViewSurface;
   readonly floating: SidePaneFullViewFloating;
-  /** 宽档里选了停靠。放不下时只是不停靠，不改这个选择，窗口变宽后停回去。 */
+  /** 选了停靠。窄档里放不下，只是不停靠，不改这个选择，窗口变宽后停回去。 */
   readonly docked?: boolean;
   /** 窄档另记一份：那里平时只留圆按钮，和宽一些时选的互不影响。 */
   readonly narrow?: SidePaneFullViewFloating;
@@ -21,7 +24,8 @@ export interface SidePaneFullViewState {
 export interface SidePaneFullViewController {
   /** 生效中的完整视图；面板关闭、平台不支持或当前 owner 没有记录时为 null。 */
   readonly fullView: SidePaneFullViewState | null;
-  enter(): void;
+  /** 不传 state 时只在还没有进入时生效；传了就按它摆，中途离开过、记录还在时也一样。 */
+  enter(state?: SidePaneFullViewState): void;
   exit(): void;
   toggle(): void;
   setSurface(surface: SidePaneFullViewSurface): void;
@@ -49,7 +53,7 @@ export interface SidePaneFullViewWorkbenchControls {
   readonly restoreLabel: string;
   /** 缩成圆按钮以后，还有事情等用户决定。 */
   readonly waitingLabel: string;
-  /** 宽度放不下停靠栏时为 null。 */
+  /** 窄得放不下停靠栏时为 null。 */
   readonly onDock: (() => void) | null;
 }
 

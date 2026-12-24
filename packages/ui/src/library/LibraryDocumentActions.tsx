@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import {
   BookOpenTextIcon,
   ExternalLinkIcon,
@@ -24,6 +25,7 @@ export function LibraryDocumentActions({
   document,
   openUrlLabel,
   canOpenFile,
+  readButton,
   onOpenOriginal,
   onOpenFile,
   onOpenUrl,
@@ -34,6 +36,7 @@ export function LibraryDocumentActions({
   document: LibraryDocument;
   openUrlLabel: string;
   canOpenFile: boolean;
+  readButton: ReactNode;
   onOpenOriginal: () => void;
   onOpenFile: () => void;
   onOpenUrl: () => void;
@@ -74,6 +77,7 @@ export function LibraryDocumentActions({
           {openUrlLabel}
         </Button>
       ) : null}
+      {readButton}
       {canOpenFile ? (
         <Button type="button" variant="outline" size="lg" onClick={onOpenFile}>
           <FileIcon data-icon="inline-start" aria-hidden="true" />

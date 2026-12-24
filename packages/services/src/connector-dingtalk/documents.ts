@@ -10,7 +10,7 @@ import { listSource } from "./listing.js";
 import { NodeReader } from "./nodeReader.js";
 import { openDocument } from "./opener.js";
 import { searchDocuments } from "./search.js";
-import { listSources, resolveLink } from "./sources.js";
+import { listSources, MINE, resolveLink } from "./sources.js";
 import type { CallTool } from "./toolCaller.js";
 import type { CallOptions } from "./toolClient.js";
 
@@ -21,6 +21,7 @@ export function createDocuments(
 ): ConnectorDocuments {
   const nodes = new NodeReader(call);
   return {
+    ownSources: [MINE],
     listSources: (cursor, signal) => listSources(call, cursor, { priority: "interactive", signal }),
     resolveLink: (url, signal) =>
       resolveLink(call, nodes, url, { priority: "interactive", signal }),

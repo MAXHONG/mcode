@@ -38,11 +38,18 @@ export type CompanySitePageChange = Partial<
 export interface CompanySitePage {
   /** 登录页、还没有打开好时为 null。 */
   url: string | null;
+  /** 用户要看的那一页：停在登录页、还没有打开好时，是登录以后会回到的那一页；其他时候就是 url。 */
+  wantedUrl: string;
+  /** 停在登录页：要在网页里登录以后才看得到。 */
+  signingIn: boolean;
   /** 这一页是什么时候打开的，刷新或换到另一篇时更新；还没有打开时为 null。 */
   loadedAt: number | null;
-  /** 沿用网页自己的“留下 / 离开”询问。 */
+  /** 沿用网页自己的“留下 / 离开”询问。停在登录页时重新打开要看的那一页，在别处登录好了就能直接看到。 */
   reload(): void;
 }
+
+/** 从标签页进文档助手的工作台：read 是“AI 阅读”，会话开着；edit 是“放大编辑”，会话先收起。 */
+export type CompanySiteWorkbenchEntry = "read" | "edit";
 
 export interface CompanySiteOpenRequest {
   url: string;

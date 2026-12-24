@@ -1,4 +1,5 @@
 import type { AssistantDb } from "./database.js";
+import { updateDocument } from "./documentStore.js";
 import type { AssistantParts } from "./parts.js";
 import type { TaskMemory } from "./taskMemory.js";
 import { ClaimLost, TaskStop } from "./taskStop.js";
@@ -79,6 +80,16 @@ export class TaskSession {
       await this.save((db, task) =>
         updateTask(db, task.id, { reading_document: document }, Date.now()),
       );
+  }
+
+  /** AI 看过多少，给用户看；没有变化时不写库。 */
+  async saveReading(): Promise<void> {
+    const changed = this.memory.record.changed(this.memory.conversation);
+    if (changed.length === 0) return;
+    await this.save((db) => {
+      for (const { document, coverage } of changed)
+        updateDocument(db, this.taskId, document, { reading: coverage });
+    });
   }
 
   /** 在 save 里调用：任务停下、做完或等用户，不再由自己占着。 */

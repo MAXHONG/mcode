@@ -1,5 +1,6 @@
 import { ASSISTANT_LIMITS, type EditableKind, type EditAction } from "@mcode/shared";
 import type { EditChange, EditValue } from "#src/connectors/editingData.js";
+import { readAgain } from "./abort.js";
 import { toCellValue, VALUE_FORMATS } from "./cellValues.js";
 import { knownText } from "./dangers.js";
 import type { DocumentAccess } from "./documentAccess.js";
@@ -308,7 +309,10 @@ export class ChangePlanner {
         restorable: restorable && (document.online!.abilities.version?.restorable ?? false),
         known: knownText(session.memory, document, words),
       },
-      (part) => session.parts.editing.prepare(account, ref, part, session.soft),
+      (part) =>
+        readAgain(session.soft, () =>
+          session.parts.editing.prepare(account, ref, part, session.soft),
+        ),
     );
   }
 

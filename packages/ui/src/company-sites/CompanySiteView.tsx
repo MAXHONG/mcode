@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { LoaderCircleIcon, XIcon } from "lucide-react";
-import { COMPANY_SITES_PARTITION } from "@mcode/shared";
+import { COMPANY_SITES_PARTITION, isDocumentPlatformUrl } from "@mcode/shared";
 import {
   TID_COMPANY_SITE_NARROW_HINT,
   TID_COMPANY_SITE_VIEW,
@@ -13,7 +13,11 @@ import { usePlatform } from "@/hooks/usePlatform.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PanelIconButton } from "@/panel-kit/index.js";
 import { useReportCompanySitePage } from "./companySitePages.js";
-import type { CompanySitePageChange, CompanySiteSidePaneTab } from "./contract.js";
+import type {
+  CompanySitePageChange,
+  CompanySiteSidePaneTab,
+  CompanySiteWorkbenchEntry,
+} from "./contract.js";
 import { CompanySiteFailureState } from "./CompanySiteFailureState.js";
 import { CompanySiteToolbar } from "./CompanySiteToolbar.js";
 import { useCompanySiteLinks } from "./links.js";
@@ -29,6 +33,7 @@ export function CompanySiteView({
   onReveal,
   onExpand,
   onOpenWorkbench,
+  hasAssistant = false,
   changedByAi = false,
 }: {
   tab: CompanySiteSidePaneTab;
@@ -40,8 +45,10 @@ export function CompanySiteView({
   onReveal: (tabId: string) => void;
   /** 把面板展开到能放下登录框；已经展开时不传。 */
   onExpand?: () => void;
-  /** “放大编辑”：进公司文档助手的工作台；没有文档助手或已经在里面时不传。 */
-  onOpenWorkbench?: () => void;
+  /** 进公司文档助手的工作台；没有文档助手或已经在里面时不传，两个按钮都不显示。 */
+  onOpenWorkbench?: (entry: CompanySiteWorkbenchEntry) => void;
+  /** 有文档助手，在不在工作台里都算。 */
+  hasAssistant?: boolean;
   /** AI 改过正在显示的这一篇，网页还没有刷新。 */
   changedByAi?: boolean;
 }) {
@@ -63,10 +70,13 @@ export function CompanySiteView({
     onReveal: () => onReveal(tab.id),
   });
   const { url, signingIn, loadedAt, failure } = guest.state;
-  useReportCompanySitePage(tab.id, { url: signingIn || !url ? null : url, loadedAt }, guest.reload);
-  // 登录页的网址是一次性的，在系统浏览器里要从原来的网址重新登录。
-  const openExternal = () =>
-    platform.openExternal(signingIn || !url ? (tab.pageUrl ?? tab.initialUrl) : url);
+  // 登录页的网址是一次性的：在系统浏览器里打开、登录好以后回来看，都从原来的网址开始。
+  const shownUrl = signingIn || !url ? null : url;
+  const wantedUrl = shownUrl ?? tab.pageUrl ?? tab.initialUrl;
+  const openExternal = () => platform.openExternal(wantedUrl);
+  useReportCompanySitePage(tab.id, { url: shownUrl, wantedUrl, signingIn, loadedAt }, () =>
+    signingIn ? guest.open(wantedUrl) : guest.reload(),
+  );
 
   return (
     <div
@@ -84,6 +94,7 @@ export function CompanySiteView({
         onReload={guest.reload}
         onOpenExternal={openExternal}
         onOpenWorkbench={onOpenWorkbench}
+        canRead={hasAssistant && isDocumentPlatformUrl(url || tab.initialUrl)}
         changedByAi={changedByAi}
       />
       {signingIn && !failure && !hintDismissed ? (

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MessageSquarePlusIcon, TriangleAlertIcon } from "lucide-react";
 import {
+  ASSISTANT_LIMITS,
   isApprovalText,
-  type AssistantCard,
   type AssistantSendInput,
   type AssistantTask,
 } from "@mcode/shared";
@@ -10,26 +10,32 @@ import {
   TID_ASSISTANT_DOCK,
   TID_ASSISTANT_NEW_THREAD,
   TID_ASSISTANT_PANE,
+  TID_ASSISTANT_UNFINISHED,
 } from "@mcode/shared/test-ids";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
-import { ConnectorSignIn, type ConnectorSignInRequest } from "@/connectors/index.js";
+import { ConnectorSignIn } from "@/connectors/index.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { LibraryModelDialog, useLibraryModelChoices, useLibraryOverview } from "@/library/index.js";
 import { PanelEmpty, PanelIconButton, PanelNotice } from "@/panel-kit/index.js";
 import { useConversationPanePresentation } from "@/side-pane-full-view/index.js";
 import { AssistantIntro } from "./AssistantIntro.js";
-import { usePageDocument } from "./assistantPages.js";
+import { signedOutOf, usePageDocument, useRefreshOnSignOut } from "./assistantPages.js";
+import { CARD_FOCUS_CLASS } from "./cardFocus.js";
 import { ComposerInput } from "./ComposerInput.js";
 import type { DocumentAssistantPaneProps } from "./contract.js";
+import { usePageNotice } from "./pageNotice.js";
 import { isPageInTask, PageStrip, targetsOf } from "./PageStrip.js";
 import { approvalHint, planApproval, startLabelId } from "./planApproval.js";
 import { TaskDock } from "./TaskDock.js";
+import { waitsForSignIn } from "./stoppedAccount.js";
 import { ThreadMenu, useThreadList } from "./ThreadMenu.js";
 import { ThreadMessages } from "./ThreadMessages.js";
+import { usePageThread } from "./usePageThread.js";
 import { unfinishedTasks, useAssistantThread, useRefreshOnSignIn } from "./useAssistantThread.js";
 import { useComposer } from "./useComposer.js";
 import { useDockHeight, useFloatingStatus } from "./useFloatingStatus.js";
+import { useContinuations } from "./useContinuations.js";
 import { useTaskActions } from "./useTaskActions.js";
 import { useWorkbenchServices } from "./useWorkbenchServices.js";
 import { reportWorkbenchFailure, workbenchFailureText } from "./workbenchErrors.js";
@@ -42,45 +48,31 @@ import {
 } from "./workbenchMemory.js";
 import { useWorkbenchText } from "./workbenchText.js";
 
-type Approval = { task: AssistantTask; card: AssistantCard; accepted: readonly string[] };
-
-/** 重新打开时，这么久以内说过话的接着显示，再早的从新对话开始。 */
-const RECENT_MS = 24 * 60 * 60 * 1000;
-
 /** 会话。任务、计划和结果都归服务所有，这里只有正在写的话、勾选和当前是哪一段对话。 */
 export function AssistantPaneView({
   pageUrl,
+  pageSigningIn = false,
   onOpenDocument,
   onReloadPage,
   headerStart,
   headerEnd,
 }: DocumentAssistantPaneProps) {
   const { intl } = useMcodeIntl();
-  const { text, title: titleMark } = useWorkbenchText();
+  const { text, count, title: titleMark } = useWorkbenchText();
   const { documents } = useWorkbenchServices();
   const { presentation } = useConversationPanePresentation();
   const dock = useRef<HTMLDivElement>(null);
 
   const threads = useThreadList();
-  const [remembered, setThread] = useWorkbenchMemory("thread", undefined);
-  const threadId = remembered ?? null;
+  const {
+    threadId,
+    openThread,
+    unfinished: unfinishedThread,
+    choosing,
+  } = usePageThread(pageUrl, threads);
   const query = useAssistantThread(threadId);
   const thread = query.data;
   const [pageChoice, setPageChoice] = useWorkbenchMemory("pageChoice", null);
-  const openThread = useCallback(
-    (id: string | null) => {
-      setThread(id);
-      setPageChoice(null);
-    },
-    [setPageChoice, setThread],
-  );
-  // 刚打开、刷新或重启以后，回到没做完的那一段；都做完了就回到不久前说过话的，不然像是丢了。
-  useEffect(() => {
-    if (remembered !== undefined || !threads.data) return;
-    const pending = threads.data.find(({ state }) => state !== null && state !== "done");
-    const latest = threads.data.find(({ updatedAt }) => Date.now() - updatedAt < RECENT_MS);
-    setThread((pending ?? latest)?.id ?? null);
-  }, [remembered, setThread, threads.data]);
   // 在别的窗口里删掉了。
   const removed = threadId !== null && !query.loading && !query.issue && thread === null;
   useEffect(() => {
@@ -103,6 +95,7 @@ export function AssistantPaneView({
     setHint(words !== null && cardKey !== null ? { card: cardKey, text: words } : null);
 
   const page = usePageDocument(pageUrl);
+  useRefreshOnSignOut(page);
   const targets = targetsOf(task);
   const inTask = isPageInTask(task, page);
   // 网页已经换到别的文档时，刷新它没有用。
@@ -126,13 +119,6 @@ export function AssistantPaneView({
     settings?.readerModel === null ||
     (composer.failure?.kind === "model" && composer.failure.code === "model-not-selected");
 
-  const [signIn, setSignIn] = useState<ConnectorSignInRequest | null>(null);
-  /** 点的是“授权并开始”：授权好了接着做刚才点的那一下。 */
-  const afterGrant = useRef<Approval | null>(null);
-  const openSignIn = (request: ConnectorSignInRequest, approval: Approval | null = null) => {
-    afterGrant.current = approval;
-    setSignIn(request);
-  };
   const refreshThread = query.refresh;
   const refreshPage = page.refresh;
   const refreshAll = useCallback(() => {
@@ -145,23 +131,13 @@ export function AssistantPaneView({
       page.page?.state === "unavailable",
     refreshAll,
   );
-  const decide = actions.decide;
-  const handleSignedIn = useCallback(
-    ({ missingGrants }: { missingGrants: string[] }) => {
-      const approval = afterGrant.current;
-      afterGrant.current = null;
-      const approved =
-        approval?.card.kind === "grant"
-          ? approval.accepted.filter((id) => !missingGrants.includes(id))
-          : missingGrants.length === 0
-            ? approval?.accepted
-            : undefined;
-      if (approval && approved && approved.length > 0)
-        decide(approval.task, approval.card, approved);
-      refreshAll();
-    },
-    [decide, refreshAll],
-  );
+  // 停在登录页的网页和刚才的登录可能共用一份，重新打开要看的那一篇，不用再扫一次码。
+  const handleSignedIn = () => {
+    composer.dismissFailure();
+    refreshAll();
+    if (pageSigningIn) onReloadPage?.();
+  };
+  const signIn = useContinuations({ thread, actions, composer, refresh: handleSignedIn });
 
   /** 点“开始”和打字同意走同一条路。返回还不能开始的原因。 */
   const approvePlan = (): string | null => {
@@ -173,9 +149,13 @@ export function AssistantPaneView({
         return null;
       case "needs-grant": {
         const { connector, accountId, grants } = approval.grant;
-        openSignIn(
+        const { accepted, isLast } = approval;
+        const start = (missing: readonly string[]) => {
+          if (missing.length === 0) actions.decide(task, card, accepted);
+        };
+        signIn.open(
           { connectorId: connector, accountId, grants },
-          approval.isLast ? { task, card, accepted: approval.accepted } : null,
+          isLast ? { readsOnly: false, run: start } : null,
         );
         return null;
       }
@@ -195,14 +175,39 @@ export function AssistantPaneView({
       : approvePlan();
   };
 
+  const notice = usePageNotice({
+    page,
+    signingIn: pageSigningIn,
+    onSignIn: (request) => signIn.signInForPage(task, request),
+  });
+  const signedOut = signedOutOf(page);
+  // 停住的卡片已经写着登录失效、给了“重新登录”。
+  const saidOnCard =
+    signedOut !== null && unfinished.some((item) => waitsForSignIn(item, signedOut));
+  // 开场写着原因、模型和按钮时，输入框上面不再说一遍；浮窗收起时看不见开场，还是写在这里。
+  const introShown = threadId === null;
+  const introRepeats = introShown ? "in-data-[floating=expanded]:hidden" : undefined;
+  const isDocked = presentation === "docked";
+
   const pageUndecided = usesPage && page.page?.state === "choose-account";
   const undoing = unfinished.some((item) => item.undoing && item.state !== "waiting");
   const canSend =
-    !needsModel && !undoing && !pageUndecided && !(usesPage && page.status === "loading");
+    !needsModel &&
+    !undoing &&
+    !choosing &&
+    !pageUndecided &&
+    !(usesPage && page.status === "loading");
+  /** 开场的问题问的是网页里这一篇，所以一定带上它。 */
+  const ask = async (question: string) => {
+    if (!pageUrl) return;
+    const documents = [{ url: pageUrl }, ...mentions.map(({ libraryId }) => ({ libraryId }))];
+    if (await composer.send(question, documents)) setMentions([]);
+  };
+  const canName = page.ready !== null || signedOut !== null;
   const submit = async () => {
     const words = draft.trim();
     const chosen: AssistantSendInput["documents"] = [
-      ...(usesPage && !inTask && page.ready && pageUrl ? [{ url: pageUrl }] : []),
+      ...(usesPage && !inTask && canName && pageUrl ? [{ url: pageUrl }] : []),
       ...mentions.map(({ libraryId }) => ({ libraryId })),
     ];
     if (card && card.kind !== "question" && chosen.length === 0 && isApprovalText(words)) {
@@ -225,9 +230,20 @@ export function AssistantPaneView({
         ? "input.question"
         : task
           ? "input.running"
-          : "input.placeholder";
+          : usesPage && page.ready
+            ? "input.askDocument"
+            : "input.placeholder";
   const failure =
     composer.failure && !needsModel ? workbenchFailureText(intl, composer.failure) : null;
+  const extraChars = draft.trim().length - ASSISTANT_LIMITS.textChars;
+  const tooLong =
+    extraChars > 0
+      ? text("input.tooLong", {
+          limit: count(ASSISTANT_LIMITS.textChars),
+          count: count(extraChars),
+        })
+      : null;
+  const problem = failure ?? tooLong ?? cardHint;
 
   if (threads.issue?.kind === "unavailable")
     return <PanelEmpty icon={TriangleAlertIcon} title={text("failure.unavailable")} />;
@@ -242,7 +258,11 @@ export function AssistantPaneView({
         {headerStart}
         {/* 对话有自己的标题，仍要一眼看出这一栏是文档助手。 */}
         <div className="min-w-0 flex-1">
-          <p className="truncate text-ui-sm/4 text-foreground-subtle">{text("title")}</p>
+          <p className="truncate text-ui-sm/4 text-foreground-subtle">
+            {[text("title"), thread?.document && titleMark(thread.document)]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
           <h2 className="truncate text-ui-base/5 font-medium text-foreground">
             {thread?.title || text("thread.new")}
           </h2>
@@ -271,20 +291,53 @@ export function AssistantPaneView({
           {thread ? text("thread.stale") : workbenchFailureText(intl, query.issue)}
         </PanelNotice>
       ) : null}
+      {/* 换了文档就开新对话；没做完的那段留着，从这里回去。 */}
+      {introShown && unfinishedThread ? (
+        <PanelNotice
+          tone="neutral"
+          className={cn("mx-3 mt-2 shrink-0", CARD_FOCUS_CLASS)}
+          data-testid={TID_ASSISTANT_UNFINISHED}
+          action={
+            <Button type="button" variant="outline" onClick={() => openThread(unfinishedThread.id)}>
+              {text("notice.openThread")}
+            </Button>
+          }
+        >
+          {unfinishedThread.document
+            ? text("thread.unfinishedIn", {
+                document: titleMark(unfinishedThread.document),
+                title: unfinishedThread.title,
+              })
+            : text("thread.unfinished", { title: unfinishedThread.title })}
+        </PanelNotice>
+      ) : null}
       {thread ? (
         <ThreadMessages
           thread={thread}
           actions={actions}
           canAsk={canSend && !composer.sending}
           onAsk={(words, documents) => void composer.send(words, documents)}
+          onGrant={signIn.readUngranted}
           onOpenDocument={onOpenDocument}
           reloadPageOf={reloadPageOf}
         />
-      ) : threadId === null ? (
+      ) : introShown ? (
         <AssistantIntro
+          title={page.ready?.document.title ?? null}
+          notice={notice}
           model={modelRef ? choices.describe(modelRef).label : null}
-          onChangeModel={() => setModelsOpen(true)}
+          reader={
+            pageLibraryId && settings?.readerModel
+              ? choices.describe(settings.readerModel).label
+              : null
+          }
+          isFirstTime={threads.data?.length === 0}
+          needsModel={needsModel}
+          canAsk={canSend && !composer.sending}
+          canEdit={page.ready?.canEdit !== "no"}
+          onAsk={(question) => void ask(question)}
           onExample={setDraft}
+          onChangeModel={() => setModelsOpen(true)}
         />
       ) : (
         <p className="m-auto text-ui-sm text-foreground-subtle" role="status">
@@ -298,7 +351,7 @@ export function AssistantPaneView({
         ref={dock}
         className={cn(
           "flex max-h-[80%] shrink-0 flex-col gap-2 bg-background p-2 *:mx-auto *:w-full *:max-w-3xl",
-          presentation === "floating"
+          !isDocked
             ? // 收起时外面没有边框，展开时外面已经有了。
               "rounded-2xl border border-border in-data-[floating=expanded]:rounded-none in-data-[floating=expanded]:border-x-0 in-data-[floating=expanded]:border-b-0"
             : "border-t border-border",
@@ -315,23 +368,20 @@ export function AssistantPaneView({
               void composer.send(text("question.add", { title: titleMark(title) }), [{ libraryId }])
             }
             onApprovePlan={() => showHint(approvePlan())}
-            onGrant={(grant) =>
-              openSignIn(
-                { connectorId: grant.connector, accountId: grant.accountId, grants: grant.grants },
-                { task: item, card: grant, accepted: grant.grants },
-              )
-            }
-            onSignIn={openSignIn}
+            onGrant={(grant) => signIn.grantCard(item, grant)}
+            onReadUngranted={signIn.readUngranted}
+            onGrantAndResume={(request) => signIn.grantAndResume(item, request)}
+            onSignIn={(request) => signIn.signInAndResume(item, request)}
             onChooseModel={() => setModelsOpen(true)}
             onOpenThread={openThread}
             onOpenDocument={onOpenDocument}
             onReloadPage={reloadPageOf(item)}
           />
         ))}
-        {needsModel ? (
+        {needsModel && !(introShown && isDocked && page.ready) ? (
           <PanelNotice
             tone="warning"
-            className="shrink-0"
+            className={cn("shrink-0", page.ready && introRepeats)}
             action={
               <Button type="button" onClick={() => setModelsOpen(true)}>
                 {text("model.choose")}
@@ -341,15 +391,16 @@ export function AssistantPaneView({
             {text("model.needed")}
           </PanelNotice>
         ) : null}
-        {failure || cardHint ? (
+        {problem ? (
           <p className="shrink-0 px-1 text-ui-sm text-warning-surface-foreground" role="alert">
-            {failure ?? cardHint}
+            {problem}
           </p>
         ) : null}
-        <div className="shrink-0 px-1 empty:hidden">
+        <div className={cn("shrink-0 px-1 empty:hidden", CARD_FOCUS_CLASS)}>
           <PageStrip
             page={page}
-            opening={pageUrl === null && onReloadPage !== null}
+            notice={saidOnCard || (introShown && isDocked) ? null : notice}
+            noticeClassName={introRepeats}
             task={task}
             usesPage={usesPage}
             mentions={mentions}
@@ -357,13 +408,13 @@ export function AssistantPaneView({
             onRemoveMention={(id) =>
               setMentions(mentions.filter(({ libraryId }) => libraryId !== id))
             }
-            onSignIn={openSignIn}
           />
         </div>
         <ComposerInput
           value={draft}
           placeholder={text(placeholder)}
           sending={composer.sending}
+          tooLong={tooLong !== null}
           disabled={!canSend}
           onChange={(value) => {
             showHint(null);
@@ -373,7 +424,7 @@ export function AssistantPaneView({
           onSend={() => void submit()}
         />
       </div>
-      <ConnectorSignIn request={signIn} onSucceeded={handleSignedIn} />
+      <ConnectorSignIn request={signIn.request} onSucceeded={signIn.handleSucceeded} />
       {settings ? (
         <LibraryModelDialog
           open={modelsOpen}

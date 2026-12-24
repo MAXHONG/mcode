@@ -72,7 +72,7 @@ export async function signIn(
   const requested = request.grants.filter(isGrantId);
   const known = new Set([...requested, ...grantsIn(saved.tokens?.scopes ?? [])]);
   const plan = { requested, all: GRANT_IDS.filter((id) => known.has(id)) };
-  const { app, authorization } = await connect(flow, saved.app, plan);
+  const { app, authorization } = await connect(flow, saved.app, plan, request);
   flow.prompter.working();
 
   const { tokens, message } = authorization;
@@ -109,6 +109,7 @@ async function connect(
   flow: SignInFlow,
   saved: AppCredentials | null,
   plan: GrantPlan,
+  { keep }: Pick<ConnectorSignInRequest, "keep">,
 ): Promise<Connected> {
   if (saved) {
     try {
@@ -120,6 +121,8 @@ async function connect(
     }
   }
   const app = await register(flow, plan.all, null);
+  // 第二步没做完也不用下次再建一个。
+  await keep({ app });
   return { app, authorization: await authorize(flow, app, plan.all, true) };
 }
 

@@ -52,7 +52,9 @@ const LIBRARY_CODE: Record<ConnectorIssueCode, LibraryIssueCode> = {
 };
 
 export function toLibraryError(error: ConnectorError): LibraryError {
-  return new LibraryError(LIBRARY_CODE[error.code]);
+  // 带上缺的是哪一项授权，文档旁边才能直接补它。
+  const detail = error.code === "permission-missing" ? error.detail : undefined;
+  return new LibraryError(LIBRARY_CODE[error.code], detail);
 }
 
 /**

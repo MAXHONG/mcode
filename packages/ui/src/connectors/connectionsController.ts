@@ -20,9 +20,13 @@ import type {
 import { captureFocusOrigin, returnFocus, type FocusOrigin } from "@/panel-kit/index.js";
 import type { ConnectionsSettingsProps } from "./contract.js";
 import { useConnectorErrorToast } from "./connectorErrors.js";
-import type { LoginOutcome } from "./connectorGrants.js";
+import { initialGrants } from "./connectorGrants.js";
+import { isLoginOngoing } from "./connectorView.js";
 
 type OpenLibrary = NonNullable<ConnectionsSettingsProps["onOpenLibrary"]>;
+
+/** 为什么打开选择窗口：add 加新的；first 刚登录完，可以以后再选；change 改自动选好的，也能取消。 */
+export type SourcesPurpose = "add" | "first" | "change";
 
 export type ConnectionsDialog =
   | {
@@ -37,8 +41,7 @@ export type ConnectionsDialog =
       kind: "sources";
       connector: ConnectorDescriptor;
       accountId: string;
-      /** 登录刚成功时一并说明结果。 */
-      outcome: LoginOutcome | null;
+      purpose: SourcesPurpose;
     }
   | { kind: "stop-source"; account: ConnectorAccount; source: ConnectorSource }
   | { kind: "remove-account"; account: ConnectorAccount }
@@ -56,6 +59,8 @@ export interface ConnectionsController {
   /** 执行一次写操作并重读概况；失败时提示原因并返回 false。 */
   run(action: string, task: (service: IConnectorsService) => Promise<unknown>): Promise<boolean>;
   beginLogin(connector: ConnectorDescriptor, input: ConnectorLoginInput): Promise<boolean>;
+  /** 第一次连接：直接打开登录。没有标默认授权的连接器先看说明；上次登录到一半的接着来。 */
+  connect(connector: ConnectorDescriptor): Promise<void>;
   /** 取消进行中的登录，或收起已经有结果的。 */
   dismissLogin(loginId: string): Promise<void>;
   /** 正在收起的登录，界面立即不再显示，不等下一次读取。 */
@@ -133,6 +138,23 @@ export function useConnectionsController({
     },
     [rememberOrigin, run],
   );
+  const connect = useCallback<ConnectionsController["connect"]>(
+    async (connector) => {
+      const unfinished = overview.logins.find(
+        (login) =>
+          login.connectorId === connector.id &&
+          login.accountId === null &&
+          !login.connected &&
+          !dismissing.has(login.id) &&
+          isLoginOngoing(login),
+      );
+      const grants = initialGrants(connector);
+      if (unfinished) show({ kind: "login", connector, login: unfinished });
+      else if (grants.length === 0) show({ kind: "connect", connector, account: null });
+      else await beginLogin(connector, { connectorId: connector.id, accountId: null, grants });
+    },
+    [beginLogin, dismissing, overview.logins, show],
+  );
   const dismissLogin = useCallback(
     async (loginId: string) => {
       setDismissing((previous) => new Set(previous).add(loginId));
@@ -154,6 +176,7 @@ export function useConnectionsController({
       returnDialogFocus,
       run,
       beginLogin,
+      connect,
       dismissLogin,
       dismissing,
       onOpenLibrary,
@@ -162,6 +185,7 @@ export function useConnectionsController({
     [
       beginLogin,
       close,
+      connect,
       dialog,
       dismissLogin,
       dismissing,

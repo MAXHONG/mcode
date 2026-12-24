@@ -6,8 +6,9 @@ import {
 } from "@mcode/shared";
 import type { EditingAccount, EditingAccountRef } from "#src/connectors/editing.js";
 import type { EditableDocument } from "#src/connectors/editingData.js";
+import { readAgain } from "./abort.js";
 import { lastChangedAt } from "./ledgerStore.js";
-import { pageKey } from "./pageAccounts.js";
+import { isUsable, pageKey, registeredIn } from "./pageAccounts.js";
 import type { AssistantParts } from "./parts.js";
 import { rememberAccount, rememberedAccount } from "./settingsStore.js";
 
@@ -26,10 +27,17 @@ const REASONS: Partial<Record<ConnectorIssueCode, Reason>> = {
   "document-unsupported": "unsupported",
   "document-forbidden": "no-access",
   "document-restricted": "restricted",
+  "blocked-by-admin": "blocked-by-admin",
   "document-removed": "unrecognized",
   "source-not-found": "unrecognized",
   "not-found": "unrecognized",
 };
+
+/** 账号、网络、公司的设置，不是这一篇的问题：原因也交给界面。 */
+const KEEPS_ISSUE: ReadonlySet<Reason> = new Set(["failed", "blocked-by-admin"]);
+
+/** 只有这两种过几分钟再问也一样。没有权限、禁止复制、已经删除都可能刚刚被改好，留着的话用户点“重试”也没有用。 */
+const SETTLED: ReadonlySet<Reason> = new Set(["not-a-document", "unsupported"]);
 
 /** 一个账号去问平台的结果。 */
 type Asked =
@@ -47,6 +55,7 @@ export class PageLookup {
     const found = editing.recognize(url);
     if (!found) return unavailable("not-a-document", null);
     const { connector, remoteId } = found;
+    if (found.published) return unavailable("published", connector);
     const accounts = (await editing.accounts()).filter(
       (account) => account.connector === connector,
     );
@@ -60,7 +69,7 @@ export class PageLookup {
     if (registered) return registered;
 
     const problem = problemOf(accounts);
-    if (problem) return unavailable("failed", connector, problem);
+    if (problem) return { ...unavailable("failed", connector, problem), ...neededBy(accounts) };
     const usable = accounts.filter(isUsable);
     const candidates = usable.filter(({ accountId }) => accountId === chosen);
     const asked = await this.ask(url, candidates.length > 0 ? candidates : usable);
@@ -90,9 +99,7 @@ export class PageLookup {
     chosen: string | null,
   ): Promise<AssistantPage | null> {
     const { editing, remoteIndex } = this.parts;
-    const known = (await remoteIndex.find({ connector, remoteId })).filter(({ accountId }) =>
-      accounts.some((account) => account.accountId === accountId && isUsable(account)),
-    );
+    const known = await registeredIn(remoteIndex, { connector, remoteId }, accounts);
     const matching = chosen ? known.filter(({ accountId }) => accountId === chosen) : known;
     const [first] = matching;
     if (!first) return null;
@@ -143,8 +150,10 @@ export class PageLookup {
     const forget = () => {
       if (this.kept.get(key)?.asked === asked) this.kept.delete(key);
     };
+    const isSettled = (result: Asked) =>
+      "reason" in result ? SETTLED.has(result.reason) : !result.document.restricted;
     asked.then((results) => {
-      if (results.some((result) => "reason" in result && result.reason === "failed")) forget();
+      if (!results.every(isSettled)) forget();
     }, forget);
     return asked;
   }
@@ -152,10 +161,9 @@ export class PageLookup {
   private async locate(url: string, { connector, accountId }: EditingAccount): Promise<Asked> {
     const account = { connector, accountId };
     try {
-      const document = await this.parts.editing.read(
-        account,
-        AbortSignal.timeout(LOCATE_TIMEOUT_MS),
-        (reading, signal) => reading.locate(url, signal),
+      const limit = AbortSignal.timeout(LOCATE_TIMEOUT_MS);
+      const document = await readAgain(limit, () =>
+        this.parts.editing.read(account, limit, (reading, signal) => reading.locate(url, signal)),
       );
       return { account, document };
     } catch (error) {
@@ -165,24 +173,35 @@ export class PageLookup {
   }
 }
 
-const isUsable = ({ signedIn, documents }: EditingAccount) =>
-  signedIn && documents.state === "granted";
-
 /** 有账号，但一个都用不了：没登录，或没有授权读文档。 */
 function problemOf(accounts: readonly EditingAccount[]): ConnectorIssue | null {
   if (accounts.some(isUsable)) return null;
   return { code: accounts.some(({ signedIn }) => signedIn) ? "permission-missing" : "signed-out" };
 }
 
+/** 只有一个登录着的账号时，知道该请用户补它的哪几项；等管理员审核的，再授权一次没有用。 */
+function neededBy(accounts: readonly EditingAccount[]): Pick<Unavailable, "needs"> {
+  const [only, ...others] = accounts.filter(({ signedIn }) => signedIn);
+  if (!only || others.length > 0 || only.documents.state === "pending-review") return {};
+  return { needs: { accountId: only.accountId, grants: only.documents.grants } };
+}
+
 /** 有一个账号没问成时，不能说没有权限。 */
 function failureOf(asked: readonly Asked[], connector: string): Unavailable {
   const failures = asked.flatMap((result) => ("reason" in result ? [result] : []));
-  const order: readonly Reason[] = ["failed", "no-access", "restricted", "unsupported"];
+  const order: readonly Reason[] = [
+    "failed",
+    "blocked-by-admin",
+    "no-access",
+    "restricted",
+    "unsupported",
+  ];
   const worst =
     order.flatMap((reason) => failures.find((failure) => failure.reason === reason) ?? [])[0] ??
     failures[0];
   if (!worst) return unavailable("unrecognized", connector);
-  return unavailable(worst.reason, connector, worst.reason === "failed" ? worst.issue : null);
+  const { reason, issue } = worst;
+  return unavailable(reason, connector, KEEPS_ISSUE.has(reason) ? issue : null);
 }
 
 const unavailable = (

@@ -13,15 +13,16 @@ export function useCompanySitePage(tabId: string | null): CompanySitePage | null
 
 export function useReportCompanySitePage(
   tabId: string,
-  { url, loadedAt }: Omit<CompanySitePage, "reload">,
+  { url, wantedUrl, signingIn, loadedAt }: Omit<CompanySitePage, "reload">,
   reload: () => void,
 ): void {
   const latestReload = useRef(reload);
   latestReload.current = reload;
   useEffect(() => {
-    const page: CompanySitePage = { url, loadedAt, reload: () => latestReload.current() };
+    const reload = () => latestReload.current();
+    const page: CompanySitePage = { url, wantedUrl, signingIn, loadedAt, reload };
     usePages.setState(({ pages }) => ({ pages: { ...pages, [tabId]: page } }));
-  }, [loadedAt, tabId, url]);
+  }, [loadedAt, signingIn, tabId, url, wantedUrl]);
   useEffect(
     () => () =>
       usePages.setState(({ pages }) => {

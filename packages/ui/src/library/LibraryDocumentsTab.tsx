@@ -31,6 +31,7 @@ export function LibraryDocumentsTab({
   onSelect,
   onOpenModels,
   onOpenOriginal,
+  renderRead,
   renderAiChanges,
 }: {
   active: boolean;
@@ -43,6 +44,7 @@ export function LibraryDocumentsTab({
   onSelect: (id: string | null) => void;
   onOpenModels: () => void;
   onOpenOriginal: (target: LibraryOriginalTarget) => void;
+  renderRead: LibraryPageProps["renderRead"];
   renderAiChanges: LibraryPageProps["renderAiChanges"];
 }) {
   const { intl } = useMcodeIntl();
@@ -115,6 +117,7 @@ export function LibraryDocumentsTab({
           onBack={() => onSelect(null)}
           onOpenModels={onOpenModels}
           onOpenOriginal={onOpenOriginal}
+          renderRead={renderRead}
           renderAiChanges={renderAiChanges}
         />
       ) : (

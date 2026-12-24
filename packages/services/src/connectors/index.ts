@@ -15,6 +15,7 @@ import { createDocumentEditing } from "./documentEditing.js";
 import type { DocumentEditing } from "./editing.js";
 import { failureFields } from "./failure.js";
 import { InboxLink } from "./inboxLink.js";
+import { createInitialSources } from "./initialSources.js";
 import type { ConnectorMessaging } from "./messages.js";
 import { createConnectorMessaging } from "./messaging.js";
 import { createRemoteReader } from "./remoteReader.js";
@@ -104,8 +105,12 @@ export function createConnectors(deps: ConnectorsDependencies): ConnectorsRuntim
     context,
     stepMs: timings.loginStepMs,
     minuteMs: timings.minuteMs,
+    chooseSources: createInitialSources({
+      ...shared,
+      sessions,
+      onAdded: () => coordinator.wake(),
+    }),
     onSignedIn: async (account) => {
-      await sessions.close(account.accountId);
       await retryDenied(account);
       coordinator.wake();
     },

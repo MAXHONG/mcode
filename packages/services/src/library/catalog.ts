@@ -8,6 +8,7 @@ import type {
   LibraryPoint,
   LibraryRule,
   LibrarySettings,
+  LibraryUnauthorized,
   McodeWorkspaceGenerateTextResult,
   McodeWorkspaceModelMessage,
   McodeWorkspaceModelTool,
@@ -56,8 +57,10 @@ export interface LibraryPointResult {
 export interface LibraryDocumentPage extends LibraryListResult {
   /** 其他条件都符合，只因卡片上没有日期、部门或类型而没有算进去的数量。 */
   unknown: number;
-  /** 标题符合、但本人没有权限读的数量，不在 total 里；没有关键词时为 0。 */
+  /** 标题符合、但读不到的数量，不在 total 里；没有关键词时为 0。 */
   noAccess: number;
+  /** noAccess 里只差授权的数量。 */
+  unauthorized: number;
 }
 
 export interface LibraryOriginalHit {
@@ -134,7 +137,20 @@ export interface LibraryTableQuery {
   filters: readonly LibraryTableFilter[];
   /** 按某一列分组计数。 */
   groupBy?: string | null;
+  /** 把符合条件的行里这几列的数加起来；有分组时每组也加。 */
+  sum?: readonly string[];
   limit: number;
+}
+
+/** 一列的合计。没有填的、带其他文字认不出来的、百分数和编号都不加，数量单独列出。 */
+export interface LibraryColumnSum {
+  column: string;
+  total: number;
+  added: number;
+  blank: number;
+  unrecognized: number;
+  /** 有的格子显示时四舍五入过，加的是表里存的数，和照着显示的加会差一点。 */
+  fromStored?: true;
 }
 
 export interface LibraryTableResult {
@@ -160,7 +176,10 @@ export interface LibraryTableResult {
   /** “合计”“小计”行不是记录，单独列出前几行。 */
   summaryCount: number;
   summaryRows: Array<{ anchor: string; cells: string[] }>;
-  groups: Array<{ value: string; count: number }>;
+  /** 顺序和 LibraryTableQuery.sum 一样。 */
+  sums: LibraryColumnSum[];
+  /** totals 是这一组里各列的合计，顺序和 sums 一样。 */
+  groups: Array<{ value: string; count: number; totals: number[] }>;
   /** 这张表没有读全，上面的数量只是读到的那部分。 */
   truncated: boolean;
   /** 这份文档里有读不出的部分，例如图片，或没有读全的嵌入表格。 */
@@ -175,8 +194,10 @@ export interface LibraryCoverageDetail {
   changedIds: string[];
   /** 只登记了标题、还没有整理的在线文档。 */
   listed: number;
-  /** 没有权限读的在线文档。 */
+  /** 读不到的在线文档，包括 unauthorized 里的。 */
   noAccess: number;
+  /** 本人能看、只是还没有授权 Mcode 读的，按账号和缺的授权分开。 */
+  unauthorized: LibraryUnauthorized[];
   /** 现在连不上的连接器，以及因此打不开原文的文档数。 */
   offlineConnectors: string[];
   offlineDocuments: number;
@@ -212,10 +233,10 @@ export interface LibraryCatalog {
   listFacets(limit: number): Promise<LibraryFacets>;
   /** 检查原文件后返回没有算进去的文档。在线文档以登记的状态为准，不联网。 */
   checkCoverage(): Promise<LibraryCoverageDetail>;
-  /** 回答完再看一次在线文档：查找期间才发现没有权限的，以及从 since 起连不上、还没恢复的连接器。 */
+  /** 回答完再看一次在线文档：查找期间才发现读不到的，以及从 since 起连不上、还没恢复的连接器。 */
   recheckOnline(
     since: number,
-  ): Promise<Pick<LibraryCoverageDetail, "noAccess" | "offlineConnectors">>;
+  ): Promise<Pick<LibraryCoverageDetail, "noAccess" | "unauthorized" | "offlineConnectors">>;
   /** 答案引用到的文档里，只登记了标题的排队整理；其余的不受影响。 */
   requestReading(documentIds: readonly string[]): Promise<void>;
 }

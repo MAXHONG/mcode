@@ -101,6 +101,7 @@ async function syncSource(
       });
     } catch (error) {
       if (signal.aborted) throw signal.reason;
+      if (isReplaced(error)) throw error;
       // 资料库不认这一批：是这个来源给出的内容有问题，别的来源照常列。
       const rejected = error instanceof LibraryError && error.code === "invalid-request";
       if (error instanceof LibraryError && !rejected) throw error;
@@ -122,6 +123,7 @@ async function syncSource(
     failure = (await verifyUnseen(deps, input, unseen)) ?? failure;
   } catch (error) {
     if (signal.aborted) throw signal.reason;
+    if (isReplaced(error)) throw error;
     // 用户刚停止同步这个来源，或别的进程重新开始列：这一次作废，不算失败。
     const superseded =
       error instanceof LibraryError && (error.code === "conflict" || error.code === "not-found");
@@ -138,6 +140,14 @@ async function syncSource(
     ...(failure ? failureFields(failure) : {}),
   });
   return failure;
+}
+
+/**
+ * 刚重新登录或补了授权，用旧凭证的会话关掉了。账号已经安排了新的一次，这一次直接作废，不写成来源的问题；
+ * 退出登录的也一样。
+ */
+function isReplaced(error: unknown): boolean {
+  return error instanceof ConnectorError && error.code === "interrupted";
 }
 
 /** 列完以后仍没见到的逐篇核实。核实不了的等下一轮，不影响这次的结果。 */
@@ -164,6 +174,7 @@ async function verifyUnseen(
       );
     } catch (error) {
       if (signal.aborted) throw signal.reason;
+      if (isReplaced(error)) throw error;
       const failure = toConnectorError(error, "verify-documents", logger);
       logger.warn(undefined, "connector documents not verified", {
         account: account.id,

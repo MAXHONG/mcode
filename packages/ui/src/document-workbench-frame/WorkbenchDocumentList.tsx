@@ -35,7 +35,7 @@ export function WorkbenchDocumentList({ tabId, onOpened, onClose }: WorkbenchDoc
       </div>
       <div className="min-h-0 flex-1">
         <DocumentRail
-          pageUrl={page?.url ?? null}
+          pageUrl={page?.wantedUrl ?? null}
           onOpenDocument={(url) => {
             openDocument(url);
             onOpened?.();

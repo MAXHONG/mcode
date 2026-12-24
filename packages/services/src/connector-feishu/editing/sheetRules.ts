@@ -175,6 +175,18 @@ export async function filteredRows(
   return new Set(listOf(filter.filtered_out_rows ?? []).map(Number));
 }
 
+/** 浮在格子上面的图片有几张；它们不属于哪一格，读格子的接口看不到。没有查清时为 null。 */
+export async function countFloatImages(
+  target: EditTarget,
+  info: SheetInfo,
+): Promise<number | null> {
+  const data = await optionally(target, {
+    route: "sheet-float-images",
+    path: `/sheets/v3/spreadsheets/${target.document}/sheets/${info.id}/float_images/query`,
+  });
+  return data && listOf(data.items ?? []).length;
+}
+
 /** 读不到只是少一点说明，不影响读和改。 */
 async function optionally(
   { api, scope }: EditTarget,

@@ -350,7 +350,7 @@ export class RemoteOriginals {
     } catch (error) {
       signal.throwIfAborted();
       const failure = toLibraryError(error, "open-remote", this.deps.logger);
-      const { code } = failure;
+      const { code, detail } = failure;
       this.deps.logger.warn(undefined, "remote document not opened", {
         documentId,
         code,
@@ -361,7 +361,7 @@ export class RemoteOriginals {
       if (isRemoteRefusal(code)) {
         // 收回了权限的，内存里的内容也不能再用。
         this.cache.dropRemote(documentId);
-        await this.note(documentId, { kind: "failed", issue: code });
+        await this.note(documentId, { kind: "failed", issue: code, detail });
       }
       throw failure;
     }

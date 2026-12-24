@@ -23,6 +23,15 @@ export interface LibraryCitation {
   sourceModifiedAt: number;
 }
 
+/** 只差一项授权就能读的在线文档，一个账号的一项授权算一条。 */
+export interface LibraryUnauthorized {
+  connector: string;
+  accountId: string;
+  /** 缺哪一项授权；平台没有说明时为 null。 */
+  grant: string | null;
+  documents: number;
+}
+
 /** 回答时没有算进去或可能不准的文档数量。 */
 export interface LibraryCoverage {
   documents: number;
@@ -31,8 +40,10 @@ export interface LibraryCoverage {
   changed: number;
   /** 只登记了标题、没有逐篇整理的在线文档。 */
   listed: number;
-  /** 没有权限读的在线文档，内容没有算进去。 */
+  /** 读不到的在线文档，内容没有算进去；包括 unauthorized 里的。 */
   noAccess: number;
+  /** 不是本人没有权限，是还没有授权 Mcode 读的；旧记录没有分开。 */
+  unauthorized?: LibraryUnauthorized[];
   /** 回答时连不上、只能用以前整理的要点的连接器 id。 */
   offlineConnectors: string[];
   /** 这次统计过、但没有读全的表格份数；旧记录没有。 */

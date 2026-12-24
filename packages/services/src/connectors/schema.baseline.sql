@@ -22,7 +22,7 @@ CREATE TABLE accounts (
   next_sync_at INTEGER,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
-, messages_state TEXT NOT NULL DEFAULT 'stopped', messages_issue TEXT, messages_checked_at INTEGER, messages_failures INTEGER NOT NULL DEFAULT 0, next_messages_at INTEGER, watched_at INTEGER);
+, messages_state TEXT NOT NULL DEFAULT 'stopped', messages_issue TEXT, messages_checked_at INTEGER, messages_failures INTEGER NOT NULL DEFAULT 0, next_messages_at INTEGER, watched_at INTEGER, sources_pending INTEGER NOT NULL DEFAULT 0);
 
 CREATE TABLE leases (
   account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,

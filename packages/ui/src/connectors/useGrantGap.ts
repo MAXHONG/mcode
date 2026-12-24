@@ -1,7 +1,7 @@
 import type { ConnectorAccount, ConnectorDescriptor } from "@mcode/shared";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { useConnections } from "./connectionsController.js";
-import { documentGrantGap } from "./connectorGrants.js";
+import { documentGrantGap, listsSources } from "./connectorGrants.js";
 import { useConnectorText } from "./connectorText.js";
 
 export interface GrantGap {
@@ -9,7 +9,9 @@ export interface GrantGap {
   message: string;
   /** 缺的是可选授权：列不出来，但粘贴链接仍然能加。 */
   linkStillWorks: boolean;
-  /** 打开补授权的说明；已经在等审核时再申请没有用，为 null。 */
+  /** 缺的就是列出知识库的那一项：列表里少了别的知识库，不用等翻页才说。 */
+  hidesSources: boolean;
+  /** 只补这一项；已经在等审核时再申请没有用，为 null。 */
   request: (() => void) | null;
 }
 
@@ -20,7 +22,7 @@ export function useGrantGap(
 ): GrantGap | null {
   const { intl } = useMcodeIntl();
   const text = useConnectorText();
-  const { show } = useConnections();
+  const { beginLogin } = useConnections();
   const gap = account && documentGrantGap(connector, account);
   if (!gap) return null;
   const { grant, reviewing } = gap;
@@ -30,9 +32,14 @@ export function useGrantGap(
       { grant: text(grant.title) },
     ),
     linkStillWorks: !grant.required,
-    // 缺的可能是可选的一项，要点明是文档，打开时才会替用户勾上。
+    hidesSources: listsSources(grant),
     request: reviewing
       ? null
-      : () => show({ kind: "connect", connector, account, features: ["documents"] }),
+      : () =>
+          void beginLogin(connector, {
+            connectorId: connector.id,
+            accountId: account.id,
+            grants: [grant.id],
+          }),
   };
 }

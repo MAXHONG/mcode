@@ -5,7 +5,8 @@ import { DocumentReading } from "./documentReading.js";
 import { listDocuments } from "./documentStore.js";
 import { listChanges } from "./ledgerStore.js";
 import { LibrarySources } from "./librarySources.js";
-import { ReadingTools } from "./readingTools.js";
+import { ReadingGrantNeeded } from "./readingGrant.js";
+import { numberText, ReadingTools } from "./readingTools.js";
 import type { TaskSession } from "./taskSession.js";
 import { ToolInputError } from "./toolInput.js";
 import { parseToolInput, type ToolInput, type ToolName } from "./toolSchemas.js";
@@ -17,6 +18,7 @@ export class Toolbox {
   readonly comments: CommentPlanner;
   readonly reader: ReadingTools;
   readonly reading: DocumentReading;
+  readonly library: LibrarySources;
 
   constructor(
     session: TaskSession,
@@ -30,11 +32,12 @@ export class Toolbox {
     this.reading = new DocumentReading(session);
     this.planner = new ChangePlanner(session, this.access, this.reading, options.already);
     this.comments = new CommentPlanner(session, this.reading, this.planner);
+    this.library = new LibrarySources(session);
     this.reader = new ReadingTools(
       session,
       this.access,
       this.reading,
-      new LibrarySources(session),
+      this.library,
       options.allowed,
     );
   }
@@ -65,6 +68,7 @@ export class Toolbox {
         return comments.plan(inputOf(name, value), true);
       case "answer_comments":
         return comments.plan(inputOf(name, value), false);
+      case "read_whole":
       case "ask_user":
       case "suggest_undo":
       case "submit_plan":
@@ -89,6 +93,24 @@ export async function runToolbox(session: TaskSession): Promise<Toolbox> {
       },
     });
   });
+}
+
+/**
+ * 开始以后查资料，遇到还没有授权的一篇，不停下来请用户授权，只告诉模型没有读。problem 的参数是哪一篇。给了 only
+ * 时，只有这几个编号这样处理，别的照旧停下。
+ */
+export async function runGranted(
+  run: () => Promise<string>,
+  problem: (what: string) => string,
+  only: ReadonlySet<number> | null = null,
+): Promise<string> {
+  try {
+    return await run();
+  } catch (error) {
+    if (!(error instanceof ReadingGrantNeeded)) throw error;
+    if (only && !only.has(error.document.number)) throw error;
+    throw new ToolInputError(problem(numberText(error.document)));
+  }
 }
 
 export function inputOf<Name extends ToolName>(name: Name, value: unknown): ToolInput<Name> {

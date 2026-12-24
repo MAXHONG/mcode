@@ -31,10 +31,14 @@ type NodeProps<Tag extends keyof React.JSX.IntrinsicElements> = ComponentProps<T
 interface CitationHandlers {
   citations: readonly LibraryCitation[];
   onOpen: (citation: LibraryCitation) => void;
+  /** 网址只当文字显示，不能点。 */
+  isPlain: boolean;
 }
 
+const PLAIN: CitationHandlers = { citations: [], onOpen: () => {}, isPlain: true };
+
 /** Streamdown 的比较函数不看 components，出处和回调经 context 传给链接组件。 */
-const CitationContext = createContext<CitationHandlers>({ citations: [], onOpen: () => {} });
+const CitationContext = createContext<CitationHandlers>(PLAIN);
 
 /**
  * 答案正文。没有直接用 MessageResponse：它不认识出处锚点，并且会加载正文里的远程图片；
@@ -50,30 +54,47 @@ export function LibraryAnswerMarkdown({
   onOpenCitation: (citation: LibraryCitation) => void;
 }) {
   const handlers = useMemo(
-    () => ({ citations, onOpen: onOpenCitation }),
+    () => ({ citations, onOpen: onOpenCitation, isPlain: false }),
     [citations, onOpenCitation],
   );
   return (
     <CitationContext.Provider value={handlers}>
-      <Streamdown
-        mode="static"
-        parseIncompleteMarkdown={false}
-        className="text-ui-base leading-[1.75] tracking-wide [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
-        components={ANSWER_COMPONENTS}
-        plugins={ANSWER_PLUGINS}
-        controls={STREAMDOWN_CONTROLS}
-        linkSafety={LINK_SAFETY}
-      >
-        {text}
-      </Streamdown>
+      <AnswerBody text={text} />
     </CitationContext.Provider>
+  );
+}
+
+/**
+ * 没有出处的回答，公司文档助手用。它是照着别人写的文档写的，网址可能是文档里塞进来的，所以只当文字显示。
+ */
+export function AnswerMarkdown({ text }: { text: string }) {
+  return (
+    <CitationContext.Provider value={PLAIN}>
+      <AnswerBody text={text} />
+    </CitationContext.Provider>
+  );
+}
+
+function AnswerBody({ text }: { text: string }) {
+  return (
+    <Streamdown
+      mode="static"
+      parseIncompleteMarkdown={false}
+      className="text-ui-base leading-[1.75] tracking-wide [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
+      components={ANSWER_COMPONENTS}
+      plugins={ANSWER_PLUGINS}
+      controls={STREAMDOWN_CONTROLS}
+      linkSafety={LINK_SAFETY}
+    >
+      {text}
+    </Streamdown>
   );
 }
 
 function AnswerLink({ href, children }: NodeProps<"a">) {
   const { intl } = useMcodeIntl();
   const links = useLibraryLinks();
-  const { citations, onOpen } = useContext(CitationContext);
+  const { citations, onOpen, isPlain } = useContext(CitationContext);
   const target = parseLibraryCitationHref(href);
   if (target) {
     const citation = citations.find((item) => item.index === target.index);
@@ -105,6 +126,16 @@ function AnswerLink({ href, children }: NodeProps<"a">) {
     );
   }
   if (!href || !/^https?:/iu.test(href)) return <span>{children}</span>;
+  // 字面写的和真正的地址不一样时，把地址也写出来。
+  if (isPlain) {
+    const isSame = typeof children === "string" && children.trim() === href;
+    return (
+      <span className="wrap-anywhere">
+        {children}
+        {isSame ? null : ` (${href})`}
+      </span>
+    );
+  }
   return (
     <button
       type="button"

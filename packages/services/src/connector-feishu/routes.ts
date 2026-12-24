@@ -34,6 +34,7 @@ const ROUTES = {
   "sheet-filter-views": { perMinute: 100, grant: "documents" },
   "sheet-dropdowns": { perMinute: 6000, grant: null },
   "sheet-protection": { perMinute: 6000, grant: null },
+  "sheet-float-images": { perMinute: 100, grant: null },
   "bitable-app": { perMinute: 1200, grant: "documents" },
   "bitable-tables": { perMinute: 1200, grant: "documents" },
   "bitable-fields": { perMinute: 1200, grant: "documents" },

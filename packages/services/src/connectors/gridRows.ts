@@ -29,12 +29,14 @@ export interface GridRowRules {
    * - header 是表头的第一行；没有表头时为 null，names 都是空字符串；
    * - names 按列号排，和 rows 里的列一一对应，是表头原来的文字，多级表头用“/”连起来。没有写的为空，
    *   重名的照样重名，不像资料库那样补成“列3”“金额(2)”：补出来的名字不能拿来重新找列；
-   * - body 是数据行的下标，不含空行。
+   * - body 是数据行的下标，不含空行；
+   * - leading 是表头上面有内容的行；整张表只写了一格时，那一行也在这里。这些行不能丢：标题、单位和统计
+   *   时间常常只写在这里。
    */
   split(
     rows: readonly (readonly string[])[],
     merges: ReadonlyArray<{ top: number; bottom: number; left: number; right: number }>,
-  ): { header: number | null; names: string[]; body: number[] };
+  ): { header: number | null; names: string[]; body: number[]; leading: number[] };
   /**
    * 现在的哪一列是当时的那一列，返回现在的 id：按表头文字找，恰好一列才算，找不到或重名时为 null。当时
    * 就没有表头文字的只能认列号，那一列现在也没有文字才算。
@@ -71,6 +73,30 @@ export interface GridRowRules {
 interface GridColumn {
   id: string;
   name: string;
+}
+
+/** 表头上面的几行写成文字；rows 从第 1 行开始，leading 是 split 给的下标。 */
+export function leadingLines(
+  rows: readonly (readonly string[])[],
+  leading: readonly number[],
+): Array<{ row: number; text: string }> {
+  return leading.map((index) => ({
+    row: index + 1,
+    text: rows[index]!.map((cell) => cell.trim())
+      .filter(Boolean)
+      .join(" | "),
+  }));
+}
+
+/** 显示的只有一个数。日期有几段数字，百分数的原值差 100 倍，都不算。 */
+const ONE_NUMBER = /^[^\d%％]*\d[\d,]*(?:\.\d+)?[^\d%％]*$/u;
+
+/** GridRow 里的 raw：显示成一个数、存的却不是同一个数时，返回存的那个数。 */
+export function rawNumber(shown: string, stored: string | number | null): number | undefined {
+  const value = typeof stored === "string" && stored.trim() ? Number(stored) : stored;
+  if (typeof value !== "number" || !Number.isFinite(value) || !ONE_NUMBER.test(shown))
+    return undefined;
+  return Number(shown.replaceAll(",", "")) === value ? undefined : value;
 }
 
 /**
@@ -339,12 +365,14 @@ export const gridRowRules: GridRowRules = {
         return [{ top: from, bottom: to, left, right: Math.min(right, width - 1) }];
       }),
     );
-    if (!shape || shape.labels.length === 0) return { header: null, names, body: [] };
+    const leading = shape?.leading.map((index) => kept[index]!) ?? [];
+    if (!shape || shape.labels.length === 0) return { header: null, names, body: [], leading };
     for (const [offset, label] of shape.labels.entries()) names[shape.firstColumn + offset] = label;
     return {
       header: kept[shape.header]!,
       names,
       body: shape.rows.map(({ index }) => kept[index]!),
+      leading,
     };
   },
 

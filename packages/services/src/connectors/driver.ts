@@ -9,7 +9,7 @@ import type {
 } from "@mcode/shared";
 import type { RemoteContent, RemoteItem, RemoteOpenOptions } from "#src/library/remote.js";
 import type { ConnectorEditing } from "./editing.js";
-import type { ConnectorDocumentRef } from "./editingData.js";
+import type { ConnectorDocumentRef, RecognizedDocument } from "./editingData.js";
 import type { ConnectorMessages } from "./messages.js";
 
 export type { ConnectorDocumentRef };
@@ -32,10 +32,9 @@ export interface ConnectorDriver {
     context: ConnectorContext,
   ): Promise<ConnectorSignInResult>;
   /**
-   * 是不是自己产品的网址，不联网、不用登录。remoteId 从网址里取，写法和 RemoteItem.remoteId 相同；
-   * 网址里没有文档编号时为 null，不是自己的返回 null。有 editing 的连接器必须实现。
+   * 是不是自己产品的网址，不联网、不用登录；不是自己的返回 null。有 editing 的连接器必须实现。
    */
-  recognizeDocument?(url: string): { remoteId: string | null } | null;
+  recognizeDocument?(url: string): RecognizedDocument | null;
   /** 登记过的一篇是哪一种，不联网；editing 处理不了的（普通文件、脑图等）为 null。有 editing 的必须实现。 */
   editableKind?(document: ConnectorDocumentRef): EditableKind | null;
   /** 只建立对象，不联网；第一次调用能力时才连接。 */
@@ -93,8 +92,24 @@ export interface ConnectorSessionContext extends ConnectorContext {
 export interface ConnectorSignInRequest {
   /** 这次要申请的授权。 */
   grants: readonly string[];
-  /** 重新登录或补授权时是现有凭证，第一次连接时为 null。 */
+  /** 重新登录或补授权时是现有凭证；第一次连接时为 null，或者是上次 keep 留下的。 */
   current: ConnectorSecrets | null;
+  /**
+   * 现有账号的凭证，第一次连接时为 null。要用现有的令牌（例如核对是不是同一个人）从这里取，不用 current：
+   * 后台可能已经刷新过。刷新用自己的 signal，取消登录时不能打断。
+   */
+  secrets: ConnectorSecretStore | null;
+  /**
+   * 已经能用的一步，核心马上存下来，之后取消、过期、退出都不丢。secrets 只放这一步新拿到的；存过的
+   * 不要在后面的 save 或返回值里再给一遍，后台可能已经刷新过。抛出的错误（换了人、凭证存不了）不要
+   * 接住，整次登录就此结束。用过 context.directory 之后不能再调用。
+   */
+  save(result: ConnectorSignInResult): Promise<void>;
+  /**
+   * 还不能用、下次可以接着用的，例如刚建好、本人还没授权的应用。只在第一次连接时保存，下次第一次
+   * 连接时放进 current，只给一次；登录成功后删除。
+   */
+  keep(secrets: ConnectorSecrets): Promise<void>;
 }
 
 export interface ConnectorIdentity {
@@ -120,6 +135,12 @@ export interface ConnectorSignInResult {
   unverified?: boolean;
 }
 
+export interface ConnectorProgress {
+  text: ConnectorText;
+  /** 0 到 1；不知道时为 null。 */
+  ratio: number | null;
+}
+
 /** 登录过程中让用户做的事。每次调用都会替换界面上的上一步。 */
 export interface ConnectorPrompter {
   /** 显示二维码和链接后立即返回，由驱动自己轮询结果。 */
@@ -137,6 +158,8 @@ export interface ConnectorPrompter {
     title: ConnectorText;
     description: ConnectorText;
     url: string;
+    /** 这一项之后还要用户做几项；浏览器等得太久时写给用户看。 */
+    remaining?: number;
   }): Promise<{ code: string }>;
   form(step: {
     title: ConnectorText;
@@ -149,8 +172,8 @@ export interface ConnectorPrompter {
     description: ConnectorText;
     action: ConnectorText;
   }): Promise<void>;
-  /** 用户这边已经做完，正在和平台确认。 */
-  working(): void;
+  /** 用户这边已经做完，正在和平台确认。要等得久的（例如下载）带上进度，可以反复调用。 */
+  working(progress?: ConnectorProgress): void;
 }
 
 export interface ConnectorSession {
@@ -172,12 +195,19 @@ export interface ConnectorDocumentCheck {
 }
 
 /** 可以加入同步的来源；是不是已经加过由核心判断。 */
-export type ConnectorSourceOffer = Omit<ConnectorSourceCandidate, "added" | "addedByAccountId"> & {
+export type ConnectorSourceOffer = Omit<
+  ConnectorSourceCandidate,
+  "added" | "addedByAccountId" | "sourceId"
+> & {
   /** remoteId 只在这个账号里有意义，例如“我的文档”：别的账号有相同的 id 也不是同一处。 */
   personal?: true;
+  /** 第一次连接时默认同步。一个都没标的连接器让用户自己选。 */
+  suggested?: true;
 };
 
 export interface ConnectorDocuments {
+  /** 不联网就知道的来源，例如“我的文档”。第一次自动选来源时，后面的列不出来也照样有它。 */
+  readonly ownSources?: readonly ConnectorSourceOffer[];
   /** 可以加入同步的知识库、空间等，一页一页给。 */
   listSources(
     cursor: string | null,

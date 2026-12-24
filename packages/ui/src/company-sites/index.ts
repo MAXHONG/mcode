@@ -4,6 +4,7 @@ export type {
   CompanySitePage,
   CompanySitePageChange,
   CompanySiteSidePaneTab,
+  CompanySiteWorkbenchEntry,
   OfficialSignInPageProps,
 } from "./contract.js";
 export { CompanySiteLauncherSection } from "./CompanySiteLauncherSection.js";

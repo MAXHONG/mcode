@@ -1,6 +1,7 @@
 import type { EditSpot } from "@mcode/shared";
 import { isConsented } from "./consent.js";
 import type { AssistantDb } from "./database.js";
+import { ungrantedText } from "./documentProblem.js";
 import { listDocuments } from "./documentStore.js";
 import { approveItem } from "./itemApproval.js";
 import { type ChangeRow, dropChange, listChanges, listItemChanges } from "./ledgerStore.js";
@@ -20,7 +21,7 @@ import { clipText, oneLine } from "./resultText.js";
 import { skipChanges } from "./skipChanges.js";
 import type { TaskSession } from "./taskSession.js";
 import { addMessage, markHandled, newWords } from "./threadStore.js";
-import { inputOf, runToolbox, type Toolbox } from "./toolbox.js";
+import { inputOf, runGranted, runToolbox, type Toolbox } from "./toolbox.js";
 import { ToolInputError } from "./toolInput.js";
 import { RUN_TOOLS } from "./toolSchemas.js";
 
@@ -64,7 +65,7 @@ export async function runAdjustStage(session: TaskSession): Promise<void> {
           messages.push({ role: "user", content: `用户又说：\n${text}` });
         }
       },
-      run: async (name, input, maxChars) => {
+      run: async (name, input, { maxChars }) => {
         if (name === "skip_changes") {
           const { item: number, places } = inputOf(name, input);
           const item = start.items[number - 1];
@@ -75,7 +76,10 @@ export async function runAdjustStage(session: TaskSession): Promise<void> {
           };
         }
         const before = toolbox.planner.entries.length;
-        const text = await toolbox.run(name, input, maxChars);
+        const text = await runGranted(
+          () => toolbox.run(name, input, maxChars),
+          (what) => ungrantedText(what, "现在正在改别的，请用户等做完再说一次。"),
+        );
         const added = toolbox.planner.entries.slice(before);
         if (added.length === 0) return { text };
         const isCovered = await session.read((db) =>

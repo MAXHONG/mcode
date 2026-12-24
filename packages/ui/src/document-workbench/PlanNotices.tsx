@@ -3,6 +3,7 @@ import type { AssistantDocument, AssistantNotice } from "@mcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { useConnectorAccountName, useConnectorGrantNames } from "@/connectors/index.js";
 import { useLibraryModelChoices } from "@/library/index.js";
+import { useUngranted, type Ungranted } from "./useUngranted.js";
 import { useWorkbenchText } from "./workbenchText.js";
 
 type NoticeOf<Kind extends AssistantNotice["kind"]> = Extract<AssistantNotice, { kind: Kind }>;
@@ -18,14 +19,18 @@ interface NoticeLine {
 export function StartNotices({
   notices,
   documents,
+  onGrant,
   onOpenThread,
 }: {
   notices: readonly AssistantNotice[];
   documents: readonly AssistantDocument[];
+  /** 出计划时有几篇还没有授权所以没读；不是出计划的卡片为 null。 */
+  onGrant: ((ungranted: Ungranted) => void) | null;
   onOpenThread(threadId: string): void;
 }) {
-  const { text, counted, list, documentTitle } = useWorkbenchText();
+  const { text, counted, list, title, documentTitle } = useWorkbenchText();
   const grantNames = useConnectorGrantNames();
+  const ungranted = useUngranted()(onGrant ? documents : []);
   const undoText = useUndoText();
   const undo = noticesOf(notices, "undo");
   const whole = noticesOf(notices, "whole-undo");
@@ -37,6 +42,14 @@ export function StartNotices({
           text: text("notice.inUse", { title: documentTitle(documents, document) }),
           warning: true,
           action: { label: text("notice.openThread"), run: () => onOpenThread(threadId) },
+        })),
+        ...ungranted.map((item) => ({
+          key: `ungranted:${item.key}`,
+          text: text("notice.ungranted", {
+            titles: list(item.documents.map((d) => title(d.title))),
+          }),
+          warning: true,
+          action: { label: item.label, run: () => onGrant?.(item) },
         })),
         ...noticesOf(notices, "needs-grant").map(({ connector, accountId, grants, reviewing }) => ({
           key: `needs-grant:${accountId}`,

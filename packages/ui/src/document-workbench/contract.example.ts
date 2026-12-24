@@ -1,12 +1,13 @@
 import type { AssistantReminder, DocumentAssistantPaneProps } from "./contract.js";
 
-/** 示例：外框把网页标签页的状态换成会话要的参数；登录页的地址不交给会话。 */
+/** 示例：外框把网页标签页的状态换成会话要的参数；停在登录页时给要看的那一篇，不给登录页自己的地址。 */
 export function paneProps(
-  page: { url: string; login: boolean; reload(): void } | null,
+  page: { wantedUrl: string; signingIn: boolean; reload(): void } | null,
   onOpenDocument: (url: string) => void,
 ): DocumentAssistantPaneProps {
   return {
-    pageUrl: page && !page.login ? page.url : null,
+    pageUrl: page?.wantedUrl ?? null,
+    pageSigningIn: page?.signingIn ?? false,
     onOpenDocument,
     onReloadPage: page ? () => page.reload() : null,
   };

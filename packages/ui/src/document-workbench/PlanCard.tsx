@@ -6,6 +6,7 @@ import { CommentPlanList } from "./CommentPlanList.js";
 import { planApproval, startLabelId, untickedItems, type PlanCardData } from "./planApproval.js";
 import { PlanItemView } from "./PlanItemView.js";
 import { PlanNotices, StartNotices } from "./PlanNotices.js";
+import type { Ungranted } from "./useUngranted.js";
 import { useTicks } from "./workbenchMemory.js";
 import { useWorkbenchText } from "./workbenchText.js";
 
@@ -16,6 +17,7 @@ export function PlanCard({
   pending,
   onApprove,
   onDecline,
+  onGrant,
   onOpenThread,
 }: {
   task: AssistantTask;
@@ -23,6 +25,7 @@ export function PlanCard({
   pending: boolean;
   onApprove(): void;
   onDecline(): void;
+  onGrant(ungranted: Ungranted): void;
   onOpenThread(threadId: string): void;
 }) {
   const { text, action, documentTitle, list } = useWorkbenchText();
@@ -55,6 +58,7 @@ export function PlanCard({
           <StartNotices
             notices={card.notices}
             documents={task.documents}
+            onGrant={onGrant}
             onOpenThread={onOpenThread}
           />
           {/* 勾选框可能在折叠的下面，没勾就点“开始”也不会做，在按钮旁说清楚。 */}

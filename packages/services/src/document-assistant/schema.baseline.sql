@@ -104,7 +104,7 @@ CREATE TABLE messages (
   undo TEXT,
   handled INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL
-);
+, reading TEXT);
 
 CREATE TABLE named_documents (
   task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
@@ -186,7 +186,7 @@ CREATE TABLE task_documents (
   restore TEXT,
   others_agreed INTEGER NOT NULL DEFAULT 0,
   comment_grant TEXT,
-  comment_ids TEXT,
+  comment_ids TEXT, reading TEXT,
   PRIMARY KEY (task_id, number)
 );
 

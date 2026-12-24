@@ -10,9 +10,11 @@
 - “公司资料”打开时，问题只交给 `library-answers`，不创建 Agent 会话，也不带附件；
 - 手机远控没有资料库服务，侧栏入口和开关都不显示；
 - 答案里的出处只认 `parseLibraryCitationHref` 能还原的站内锚点；
+- `AnswerMarkdown` 给没有出处的回答用（文档助手）：链接只当文字，字面和地址不同时写出地址，图片不加载；
 - 在线文档不按产品分支：产品名、来源和是否接过账号只来自 `connectors-ui` 的 `useConnectorsSummary`，查不到名称时用统称，不显示内部编号；
 - 在线文档的链接由来源决定，只读；本机文件的原文地址才能改；
 - 原文链接都从 `useLibraryLinks` 打开：是公司网址就交给 `company-sites-ui`，其余用系统浏览器；
-- 文档助手由外层作为 `workbench` 传进来，传了才有这个标签；详情里的“AI 改过什么”由 `renderAiChanges` 画。这里都不引用 `document-workbench-ui`（它依赖这里）；
+- 文档助手由外层作为 `workbench` 传进来，传了才有这个标签；详情里的“AI 改过什么”由 `renderAiChanges` 画，“AI 阅读”由 `renderRead` 画。这里都不引用 `document-workbench-ui`（它依赖这里）；
 - 选模型的弹窗、概况和错误的说法只有一份，文档助手用这里导出的 `LibraryModelDialog`、`useLibraryOverview`、`libraryIssueText`；
+- 只差一项授权就能读的，文档旁边和答案下面都直接给授权按钮（`useGrantRequest`），不说成没有权限；已经补上的旧回答不再显示按钮；
 - 覆盖说明和出处的在线字段在旧回答里没有，按 0 或未提供处理。

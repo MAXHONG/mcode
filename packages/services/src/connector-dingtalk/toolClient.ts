@@ -23,10 +23,6 @@ const SDK_TIMEOUT_MS = 120_000;
 
 /** 工具结果的外形各服务不统一，由 toolResult.ts 检查，不用 SDK 自带的格式。 */
 const anyResult = z.looseObject({});
-const toolList = z.object({
-  tools: z.array(z.object({ name: z.string() })),
-  nextCursor: z.string().optional(),
-});
 
 export interface CallOptions {
   priority: RequestPriority;
@@ -69,21 +65,6 @@ export class ToolClient {
   async writeTool(name: string, args: JsonObject, call: WriteCallOptions): Promise<unknown> {
     if (!isAllowedWrite(this.options.service, name, args)) throw new ConnectorError("internal");
     return this.run(call, (client) => callTool(client, name, args), { resendable: false });
-  }
-
-  async listToolNames(call: CallOptions): Promise<Set<string>> {
-    const names = new Set<string>();
-    let cursor: string | undefined;
-    do {
-      const params = cursor ? { cursor } : {};
-      const page = await this.run(call, (client) =>
-        client.request({ method: "tools/list", params }, toolList, { timeout: SDK_TIMEOUT_MS }),
-      );
-      const before = names.size;
-      for (const tool of page.tools) names.add(tool.name);
-      cursor = names.size > before ? page.nextCursor : undefined;
-    } while (cursor);
-    return names;
   }
 
   async close(): Promise<void> {

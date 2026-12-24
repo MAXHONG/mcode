@@ -13,6 +13,7 @@ export {
   MAX_SAVED_COMPANY_SITES,
 } from "./contract.js";
 export {
+  isDocumentPlatformUrl,
   isSameCompanySiteDocument,
   createCompanySiteHostRules,
   isCompanySiteUrl,

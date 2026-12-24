@@ -1,5 +1,5 @@
 import type { LibraryFacet, LibraryListItem, LibraryListResult, LibraryMatch } from "@mcode/shared";
-import type { LibraryPointResult } from "./catalog.js";
+import type { LibraryDocumentPage, LibraryPointResult } from "./catalog.js";
 import type { LibraryDb } from "./database.js";
 import { departmentKey, toDocument } from "./documentRows.js";
 import { getRows } from "./documentStore.js";
@@ -160,15 +160,23 @@ export function countUnknownDocuments(db: LibraryDb, query: ListQuery): number {
 }
 
 /**
- * 标题符合、但没有权限读的文档数，回答时要说明。只看标题：以前整理过的内容也不能再用。
+ * 标题符合、但读不到的文档数，其中只差授权的另外数出来，回答时要说明。只看标题：以前整理过的内容也不能再用。
  * 没整理过的没有日期和部门，按可能符合算。
  */
-export function countRefusedDocuments(db: LibraryDb, query: ListQuery): number {
+export function countRefusedDocuments(
+  db: LibraryDb,
+  query: ListQuery,
+): Pick<LibraryDocumentPage, "noAccess" | "unauthorized"> {
   const wanted: ListQuery = { ...query, status: "no-access", readableOnly: false };
   const { terms, params, matched } = listedDocuments(wanted, true);
-  if (terms.length === 0) return 0;
-  const row = db.prepare(`SELECT COUNT(*) AS total ${matched} AND title_hits > 0`).get(params);
-  return (row as { total: number }).total;
+  if (terms.length === 0) return { noAccess: 0, unauthorized: 0 };
+  const row = db
+    .prepare(
+      `SELECT COUNT(*) AS noAccess, COUNT(*) FILTER (WHERE id IN (SELECT id FROM documents
+        WHERE issue_code = 'source-not-authorized')) AS unauthorized ${matched} AND title_hits > 0`,
+    )
+    .get(params);
+  return row as { noAccess: number; unauthorized: number };
 }
 
 export function listDocuments(db: LibraryDb, query: ListQuery): LibraryListResult {

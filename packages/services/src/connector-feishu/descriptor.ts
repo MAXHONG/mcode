@@ -50,17 +50,6 @@ export function feishuDescriptor(options: FeishuDriverOptions): ConnectorDescrip
       },
       {
         "zh-CN":
-          "飞书不提供个人消息的实时推送，新消息要隔 1 到 5 分钟查一次，会用掉一部分接口次数。",
-        "en-US":
-          "Feishu offers no live delivery of personal messages, so new ones are checked every 1 to 5 minutes, which uses part of the API quota.",
-      },
-      {
-        "zh-CN": "保密群和禁止应用读取的群读不到消息，会在会话列表里注明原因。",
-        "en-US":
-          "Messages in restricted groups, and in groups that do not let apps read them, cannot be received. The conversation list says why.",
-      },
-      {
-        "zh-CN":
           "有的企业要管理员审核后才能以本人名义发消息、修改文档；审核通过之前，其他功能照常使用。",
         "en-US":
           "Some organizations require an administrator to approve sending messages or editing documents as you. Everything else works in the meantime.",
@@ -109,6 +98,7 @@ const GRANTS: Array<ConnectorGrant & { id: GrantId }> = [
     },
     feature: "documents",
     required: true,
+    initial: true,
   },
   {
     id: "edit",
@@ -135,8 +125,10 @@ const GRANTS: Array<ConnectorGrant & { id: GrantId }> = [
     id: "messages",
     title: { "zh-CN": "消息", "en-US": "Messages" },
     description: {
-      "zh-CN": "读取你的单聊和群聊消息，放进收件箱。",
-      "en-US": "Read your direct and group messages and put them in the inbox.",
+      "zh-CN":
+        "读取你的单聊和群聊消息，放进收件箱。飞书不提供个人消息的实时推送，新消息每 1 到 5 分钟查一次，会用掉一部分接口次数；保密群和禁止应用读取的群读不到，会在会话列表里注明原因。",
+      "en-US":
+        "Read your direct and group messages and put them in the inbox. Feishu offers no live delivery of personal messages, so new ones are checked every 1 to 5 minutes, which uses part of the API quota. Restricted groups, and groups that do not let apps read them, cannot be received; the conversation list says why.",
     },
     feature: "messages",
     required: true,

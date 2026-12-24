@@ -3,6 +3,10 @@ import type { LibraryDate } from "@mcode/shared";
 /** 编号、方括号和空格占用的字数。 */
 const LABEL_ROOM = 10;
 
+/** 和没有权限不是一回事：用户自己点一下就能补上，说成没有权限会让人去找文档负责人。 */
+export const ASK_TO_AUTHORIZE =
+  "与问题有关时，回答里要说明是还没有授权，不要说成没有权限，也不能当作没有；在设置的“连接”里补上授权就能读。";
+
 const pad = (value: number) => String(value).padStart(2, "0");
 
 /** 本机时区的 YYYY-MM-DD。 */
