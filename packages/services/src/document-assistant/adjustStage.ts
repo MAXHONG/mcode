@@ -64,7 +64,7 @@ export async function runAdjustStage(session: TaskSession): Promise<void> {
           messages.push({ role: "user", content: `用户又说：\n${text}` });
         }
       },
-      run: async (name, input, maxChars) => {
+      run: async (name, input, { maxChars }) => {
         if (name === "skip_changes") {
           const { item: number, places } = inputOf(name, input);
           const item = start.items[number - 1];

@@ -5,7 +5,12 @@ import {
   type LibraryDate,
 } from "@mcode/shared";
 import type { ParsedDocument, ParsedTable, ParsedTableRow } from "#src/library-parse/contract.js";
-import type { LibraryTableFilter, LibraryTableQuery, LibraryTableResult } from "./catalog.js";
+import type {
+  LibraryColumnSum,
+  LibraryTableFilter,
+  LibraryTableQuery,
+  LibraryTableResult,
+} from "./catalog.js";
 import { normalizeForSearch } from "./searchText.js";
 import { tableRows } from "./tableRows.js";
 
@@ -26,6 +31,7 @@ export function runTableQuery(
   const wantedColumns = [
     ...query.filters.map((filter) => filter.column),
     ...(query.groupBy ? [query.groupBy] : []),
+    ...(query.sum ?? []),
   ];
   const table = pickTable(document.tables, query.table, wantedColumns);
   const { records, summaries } = tableRows(table);
@@ -34,6 +40,7 @@ export function runTableQuery(
     return { column, matches: cellTest(filter, columnCells(records, column)) };
   });
   const groupColumn = query.groupBy ? requireColumn(table, query.groupBy) : null;
+  const sumColumns = (query.sum ?? []).map((name) => requireColumn(table, name));
 
   const matched: ParsedTableRow[] = [];
   let unrecognized = 0;
@@ -65,7 +72,8 @@ export function runTableQuery(
     hidden: matched.filter((row) => row.hidden).length,
     summaryCount: summaries.length,
     summaryRows: summaries.slice(0, MAX_SUMMARY_ROWS),
-    groups: groupColumn === null ? [] : countBy(matched.map((row) => row.cells[groupColumn] ?? "")),
+    sums: sumColumns.map((column) => sumColumn(table.columns[column]!, matched, column)),
+    groups: groupColumn === null ? [] : groupRows(matched, groupColumn, sumColumns),
     truncated: table.truncated,
   };
 }
@@ -250,9 +258,24 @@ function parseAmount(normalized: string): Amount | null {
     .replace(/(\d),(?=\d{3}(?:\D|$))/gu, "$1");
   const match = /^([-+]?\d*\.?\d+)([万亿]?)([元%]?)$/u.exec(plain);
   if (!match) return null;
-  const unit = match[2] === "万" ? 1e4 : match[2] === "亿" ? 1e8 : 1;
-  return { value: exact(Number(match[1]) * unit), percent: match[3] === "%" };
+  return { value: exact(Number(match[1]) * unitOf(match[2])), percent: match[3] === "%" };
 }
+
+/**
+ * 要相加的数：显示的是四舍五入过的，就用表里存的那个。存的数四舍五入以后不是显示的样子，说明显示时另外换算过
+ * （例如以千为单位），仍照用户看到的算。
+ */
+function storedAmount(normalized: string, stored: number | undefined): Amount | null {
+  const shown = parseAmount(normalized);
+  if (!shown || shown.percent || stored === undefined) return shown;
+  const { decimals = "", unit = "" } =
+    /\d(?:\.(?<decimals>\d+))?(?<unit>[万亿]?)元?$/u.exec(normalized)?.groups ?? {};
+  const step = unitOf(unit) / 10 ** decimals.length;
+  const isRounded = Math.abs(stored - shown.value) <= step * 0.5000001;
+  return isRounded ? { value: exact(stored), percent: false } : shown;
+}
+
+const unitOf = (unit: string | undefined) => (unit === "万" ? 1e4 : unit === "亿" ? 1e8 : 1);
 
 function amountDifference(left: Amount, right: Amount): number {
   if (left.percent === right.percent) return left.value - right.value;
@@ -269,13 +292,56 @@ function exact(value: number): number {
   return Number(value.toPrecision(15));
 }
 
-function countBy(values: readonly string[]): Array<{ value: string; count: number }> {
-  const groups = new Map<string, { value: string; count: number }>();
-  for (const value of values) {
-    const key = normalizeForSearch(value);
-    const group = groups.get(key);
-    if (group) group.count += 1;
-    else groups.set(key, { value: value.trim(), count: 1 });
+function sumColumn(
+  name: string,
+  rows: readonly ParsedTableRow[],
+  column: number,
+): LibraryColumnSum {
+  const values: number[] = [];
+  let blank = 0;
+  let fromStored = false;
+  for (const { cells, raw } of rows) {
+    const text = normalizeForSearch(cells[column] ?? "");
+    const amount = isCode(text) ? null : storedAmount(text, raw?.[column]);
+    if (text === "") blank += 1;
+    // 大到存不准的数加起来是错的，当作认不出来。
+    else if (amount && !amount.percent && Math.abs(amount.value) <= Number.MAX_SAFE_INTEGER) {
+      values.push(amount.value);
+      fromStored ||= amount.value !== parseAmount(text)?.value;
+    }
   }
-  return [...groups.values()].sort((a, b) => b.count - a.count);
+  return {
+    column: name,
+    total: addUp(values),
+    added: values.length,
+    blank,
+    unrecognized: rows.length - values.length - blank,
+    ...(fromStored ? { fromStored: true as const } : {}),
+  };
+}
+
+/** 先换成整数再加，几千行的小数加起来不会多出尾数。 */
+function addUp(values: readonly number[]): number {
+  const places = Math.max(
+    0,
+    ...new Set(values.map((value) => String(value).split(".")[1]?.length ?? 0)),
+  );
+  const scale = 10 ** Math.min(places, 10);
+  const total = values.reduce((sum, value) => sum + BigInt(Math.round(value * scale)), 0n);
+  return exact(Number(total) / scale);
+}
+
+function groupRows(
+  rows: readonly ParsedTableRow[],
+  column: number,
+  sumColumns: readonly number[],
+): LibraryTableResult["groups"] {
+  const groups = Map.groupBy(rows, ({ cells }) => normalizeForSearch(cells[column] ?? ""));
+  return [...groups.values()]
+    .map((members) => ({
+      value: (members[0]!.cells[column] ?? "").trim(),
+      count: members.length,
+      totals: sumColumns.map((each) => sumColumn("", members, each).total),
+    }))
+    .sort((a, b) => b.count - a.count);
 }

@@ -1,6 +1,8 @@
 import { useCallback } from "react";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
+import type { ConnectorSignInRequest } from "./contract.js";
 import { ConnectorIcon } from "./ConnectorIcon.js";
+import { grantStateOf } from "./connectorGrants.js";
 import { useConnectorsOverview } from "./connectorsOverviewStore.js";
 import { useAccountName, useConnectorText } from "./connectorText.js";
 
@@ -40,6 +42,36 @@ export function useConnectorGrantNames(): (
         : null;
     },
     [connectors, intl, text],
+  );
+}
+
+/**
+ * 旁边就能直接补的一项授权。账号退出了登录、已经授权或在等审核，或查不到账号和这一项时为 null，
+ * 这时补这一项没有用。
+ */
+export function useGrantRequest(): (
+  connectorId: string,
+  accountId: string | null,
+  grantId: string | undefined,
+) => { name: string; request: ConnectorSignInRequest } | null {
+  const { state } = useConnectorsOverview();
+  const text = useConnectorText();
+  const overview = state.overview;
+  return useCallback(
+    (connectorId, accountId, grantId) => {
+      const account = overview?.accounts.find((item) => item.id === accountId);
+      const grant = overview?.connectors
+        .find((item) => item.id === connectorId)
+        ?.grants.find((item) => item.id === grantId);
+      if (!account?.signedIn || !grant) return null;
+      const state = grantStateOf(account, grant.id);
+      if (state === "granted" || state === "pending-review") return null;
+      return {
+        name: text(grant.title),
+        request: { connectorId, accountId: account.id, grants: [grant.id] },
+      };
+    },
+    [overview, text],
   );
 }
 

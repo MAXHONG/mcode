@@ -3,12 +3,12 @@ import { Button } from "@/components/ui/button.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PanelNotice } from "@/panel-kit/index.js";
 import { useConnections, usePending } from "./connectionsController.js";
-import { grantStateOf, neededGrants, reloginGrants } from "./connectorGrants.js";
+import { grantStateOf, isMessaging, neededGrants, reloginGrants } from "./connectorGrants.js";
 import { useGrantNames } from "./connectorText.js";
-import { isSignedOutByUser } from "./connectorView.js";
+import { isSignedOutByUser, isSigningIn } from "./connectorView.js";
 import { IssueText } from "./IssueText.js";
 
-/** 需要用户处理或知道的事：登录失效、同步出错、缺授权、已停用、由另一个 Mcode 同步。 */
+/** 需要用户处理或知道的事：登录失效、同步出错、缺授权、已停用、由另一个 Mcode 同步。收消息的事由 AccountMessages 说。 */
 export function AccountNotices({
   connector,
   account,
@@ -17,7 +17,7 @@ export function AccountNotices({
   account: ConnectorAccount;
 }) {
   const { intl } = useMcodeIntl();
-  const { run, show, beginLogin } = useConnections();
+  const { overview, run, show, beginLogin } = useConnections();
   const [pending, track] = usePending();
   const text = (id: string) => intl.formatMessage({ id: `connections.${id}` });
 
@@ -28,7 +28,11 @@ export function AccountNotices({
     await beginLogin(target, { connectorId: target.id, accountId: account.id, grants });
   };
 
+  // 正在登录：缺的和失效的多半马上就补上，登录窗口和卡片上的提示已经在说了。
+  const signingIn = isSigningIn(overview, account.connectorId);
+
   if (!account.signedIn) {
+    if (signingIn) return null;
     const byUser = isSignedOutByUser(account);
     return (
       <PanelNotice
@@ -53,12 +57,12 @@ export function AccountNotices({
 
   return (
     <>
-      {account.issue ? (
+      {account.issue && !signingIn ? (
         <PanelNotice tone="warning">
           <IssueText issue={account.issue} />
         </PanelNotice>
       ) : null}
-      {connector ? <GrantNotices connector={connector} account={account} /> : null}
+      {connector && !signingIn ? <GrantNotices connector={connector} account={account} /> : null}
       {account.paused ? (
         <PanelNotice
           tone="neutral"
@@ -98,7 +102,7 @@ function GrantNotices({
   const { intl } = useMcodeIntl();
   const { show } = useConnections();
   const names = useGrantNames(connector);
-  const needed = neededGrants(connector, account);
+  const needed = neededGrants(connector, account).filter((grant) => !isMessaging(grant));
   const reviewing = connector.grants.filter(
     (grant) => grantStateOf(account, grant.id) === "pending-review",
   );

@@ -56,7 +56,7 @@ export function listScopes(db: LibraryDb, account?: RemoteAccountRef): RemoteSco
       LEFT JOIN remote_memberships m ON m.scope_id = s.id
       LEFT JOIN documents d ON d.id = m.document_id
       ${account ? "WHERE s.connector = :connector AND s.account_id = :accountId" : ""}
-      GROUP BY s.id ORDER BY s.created_at, s.id`,
+      GROUP BY s.id ORDER BY s.created_at, s.rowid`,
     )
     .all(account ? { connector: account.connector, accountId: account.accountId } : {});
   return (

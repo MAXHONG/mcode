@@ -1,4 +1,5 @@
 import {
+  type AssistantAnswerReading,
   type AssistantMessage,
   ConnectorError,
   LibraryError,
@@ -6,12 +7,14 @@ import {
 } from "@mcode/shared";
 import type { EditingAccount } from "#src/connectors/editing.js";
 import type { AssistantDb } from "./database.js";
+import type { Unopened } from "./documentAccess.js";
 import type { OpenDocument } from "./documentBook.js";
-import { listDocuments } from "./documentStore.js";
+import { unreadReasonOf } from "./documentReading.js";
+import { forgetReading, listDocuments } from "./documentStore.js";
 import { guidesFor } from "./guides/index.js";
 import { ledgerText, standingText } from "./ledgerText.js";
 import { listChanges } from "./ledgerStore.js";
-import { runToolLoop } from "./modelLoop.js";
+import { type ResultRoom, runToolLoop } from "./modelLoop.js";
 import { planBody, planNotices, postCard, rewrittenDocuments, toNewItems } from "./planCard.js";
 import {
   acceptedOf,
@@ -31,6 +34,7 @@ import {
   REPLAN,
   WAITING_FOR_GRANT,
 } from "./prompts.js";
+import { notOpened, nothingRead } from "./readingRecord.js";
 import { CommentGrantNeeded } from "./readingTools.js";
 import { clipText } from "./resultText.js";
 import { restingState } from "./standingPlan.js";
@@ -43,6 +47,7 @@ import { inputOf, Toolbox } from "./toolbox.js";
 import { ToolInputError } from "./toolInput.js";
 import { PLAN_TOOLS, type ToolName } from "./toolSchemas.js";
 import { suggestUndo } from "./undoSuggestion.js";
+import { readWhole } from "./wholeReading.js";
 
 const MAX_EARLIER = 20;
 const MAX_EARLIER_CHARS = 2_000;
@@ -66,6 +71,7 @@ export async function runPlanStage(session: TaskSession): Promise<void> {
   const { taskId, memory } = session;
   await settleSteps(session, { mayResend: false });
   memory.book.forget();
+  memory.record.begin();
   // 还没做的会被新计划换掉，不占上限。
   const done = await session.read((db) =>
     listChanges(db, taskId).filter(({ state }) => state !== "ready"),
@@ -79,7 +85,11 @@ export async function runPlanStage(session: TaskSession): Promise<void> {
   const { conversation } = memory;
   const isAgain = conversation.length > 0;
   const turn = await session.save((db, task) => {
-    if (!isAgain) conversation.push({ role: "system", content: PLAN_PROMPT }, ...history(db, task));
+    if (!isAgain) {
+      conversation.push({ role: "system", content: PLAN_PROMPT }, ...history(db, task));
+      // 重启过，或中间换过进程：这一个 AI 什么都还没有看过。
+      forgetReading(db, taskId);
+    }
     return {
       ledger: ledgerText(db, taskId) || earlierLedger(db, task),
       standing: standingText(db, taskId),
@@ -87,6 +97,7 @@ export async function runPlanStage(session: TaskSession): Promise<void> {
       words: takeNewWords(db, taskId),
     };
   });
+  if (turn.words.length > 0) memory.notes.clear();
   const guides = guidesFor(
     documents.map(({ online, kind }) => ({ connector: online?.account.connector ?? null, kind })),
   );
@@ -107,16 +118,21 @@ export async function runPlanStage(session: TaskSession): Promise<void> {
         const words = await session.read((db) => hasNewWords(db, taskId));
         if (!words) return;
         const said = await session.save((db) => takeNewWords(db, taskId));
+        memory.notes.clear();
         messages.push({ role: "user", content: `用户又说：\n${said.join("\n\n")}` });
       },
-      run: async (name, input, maxChars) => {
+      onResponse: async () => {
+        memory.record.answered();
+        await session.saveReading();
+      },
+      run: async (name, input, room) => {
         // 说明是和计划一起写的，它说到的事可能正好没有列成。
         if (name === "submit_plan" && failed.length > 0)
           throw new ToolInputError(
             `还没有交给用户：同一轮里有 ${failed.length} 项没有列成（${failed.join("、")}）。改好再列，或者把说明改成不提它，再交一次。`,
           );
         try {
-          return await runTool(session, toolbox, name, input, maxChars);
+          return await runTool(session, toolbox, name, input, room);
         } catch (error) {
           if (name.startsWith("plan_")) failed.push(name);
           throw error;
@@ -136,7 +152,7 @@ export async function runPlanStage(session: TaskSession): Promise<void> {
       },
     });
     const accounts = await session.parts.editing.accounts();
-    if (await finish(session, toolbox, outcome, accounts)) return;
+    if (await finish(session, toolbox, outcome, { accounts, unopened })) return;
   }
 }
 
@@ -145,8 +161,10 @@ async function runTool(
   toolbox: Toolbox,
   name: ToolName,
   input: unknown,
-  maxChars: number,
+  { maxChars, wholeTokens }: ResultRoom,
 ): Promise<{ text: string; end?: Outcome }> {
+  if (name === "read_whole")
+    return { text: await readWhole(session, toolbox, inputOf(name, input), wholeTokens) };
   if (name === "ask_user") {
     const { question, documents = [] } = inputOf(name, input);
     const addable = await toolbox.access.addable(documents);
@@ -200,7 +218,7 @@ function finish(
   session: TaskSession,
   toolbox: Toolbox,
   outcome: Outcome,
-  accounts: readonly EditingAccount[],
+  { accounts, unopened }: { accounts: readonly EditingAccount[]; unopened: readonly Unopened[] },
 ): Promise<boolean> {
   const { taskId, memory } = session;
   const { attached } = toolbox.reader;
@@ -219,6 +237,7 @@ function finish(
             rowsId: attached.rowsId,
             guides: [...attached.guides],
             undo: outcome.undo ?? null,
+            reading: answerReading(db, session, unopened),
           },
           now,
         );
@@ -282,6 +301,29 @@ function finish(
     session.leave(db, task, { state: "waiting" }, now);
     return true;
   });
+}
+
+/** 回答的时候，AI 看着的是哪几篇的哪些内容。用户点名的一篇都没有读、没有打开时也写出来，别的只写读过的。 */
+function answerReading(
+  db: AssistantDb,
+  { taskId, memory }: TaskSession,
+  unopened: readonly Unopened[],
+): AssistantAnswerReading[] {
+  const read = memory.record.coverage(memory.conversation);
+  const missing = unopened.map(({ reason, title }) => ({
+    document: null,
+    title,
+    coverage: notOpened(reason === "too-many" ? "not-read" : unreadReasonOf(reason)),
+  }));
+  if (read.size === 0) return missing;
+  const opened = listDocuments(db, taskId).flatMap((row) => {
+    const coverage = read.get(row.number);
+    if (!coverage && row.role === "source") return [];
+    const { number: document, title, kind, remote_id: remoteId } = row;
+    const isOnline = remoteId !== null;
+    return [{ document, title, coverage: coverage ?? nothingRead({ kind, isOnline }) }];
+  });
+  return [...opened, ...missing];
 }
 
 /** 任务里打开过的几篇。之后又打不开的不算，模型去读时会知道。 */

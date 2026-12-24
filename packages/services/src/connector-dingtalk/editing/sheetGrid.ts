@@ -1,6 +1,7 @@
 import { ConnectorError, type EditSpot } from "@mcode/shared";
 import {
   gridRowRules,
+  leadingLines,
   nameColumns,
   rowNameOf,
   type GridCells,
@@ -43,6 +44,8 @@ export interface SheetColumn {
 export interface Sheet {
   info: SheetInfo;
   columns: SheetColumn[];
+  /** 表头上面写了字的行，见 EditGrid.leading。 */
+  leading: ReturnType<typeof leadingLines>;
   /** 第一行数据的行号；只有表头时是表头下面那一行。 */
   first: number;
   /** 有内容的数据行。 */
@@ -120,11 +123,21 @@ function toCell(shown: string, raw: string): SheetCell {
   return { shown, raw: raw || null, formula: raw.startsWith("=") && raw !== shown };
 }
 
+/** 公式算出来、没有套用显示格式的数，键是行号。只给 AI 读的时候用，写之前比较仍看公式本身。 */
+export async function readResults(
+  scope: EditScope,
+  info: SheetInfo,
+  from: number,
+  to: number,
+): Promise<Map<number, string[]>> {
+  return readCells(scope, info.id, { ...info.area!, top: from, bottom: to }, "raw_value");
+}
+
 async function readCells(
   scope: EditScope,
   sheetId: string,
   area: SheetArea,
-  valueRenderOption: "formula" | "formatted_value",
+  valueRenderOption: "formula" | "formatted_value" | "raw_value",
 ): Promise<Map<number, string[]>> {
   const rows = new Map<number, string[]>();
   let { top } = area;
@@ -191,11 +204,12 @@ function toSheet(info: SheetInfo, rows: readonly SheetRow[]): Sheet {
   const merges = info.merges
     .filter((merge) => merge.top <= height)
     .map((merge) => ({ ...merge, top: merge.top - 1, bottom: merge.bottom - 1 }));
-  const { names, body } = gridRowRules.split(top, merges);
+  const { names, body, leading } = gridRowRules.split(top, merges);
   const first = (body[0] ?? height) + 1;
   return {
     info,
     columns: names.map((name, index) => ({ id: columnLetters(index), name })),
+    leading: leadingLines(top, leading),
     first,
     body: rows.filter((row) => row.row >= first && !isBlankRow(row)),
     naming: nameColumns(top.slice(first - 1).filter((texts) => texts.some((text) => text.trim()))),

@@ -14,13 +14,9 @@ import {
 } from "@/components/ui/dialog.js";
 import { toast } from "@/components/ui/toast.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
-import { PanelNotice } from "@/panel-kit/index.js";
-import { useConnections, usePending } from "./connectionsController.js";
-import type { LoginOutcome } from "./connectorGrants.js";
+import { useConnections, usePending, type SourcesPurpose } from "./connectionsController.js";
 import { ConnectorIcon } from "./ConnectorIcon.js";
 import { DialogScroll } from "./DialogScroll.js";
-import { LoginOutcomeText } from "./LoginOutcomeText.js";
-import { OpenInboxButton } from "./OpenInboxButton.js";
 import { ReadPolicyChoice } from "./ReadPolicyChoice.js";
 import { SourceCandidateList } from "./SourceCandidateList.js";
 import { SourceLinkInput } from "./SourceLinkInput.js";
@@ -29,16 +25,15 @@ import { useSourceCandidates } from "./useSourceCandidates.js";
 
 type ChosenSources = ReadonlyMap<string, ConnectorSourceCandidate>;
 
-/** 选择要同步的知识库、文件夹或文档。 */
+/** 选择要同步的知识库、文件夹或文档。改自动选好的（change）时，正在同步的也能取消；其他入口只能加。 */
 export function SourcePicker({
   connector,
   accountId,
-  outcome,
+  purpose,
 }: {
   connector: ConnectorDescriptor;
   accountId: string;
-  /** 刚登录完时说明登录结果。 */
-  outcome: LoginOutcome | null;
+  purpose: SourcesPurpose;
 }) {
   const { intl } = useMcodeIntl();
   const { overview, close, run } = useConnections();
@@ -46,18 +41,35 @@ export function SourcePicker({
   const grantGap = useGrantGap(connector, account);
   const candidates = useSourceCandidates(accountId);
   const [chosen, setChosen] = useState<ChosenSources>(new Map());
+  const [stopped, setStopped] = useState<ReadonlySet<string>>(new Set());
   const [readPolicy, setReadPolicy] = useState<ConnectorReadPolicy>("auto");
   const [pending, track] = usePending();
   const text = (id: string, values?: Record<string, number>) =>
     intl.formatMessage({ id: `connections.${id}` }, values);
 
-  const choose = (candidate: ConnectorSourceCandidate, checked: boolean) =>
+  const changing = purpose === "change";
+  const removals = candidates.items.flatMap(({ added, sourceId, remoteId }) =>
+    added && sourceId && stopped.has(remoteId) ? [sourceId] : [],
+  );
+
+  const choose = (candidate: ConnectorSourceCandidate, checked: boolean) => {
+    const { remoteId } = candidate;
+    if (candidate.added) {
+      setStopped((previous) => {
+        const next = new Set(previous);
+        if (checked) next.delete(remoteId);
+        else next.add(remoteId);
+        return next;
+      });
+      return;
+    }
     setChosen((previous) => {
       const next = new Map(previous);
-      if (checked) next.set(candidate.remoteId, candidate);
-      else next.delete(candidate.remoteId);
+      if (checked) next.set(remoteId, candidate);
+      else next.delete(remoteId);
       return next;
     });
+  };
 
   const submit = async () => {
     const sources = [...chosen.values()].map(({ remoteId, name, url }) => ({
@@ -65,11 +77,17 @@ export function SourcePicker({
       name,
       url,
     }));
-    const added = await run("add-sources", (service) =>
-      service.addSources({ accountId, sources, readPolicy }),
-    );
-    if (!added) return;
-    toast(text("picker.added"), { variant: "success" });
+    const saved = await run(changing ? "change-sources" : "add-sources", async (service) => {
+      for (const sourceId of removals)
+        await service.editSource({ kind: "remove", sourceId, documents: "remove" });
+      if (sources.length > 0) await service.addSources({ accountId, sources, readPolicy });
+    });
+    if (!saved) {
+      // 可能已经停掉了几个：重新读一遍，列表不能还显示它们在同步。
+      if (removals.length > 0) candidates.reload();
+      return;
+    }
+    toast(text(changing ? "picker.changed" : "picker.added"), { variant: "success" });
     close();
   };
 
@@ -78,26 +96,13 @@ export function SourcePicker({
       <DialogHeader>
         <DialogTitle className="flex items-center gap-2 pr-8">
           <ConnectorIcon icon={connector.icon} />
-          {text("picker.title")}
+          {text(changing ? "picker.changeTitle" : "picker.title")}
         </DialogTitle>
-        <DialogDescription>{text("picker.description")}</DialogDescription>
+        <DialogDescription>
+          {text(changing ? "picker.changeDescription" : "picker.description")}
+        </DialogDescription>
       </DialogHeader>
       <DialogScroll>
-        {outcome ? (
-          <PanelNotice
-            tone={
-              outcome.missingGrants.length > 0 || outcome.issue || outcome.unverified
-                ? "warning"
-                : "neutral"
-            }
-            action={
-              outcome.openInbox ? <OpenInboxButton variant="outline" onBeforeOpen={close} /> : null
-            }
-          >
-            {text("login.succeeded")}
-            <LoginOutcomeText connector={connector} outcome={outcome} />
-          </PanelNotice>
-        ) : null}
         <SourceLinkInput
           disabled={pending}
           grantGap={grantGap}
@@ -110,27 +115,35 @@ export function SourcePicker({
         <SourceCandidateList
           candidates={candidates}
           grantGap={grantGap}
-          chosen={chosen}
+          isChecked={({ added, remoteId }) =>
+            added ? !stopped.has(remoteId) : chosen.has(remoteId)
+          }
+          canStop={changing}
           disabled={pending}
           onChoose={choose}
         />
-        <ReadPolicyChoice value={readPolicy} disabled={pending} onChange={setReadPolicy} />
+        {/* 自动选好的都是自动整理；只想登记标题的，在账号里逐个改。 */}
+        {changing ? null : (
+          <ReadPolicyChoice value={readPolicy} disabled={pending} onChange={setReadPolicy} />
+        )}
       </DialogScroll>
       <DialogFooter className="flex-row flex-wrap items-center justify-end">
         <span className="mr-auto text-ui-sm text-foreground-subtle" aria-live="polite">
-          {text("picker.chosen", { count: chosen.size })}
+          {text("picker.chosen", {
+            count: chosen.size + (changing ? (account?.sources.length ?? 0) - removals.length : 0),
+          })}
         </span>
         <Button type="button" variant="outline" size="lg" disabled={pending} onClick={close}>
-          {outcome ? text("picker.later") : intl.formatMessage({ id: "common.cancel" })}
+          {purpose === "first" ? text("picker.later") : intl.formatMessage({ id: "common.cancel" })}
         </Button>
         <Button
           type="button"
           size="lg"
-          disabled={pending || chosen.size === 0}
+          disabled={pending || chosen.size + removals.length === 0}
           data-testid={TID_CONNECTIONS_PICKER_SUBMIT}
           onClick={() => void track(submit)}
         >
-          {text("picker.submit")}
+          {changing ? intl.formatMessage({ id: "common.save" }) : text("picker.submit")}
         </Button>
       </DialogFooter>
     </>

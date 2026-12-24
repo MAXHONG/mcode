@@ -63,6 +63,8 @@ export type EditingFeature = "documents" | "edit" | "comments";
 export class AccountSessions {
   private readonly sessions = new Map<string, OpenSession>();
   private readonly replacements = new Map<string, Promise<void>>();
+  /** 登录期间对现有凭证的修改，不属于任何会话。 */
+  private readonly signInUpdates = new Set<Promise<unknown>>();
 
   constructor(private readonly deps: AccountSessionsDependencies) {}
 
@@ -166,6 +168,17 @@ export class AccountSessions {
     }
   }
 
+  /** 重新登录和补授权时，驱动从这里取现有的令牌；过期的在同一把锁里刷新，不会和后台同步抢。 */
+  secretsForSignIn(accountId: string): ConnectorSecretStore {
+    return this.secretsFor(accountId, this.signInUpdates);
+  }
+
+  /** 刚存下新凭证：关掉还拿着旧凭证的会话。已经用新凭证打开的不动，关了会打断刚开始的同步。 */
+  async closeBefore(accountId: string, revision: number): Promise<void> {
+    const entry = this.sessions.get(accountId);
+    if (entry && entry.revision < revision) await this.close(accountId);
+  }
+
   /** 账号已经退出、移除或在别的进程换过凭证时，关掉用旧凭证打开的会话。 */
   closeOutdated(rows: readonly AccountRow[]): void {
     const current = new Map(rows.map((row) => [row.id, row]));
@@ -191,7 +204,10 @@ export class AccountSessions {
   }
 
   async closeAll(): Promise<void> {
-    await Promise.all([...this.sessions.keys()].map((accountId) => this.close(accountId)));
+    await Promise.all([
+      Promise.allSettled(this.signInUpdates),
+      ...[...this.sessions.keys()].map((accountId) => this.close(accountId)),
+    ]);
   }
 
   /** 凭证已经从本机删除之后，用取出来的这一份去平台撤销授权。 */

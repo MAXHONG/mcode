@@ -17,6 +17,7 @@ export class Toolbox {
   readonly comments: CommentPlanner;
   readonly reader: ReadingTools;
   readonly reading: DocumentReading;
+  readonly library: LibrarySources;
 
   constructor(
     session: TaskSession,
@@ -30,11 +31,12 @@ export class Toolbox {
     this.reading = new DocumentReading(session);
     this.planner = new ChangePlanner(session, this.access, this.reading, options.already);
     this.comments = new CommentPlanner(session, this.reading, this.planner);
+    this.library = new LibrarySources(session);
     this.reader = new ReadingTools(
       session,
       this.access,
       this.reading,
-      new LibrarySources(session),
+      this.library,
       options.allowed,
     );
   }
@@ -65,6 +67,7 @@ export class Toolbox {
         return comments.plan(inputOf(name, value), true);
       case "answer_comments":
         return comments.plan(inputOf(name, value), false);
+      case "read_whole":
       case "ask_user":
       case "suggest_undo":
       case "submit_plan":

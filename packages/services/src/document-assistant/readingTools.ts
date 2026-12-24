@@ -1,41 +1,38 @@
 import { randomUUID } from "node:crypto";
-import { ASSISTANT_LIMITS, type AssistantRows, type EditColumnType } from "@mcode/shared";
+import { ASSISTANT_LIMITS, type AssistantRows } from "@mcode/shared";
 import type { TextBlock } from "#src/connectors/editingData.js";
 import { quoteData } from "#src/private-model/index.js";
 import type { ChangePlanner } from "./changePlanner.js";
 import type { DocumentAccess } from "./documentAccess.js";
-import type { LabeledComment, OpenDocument } from "./documentBook.js";
-import { type DocumentReading, readable } from "./documentReading.js";
+import type { LabeledBlock, LabeledComment, OpenDocument } from "./documentBook.js";
+import { blockKey, type DocumentReading, readable, rowKey } from "./documentReading.js";
 import {
   findColumn,
   type GridColumn,
   type GridCondition,
   type GridSnapshot,
+  isWholeCount,
   type LabeledRow,
   matchRows,
 } from "./gridSnapshot.js";
+import {
+  aroundRows,
+  columnText,
+  countText,
+  gapNotes,
+  headLine,
+  MAX_CELL_CHARS,
+  rowLines,
+} from "./gridText.js";
 import { findGuide, guidesFor } from "./guides/index.js";
 import { plainRef } from "./labels.js";
 import type { LibrarySources } from "./librarySources.js";
+import { WHOLE_PART } from "./readingRecord.js";
 import { clipText, listText, oneLine, takeLines } from "./resultText.js";
+import { isComputed, totalsText } from "./tableTotals.js";
 import type { TaskSession } from "./taskSession.js";
 import { ToolInputError } from "./toolInput.js";
 import type { ToolInput } from "./toolSchemas.js";
-
-const MAX_CELL_CHARS = 600;
-const MAX_LIST_CHARS = 1_500;
-
-const COLUMN_TYPES: Readonly<Record<EditColumnType, string>> = {
-  text: "文字",
-  number: "数字",
-  date: "日期",
-  flag: "勾选",
-  option: "单选",
-  options: "多选",
-  people: "人员",
-  link: "网址",
-  other: "",
-};
 
 /** 要读评论，还没有授权：先出授权卡片，不当成出错。 */
 export class CommentGrantNeeded extends Error {
@@ -74,8 +71,8 @@ export class ReadingTools {
       const grids = await this.reading.grids(document);
       if (grids.length > 1) {
         const lines = grids.map(
-          ({ name, rowCount, columns }) =>
-            `“${clipText(oneLine(name), 60)}”${rowCount === null ? "" : `（约 ${rowCount} 行）`}：${columns.map((column) => column.name).join("、")}`,
+          ({ name, rowCount, columns, unsupported }) =>
+            `“${clipText(oneLine(name), 60)}”${rowCount === null ? "" : `（约 ${rowCount} 行）`}：${unsupported ? "不是普通的表格，接口读不了" : columns.map((column) => column.name).join("、")}`,
         );
         return `${numberText(document)}，有 ${grids.length} 张表，用 sheet 写明要看哪一张：\n${quoteData(`${nameLine(document)}\n${listText(lines, "\n", maxChars)}`)}`;
       }
@@ -83,19 +80,24 @@ export class ReadingTools {
     const snapshot = await this.reading.grid(document, input.sheet ?? null);
     const start = from === null ? 0 : snapshot.rows.findIndex(({ label }) => label === from);
     if (start < 0) throw new ToolInputError(`没有第 ${clipText(from!, 20)} 行。`);
+    const above = this.showAround(document, snapshot, maxChars);
     const shown = takeLines(rowLines(snapshot.rows, snapshot.columns), start, maxChars * 0.8);
+    this.giveRows(document, snapshot, snapshot.rows, start, shown);
     return [
       `${numberText(document)}，这张表${countText(snapshot)}`,
+      ...gapNotes([snapshot]),
       quoteData(
         [
           nameLine(document),
           `表名：${clipText(oneLine(snapshot.grid.name), 60)}`,
+          ...above,
           `列：${snapshot.columns.map(columnText).join("；")}`,
           headLine(document, snapshot.columns),
           shown.text,
         ].join("\n"),
       ),
       nextText(snapshot.rows, shown.next),
+      ...this.adviceFor(shown.next),
     ].join("\n");
   }
 
@@ -105,14 +107,15 @@ export class ReadingTools {
       ...condition,
       values: condition.values ?? [],
     }));
+    const totals = { sum: input.sum ?? [], groupBy: input.group_by ?? null };
     if (!document.online) {
       const sheet = input.sheet ?? null;
-      const text = await this.library.rows(document, { sheet, conditions }, maxChars);
+      const text = await this.library.rows(document, { sheet, conditions, totals }, maxChars);
       return `${numberText(document)}\n${quoteData(`${nameLine(document)}\n${text}`)}`;
     }
     await this.noteReading(document);
     const snapshot = await this.reading.grid(document, input.sheet ?? null);
-    const matches = matchRows(snapshot, conditions);
+    const matches = matchRows(snapshot, conditions, totals);
     const columns = input.columns?.length
       ? input.columns.map((name) => findColumn(snapshot.columns, name))
       : snapshot.columns;
@@ -127,22 +130,37 @@ export class ReadingTools {
     const start = from === null ? 0 : matches.rows.findIndex(({ label }) => label === from);
     if (start < 0) throw new ToolInputError(`这次的结果里没有第 ${clipText(from!, 20)} 行。`);
     const shown = takeLines(rowLines(matches.rows, columns), start, maxChars * 0.8);
+    if (snapshot.columns.every((column) => columns.includes(column)))
+      this.giveRows(document, snapshot, matches.rows, start, shown);
+    if (isComputed(conditions, totals))
+      this.session.memory.record.give({
+        document: document.number,
+        part: snapshot.grid.id,
+        keys: snapshot.rows.map(({ row }) => rowKey(row)),
+        counted: true,
+      });
+    const above = this.showAround(document, snapshot, maxChars);
+    const computed = totalsText(matches);
     const { unrecognized, blank } = matches;
     return [
       `[${selection.label}] 在 ${matches.scanned} 行里找到 ${matches.rows.length} 行。`,
       ...(snapshot.complete ? [] : ["这张表没有读全，不能当作总数，回答时要说明。"]),
+      ...gapNotes([snapshot]),
       ...(unrecognized > 0
         ? [`另有 ${unrecognized} 行的日期或数字认不出来（例如“待定”），没有算进去，要告诉用户。`]
         : []),
       ...(blank > 0 ? [`另有 ${blank} 行没有填这一列，没有算进去，要告诉用户。`] : []),
       ...(hidden > 0 ? [`其中 ${hidden} 行现在被隐藏或筛掉了，用户在网页上看不到。`] : []),
       ...(input.show ? ["结果已经做成表格显示给用户，不用再抄一遍。"] : []),
+      ...(computed ? [`程序在这 ${matches.rows.length} 行上算的：\n${quoteData(computed)}`] : []),
       ...(matches.rows.length > 0
         ? [
-            quoteData(`${headLine(document, columns)}\n${shown.text}`),
+            quoteData([...above, headLine(document, columns), shown.text].join("\n")),
             nextText(matches.rows, shown.next),
           ]
-        : []),
+        : above.length > 0
+          ? [quoteData(above.join("\n"))]
+          : []),
     ].join("\n");
   }
 
@@ -207,7 +225,7 @@ export class ReadingTools {
     return `${guide.title["zh-CN"]}\n${steps.join("\n") || "步骤太久没有核对，只给用户官方说明的链接。"}\n${input.show ? "会连同官方说明一起显示给用户，回答里不用再抄一遍。" : "现在只有你看到。是用户要的就写 show: true 再调用一次；不是就不要提。"}`;
   }
 
-  private async open(label: string): Promise<OpenDocument> {
+  async open(label: string): Promise<OpenDocument> {
     const wanted = plainRef(label).toUpperCase();
     const libraryId = this.session.memory.book.found.get(wanted);
     if (libraryId && !this.allowed) {
@@ -231,13 +249,61 @@ export class ReadingTools {
     const { blocks, complete } = await this.reading.text(document);
     const start = from === null ? 0 : blocks.findIndex(({ label }) => label === from.toUpperCase());
     if (start < 0) throw new ToolInputError(`没有段落 ${clipText(from!, 20)}。`);
-    const lines = blocks.map(({ label, block }) => `[${label}] ${blockText(block)}`);
-    const shown = takeLines(lines, start, maxChars * 0.85);
+    const shown = takeLines(blocks.map(blockLine), start, maxChars * 0.85);
+    this.session.memory.record.give({
+      document: document.number,
+      part: WHOLE_PART,
+      keys: blocks
+        .slice(start + Number(shown.isCut), shown.next ?? blocks.length)
+        .map(({ block }) => blockKey(block)),
+      counted: false,
+    });
     return [
       `${numberText(document)}，${blocks.length} 段${complete ? "" : "（没有读全）"}`,
       quoteData(`${nameLine(document)}\n${shown.text}`),
       nextText(blocks, shown.next),
+      ...this.adviceFor(shown.next),
     ].join("\n");
+  }
+
+  /** 一页一页翻长文档，前面读过的会被挤出去，回答时就看不到了。开始改以后没有 read_whole。 */
+  private adviceFor(next: number | null): string[] {
+    if (next === null || this.allowed) return [];
+    return ["要回答整份的问题，不要一页一页翻，改用 read_whole。"];
+  }
+
+  /** 表头上面的标题、单位等，每次都给：只看数据行会把万元当成元。放不下的不算看过。 */
+  private showAround(document: OpenDocument, snapshot: GridSnapshot, maxChars: number): string[] {
+    const around = aroundRows(snapshot);
+    if (around.length === 0) return [];
+    const lines = around.map(({ text }) => text);
+    const { text, next, isCut } = takeLines(lines, 0, maxChars * 0.1);
+    this.session.memory.record.give({
+      document: document.number,
+      part: snapshot.grid.id,
+      keys: around.slice(Number(isCut), next ?? around.length).map(({ key }) => key),
+      counted: false,
+    });
+    return [text];
+  }
+
+  /** 记下给 AI 看了哪几行。有一格太长、截短了的不算看过。 */
+  private giveRows(
+    document: OpenDocument,
+    { grid, columns }: GridSnapshot,
+    rows: readonly LabeledRow[],
+    start: number,
+    { next, isCut }: Pick<ReturnType<typeof takeLines>, "next" | "isCut">,
+  ): void {
+    const isWhole = ({ row }: LabeledRow) =>
+      columns.every(({ id }) => oneLine(row.cells[id]?.shown ?? "").length <= MAX_CELL_CHARS);
+    const given = rows.slice(start + Number(isCut), next ?? rows.length).filter(isWhole);
+    this.session.memory.record.give({
+      document: document.number,
+      part: grid.id,
+      keys: given.map(({ row }) => rowKey(row)),
+      counted: false,
+    });
   }
 
   private show(
@@ -264,7 +330,7 @@ export class ReadingTools {
       blank: matches.blank,
       hidden,
       scanned: matches.scanned,
-      complete: snapshot.complete,
+      complete: isWholeCount(snapshot),
     };
     this.session.parts.shownRows.put(rows);
     this.attached.rowsId = rows.id;
@@ -307,49 +373,20 @@ export class ReadingTools {
 
 const KIND_NAMES = { text: "文字文档", sheet: "在线表格", table: "记录表" } as const;
 
-const nameLine = ({ title }: OpenDocument) => `标题：${clipText(oneLine(title), 100)}`;
+export const nameLine = ({ title }: OpenDocument) => `标题：${clipText(oneLine(title), 100)}`;
 
 /** 标题是别人起的，只写在资料标记里面。 */
-const numberText = ({ number, kind }: OpenDocument) => `文档 ${number}，${KIND_NAMES[kind]}`;
+export const numberText = ({ number, kind }: OpenDocument) => `文档 ${number}，${KIND_NAMES[kind]}`;
 
 /** 只在资料标记里面用。 */
 export const titleText = ({ number, title, kind }: OpenDocument) =>
   `文档 ${number}《${clipText(oneLine(title), 100)}》，${KIND_NAMES[kind]}`;
 
-function countText(snapshot: GridSnapshot): string {
-  const { rows, complete } = snapshot;
-  if (!complete) return `只读到前 ${rows.length} 行，没有读全，不能当作总数`;
-  const { scanned } = matchRows(snapshot, []);
-  const others = rows.length - scanned;
-  return `共 ${scanned} 行${others > 0 ? `，另有 ${others} 行是合计或小计` : ""}`;
-}
-
 const nextText = (entries: ReadonlyArray<{ label: string }>, next: number | null) =>
   next === null ? "（到末尾了）" : `（后面还有，接着看：from 写 ${entries[next]!.label}）`;
 
-/** 记录表没有行号，用户说不上“第 12 行”是哪一行。 */
-export const headLine = ({ kind }: Pick<OpenDocument, "kind">, columns: readonly GridColumn[]) =>
-  `${kind === "table" ? "[编号，用户看不到]" : "[行号]"} ${columns.map(({ label }) => label).join(" | ")}`;
-
-export function rowLines(rows: readonly LabeledRow[], columns: readonly GridColumn[]): string[] {
-  return rows.map(({ label, row }) => {
-    const cells = columns.map(({ id }) => {
-      const cell = row.cells[id];
-      return clipText(oneLine(cell?.shown ?? ""), MAX_CELL_CHARS);
-    });
-    return `[${label}]${row.hidden ? "（隐藏）" : ""} ${cells.join(" | ")}`;
-  });
-}
-
-export function columnText({ label, type, writable, options }: GridColumn): string {
-  const kind = COLUMN_TYPES[type];
-  const choices = options?.length ? `：${listText(options, "、", MAX_LIST_CHARS)}` : "";
-  const notes = [
-    ...(kind || choices ? [`${kind}${choices}`] : []),
-    ...(writable ? [] : ["不能填"]),
-  ];
-  return notes.length > 0 ? `${label}（${notes.join("，")}）` : label;
-}
+/** 一段正文，前面写编号。 */
+export const blockLine = ({ label, block }: LabeledBlock) => `[${label}] ${blockText(block)}`;
 
 /** 照原文给，模型要按原文指出换哪几个字；换行后面缩进，正文里写的假编号不会顶到行首。 */
 function blockText({ kind, text, spot, editable }: TextBlock): string {

@@ -2,6 +2,7 @@
  * library-ui 对外契约：资料库主视图，以及新任务输入框里的“公司资料”开关。
  */
 import type { ReactNode } from "react";
+import type { LibraryDocument } from "@mcode/shared";
 import type { ConnectionsLibrarySource } from "@/connectors/contract.js";
 
 /** workbench 只在传了 LibraryPageProps.workbench 时才有。 */
@@ -27,6 +28,8 @@ export interface LibraryPageProps {
    * 引用它，所以由外框传入；下面的也一样。
    */
   workbench?: ReactNode;
+  /** 文档详情里的“AI 阅读”；文档助手读不了的文档返回 null。 */
+  renderRead?(document: LibraryDocument): ReactNode;
   /** 文档详情里的“AI 改过什么”。 */
   renderAiChanges?(documentId: string): ReactNode;
 }

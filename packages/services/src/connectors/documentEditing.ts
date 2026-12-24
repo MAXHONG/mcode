@@ -195,7 +195,7 @@ export function createDocumentEditing(deps: DocumentEditingDependencies): Docume
       if (!isWebUrl(url)) return null;
       for (const [connector, driver] of drivers) {
         const found = driver.recognizeDocument?.(url);
-        if (found) return { connector, remoteId: found.remoteId };
+        if (found) return { connector, ...found };
       }
       return null;
     },

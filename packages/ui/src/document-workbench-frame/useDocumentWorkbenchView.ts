@@ -1,20 +1,28 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
+  TID_ASSISTANT_INPUT,
   TID_COMPANY_SITE_OPEN_WORKBENCH,
+  TID_COMPANY_SITE_READ,
   TID_SIDE_PANE_FULL_VIEW_TOGGLE,
 } from "@mcode/shared/test-ids";
 import type { WorkspaceMainView } from "@/app-shell/types.js";
-import { pickCompanySiteTabId } from "@/company-sites/index.js";
+import { pickCompanySiteTabId, type CompanySiteWorkbenchEntry } from "@/company-sites/index.js";
 import { useOptionalBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import type { WorkspaceSidePaneState } from "@/lib/workspaceSidePane.js";
 import {
   useSidePaneFullView,
-  WORKBENCH_FULL_VIEW_ENTER_STATE,
+  WORKBENCH_EDIT_ENTER_STATE,
+  WORKBENCH_READ_ENTER_STATE,
 } from "@/side-pane-full-view/index.js";
 import type { DocumentWorkbenchView } from "./contract.js";
 
+const ENTER_STATES = { read: WORKBENCH_READ_ENTER_STATE, edit: WORKBENCH_EDIT_ENTER_STATE };
+/** 用键盘进来以后焦点在哪里，出去时回到哪个按钮。 */
+const ENTERED_FOCUS = { read: TID_ASSISTANT_INPUT, edit: TID_SIDE_PANE_FULL_VIEW_TOGGLE };
+const LEFT_FOCUS = { read: TID_COMPANY_SITE_READ, edit: TID_COMPANY_SITE_OPEN_WORKBENCH };
+
 /**
- * 进出用的两个按钮互相替换，点过的那个会消失。用键盘操作时焦点交给换上来的那个，不掉到页面开头；
+ * 进出时点过的按钮会消失。用键盘操作时焦点交给换上来的那个，不掉到页面开头；
  * 用鼠标点的不动焦点，否则会弹出按钮的提示，盖住下面的内容。要在切换之前调用。
  */
 function focusReplacement(testId: string): void {
@@ -71,30 +79,32 @@ export function useDocumentWorkbenchView({
     ownerId: WORKBENCH_OWNER_ID,
     isSidePaneOpen: isSidePaneOpen && hasPage,
     enabled: canEnlarge,
-    enterState: WORKBENCH_FULL_VIEW_ENTER_STATE,
   });
   const isActive = mainView === "library" && controller.fullView !== null;
 
   const returnToRef = useRef<WorkspaceMainView>("library");
+  const entryRef = useRef<CompanySiteWorkbenchEntry>("edit");
   // 进工作台时收起侧栏，但不动用户原来的开关：工作台里另记一个，退出后自然恢复。
   const [isWorkbenchSidebarVisible, setWorkbenchSidebarVisible] = useState(false);
   const latest = useRef({ mainView, isActive });
   latest.current = { mainView, isActive };
 
-  const { enter, exit, setSurface } = controller;
-  const open = useCallback(() => {
-    if (!canEnlarge || latest.current.isActive) return;
-    focusReplacement(TID_SIDE_PANE_FULL_VIEW_TOGGLE);
-    returnToRef.current = latest.current.mainView;
-    setWorkbenchSidebarVisible(false);
-    onOpenSidePane();
-    enter();
-    // 以前离开时可能停在会话标签上，这次点的是网页。
-    setSurface("side-pane");
-    onMainViewChange("library");
-  }, [canEnlarge, enter, onMainViewChange, onOpenSidePane, setSurface]);
+  const { enter, exit } = controller;
+  const open = useCallback(
+    (entry: CompanySiteWorkbenchEntry) => {
+      if (!canEnlarge || latest.current.isActive) return;
+      focusReplacement(ENTERED_FOCUS[entry]);
+      entryRef.current = entry;
+      returnToRef.current = latest.current.mainView;
+      setWorkbenchSidebarVisible(false);
+      onOpenSidePane();
+      enter(ENTER_STATES[entry]);
+      onMainViewChange("library");
+    },
+    [canEnlarge, enter, onMainViewChange, onOpenSidePane],
+  );
   const close = useCallback(() => {
-    focusReplacement(TID_COMPANY_SITE_OPEN_WORKBENCH);
+    focusReplacement(LEFT_FOCUS[entryRef.current]);
     exit();
     onMainViewChange(returnToRef.current);
   }, [exit, onMainViewChange]);

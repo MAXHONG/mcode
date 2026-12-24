@@ -18,15 +18,19 @@ export function needsAdminRequest(
   return issue.code === "blocked-by-admin" && BLOCKED_AT.some((reason) => reason === issue.detail);
 }
 
-/** 用户自己解决不了，给他一段可以原样转发给管理员的话。 */
-export function AdminRequest({ reason }: { reason: BlockedAt }) {
+/** 用户自己解决不了，给他一段可以原样转发给管理员的话。全部用行内元素，可以放在段落里。 */
+export function AdminRequest({
+  message,
+  effective,
+}: {
+  message: string;
+  /** 管理员放行以后要做什么。 */
+  effective: string;
+}) {
   const { intl } = useMcodeIntl();
   const [copied, setCopied] = useState(false);
   const timer = useRef<number | null>(null);
-  const text = (id: string, values?: Record<string, string>) =>
-    intl.formatMessage({ id: `connections.admin.${id}` }, values);
-  // 三层设置是一层一层拦的，只开这一层，下次会卡在下一层，因此每次都把要开的写全。
-  const message = text("message", { situation: text(`situation.${reason}`) });
+  const text = (id: string) => intl.formatMessage({ id: `connections.admin.${id}` });
   useEffect(
     () => () => {
       if (timer.current !== null) window.clearTimeout(timer.current);
@@ -62,7 +66,7 @@ export function AdminRequest({ reason }: { reason: BlockedAt }) {
         <Icon data-icon="inline-start" aria-hidden="true" />
         {text(copied ? "copied" : "copy")}
       </Button>
-      <span>{text("effective")}</span>
+      <span>{effective}</span>
     </span>
   );
 }

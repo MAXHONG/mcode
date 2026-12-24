@@ -1,10 +1,17 @@
-import { type LibraryDocument, libraryErrorCode, type LibraryIssueCode } from "@mcode/shared";
+import {
+  type AssistantUnreadReason,
+  type LibraryDocument,
+  libraryErrorCode,
+  type LibraryIssueCode,
+} from "@mcode/shared";
 import type { LibraryTableResult } from "#src/library/catalog.js";
 import { untilAborted } from "./abort.js";
 import type { OpenDocument } from "./documentBook.js";
 import { type GridCondition, toFilters } from "./gridSnapshot.js";
+import { sizeOf, WHOLE_PART } from "./readingRecord.js";
 import { clipText, listText, oneLine } from "./resultText.js";
 import type { TaskSession } from "./taskSession.js";
+import { isComputed, totalsText, type TotalsWanted } from "./tableTotals.js";
 import { ToolInputError } from "./toolInput.js";
 
 const MAX_HITS = 12;
@@ -26,8 +33,24 @@ const FAILURES: Partial<Record<LibraryIssueCode, string>> = {
 };
 const UNREADABLE = "这份资料现在打不开，不要反复试。告诉用户这一份没有读到。";
 
+const UNREAD_REASONS: Partial<Record<LibraryIssueCode, AssistantUnreadReason>> = {
+  "source-forbidden": "no-access",
+  "source-restricted": "restricted",
+  "file-not-found": "removed",
+  "source-removed": "removed",
+  "file-too-large": "too-large",
+};
+
+/** 正文的一行，或表格的一行；表格的行带着是哪张表。 */
+export interface SourceLine {
+  section: string | null;
+  text: string;
+}
+
 /** 资料库里的资料，只读。只要给模型看过内容，标题就列在计划卡片上。 */
 export class LibrarySources {
+  private readonly contents = new Map<number, Promise<SourceLine[]>>();
+
   constructor(private readonly session: TaskSession) {}
 
   async search(words: readonly string[], maxChars: number): Promise<string> {
@@ -78,13 +101,21 @@ export class LibrarySources {
 
   async read(document: OpenDocument, from: string | null, maxChars: number): Promise<string> {
     const { catalog } = this.session.parts;
+    const { book, record } = this.session.memory;
+    await this.lines(document);
     const section = await this.run((signal) =>
       catalog.readSection(
         { documentId: document.libraryId!, anchor: from, maxChars: Math.floor(maxChars * 0.8) },
         signal,
       ),
     );
-    this.session.memory.book.sources.set(document.libraryId!, document.title);
+    book.sources.set(document.libraryId!, document.title);
+    record.give({
+      document: document.number,
+      part: WHOLE_PART,
+      keys: section.blocks.flatMap(({ text }) => text.split("\n")),
+      counted: false,
+    });
     return [
       ...section.blocks.map(({ text }) => text),
       section.nextAnchor ? `（后面还有，接着读：from 写 ${section.nextAnchor}）` : "（读完了）",
@@ -92,24 +123,74 @@ export class LibrarySources {
     ].join("\n");
   }
 
+  /**
+   * 整份内容，一行一条，同时记下一共有多少。给 AI 看过哪些也按行对：两行完全一样时，看过一行就算都看过。
+   */
+  lines(document: OpenDocument): Promise<SourceLine[]> {
+    const known = this.contents.get(document.number);
+    if (known) return known;
+    const loading = this.loadLines(document);
+    this.contents.set(document.number, loading);
+    loading.catch(() => this.contents.delete(document.number));
+    return loading;
+  }
+
+  private async loadLines({ number, libraryId }: OpenDocument): Promise<SourceLine[]> {
+    const { catalog } = this.session.parts;
+    const { record } = this.session.memory;
+    try {
+      const { blocks, incomplete } = await this.run((signal) =>
+        catalog.readSection({ documentId: libraryId!, maxChars: Number.MAX_SAFE_INTEGER }, signal),
+      );
+      const lines = blocks.flatMap(({ section, text }) =>
+        text.split("\n").map((line) => ({ section, text: line })),
+      );
+      record.load(number, "chars", WHOLE_PART, {
+        grid: null,
+        entries: lines.flatMap(({ text }) =>
+          sizeOf(text) > 0 ? [{ key: text, size: sizeOf(text), spot: null }] : [],
+        ),
+        unread: incomplete ? 1 : 0,
+        problem: null,
+      });
+      return lines;
+    } catch (error) {
+      if (error instanceof SourceUnreadable) record.fail(number, "chars", error.reason);
+      throw error;
+    }
+  }
+
   async rows(
     document: OpenDocument,
-    input: { sheet: string | null; conditions: readonly GridCondition[] },
+    input: { sheet: string | null; conditions: readonly GridCondition[]; totals: TotalsWanted },
     maxChars: number,
   ): Promise<string> {
     const { catalog } = this.session.parts;
+    const lines = await this.lines(document);
     const result = await this.run((signal) =>
       catalog.queryTable(
         {
           documentId: document.libraryId!,
           table: input.sheet,
           filters: input.conditions.flatMap(toFilters),
+          ...input.totals,
           limit: MAX_ROWS,
         },
         signal,
       ),
     );
-    this.session.memory.book.sources.set(document.libraryId!, document.title);
+    const { book, record } = this.session.memory;
+    book.sources.set(document.libraryId!, document.title);
+    const isOnly = result.tables.length === 0;
+    if (isComputed(input.conditions, input.totals))
+      record.give({
+        document: document.number,
+        part: WHOLE_PART,
+        keys: lines.flatMap(({ section, text }) =>
+          isOnly || section === result.table ? [text] : [],
+        ),
+        counted: true,
+      });
     return tableText(result, maxChars);
   }
 
@@ -120,9 +201,19 @@ export class LibrarySources {
     } catch (error) {
       signal.throwIfAborted();
       const code = libraryErrorCode(error);
-      if (code) throw new ToolInputError(FAILURES[code] ?? UNREADABLE);
+      if (code)
+        throw new SourceUnreadable(FAILURES[code] ?? UNREADABLE, UNREAD_REASONS[code] ?? "failed");
       throw error;
     }
+  }
+}
+
+class SourceUnreadable extends ToolInputError {
+  constructor(
+    message: string,
+    readonly reason: AssistantUnreadReason,
+  ) {
+    super(message);
   }
 }
 
@@ -137,11 +228,13 @@ function tableText(result: LibraryTableResult, maxChars: number): string {
     used += line.length;
   }
   const others = result.tables.map(({ name }) => `“${name}”`);
+  const totals = totalsText(result);
   return [
     `表“${table}”：${rowCount} 行里符合的有 ${matched} 行${truncated ? "。这张表没有读全，不能当作总数" : ""}。`,
     ...(unrecognized + blank > 0
       ? [`另有 ${unrecognized} 行的日期或数字认不出来，${blank} 行没有填，都没有算进去。`]
       : []),
+    ...(totals ? [totals] : []),
     ...(others.length > 0 ? [`还有别的表：${listText(others, "、", 400)}`] : []),
     columns.map(oneLine).join(" | "),
     ...lines,

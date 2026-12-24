@@ -37,8 +37,13 @@ export function LoginBrowserStep({
   }
   return (
     <div className="flex flex-col gap-4">
+      {step.continued ? <p className="text-foreground">{text("continued")}</p> : null}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <OpenLoginPageButton url={step.url} />
+        <OpenLoginPageButton
+          url={step.url}
+          // 浏览器里已经有这一页了，再点会多开一份，只在没看到时用。
+          {...(step.continued ? { variant: "outline", label: text("openAgain") } : {})}
+        />
         <WaitingText>{text("waitingBrowser")}</WaitingText>
         <LoginCountdown expiresAt={step.expiresAt} />
       </div>

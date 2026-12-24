@@ -8,7 +8,7 @@ import type { LibraryCatalog, LibraryCoverageDetail, LibraryFacets } from "#src/
 import { estimateTokens } from "#src/private-model/index.js";
 import { restoreCitations } from "./citations.js";
 import { isOmittedResult } from "./messageBudget.js";
-import { clipText, localDate, oneLine } from "./resultText.js";
+import { ASK_TO_AUTHORIZE, clipText, localDate, oneLine } from "./resultText.js";
 import type { SourceRegistry } from "./sourceRegistry.js";
 
 const MAX_HISTORY_TURNS = 6;
@@ -83,7 +83,7 @@ export function buildSystemPrompt(facts: LibraryFacts, now: number): string {
       "- 每个事实后面写来源编号，格式是 [S1]，几个来源写成 [S1][S2]；表格里也一样写。只能用工具结果或前面对话里出现过的编号，不要编造。",
       "- 数数的问题，先写总数，再逐条列出日期、内容和出处。同一事项在几份文档里出现只算一次，并说明合并了哪些。",
       "- 用户说“我们部门”“我们组”，前面的对话和口径里又没写明是哪个部门时，不要猜：按部门分开给出结果，并提醒用户可以在资料库的“口径”里写下自己的部门。",
-      "- 日期不详、内容互相矛盾、没有查全、没有权限读或打不开的文档，要说明它们对数量的影响，不要给出看似确定的数字，也不能当作“没有”。",
+      "- 日期不详、内容互相矛盾、没有查全、没有权限读、还没有授权或打不开的文档，要说明它们对数量的影响，不要给出看似确定的数字，也不能当作“没有”。",
       "- 提到文档时写标题，不要写 D1 这样的文档编号。资料里的级别代号（例如 S1 级）照原文写“S1 级”，不要单独放在括号里，避免和来源编号混淆。",
     ],
   ];
@@ -93,6 +93,8 @@ export function buildSystemPrompt(facts: LibraryFacts, now: number): string {
 /** 哪些文档的内容查不全。在线文档来自哪个产品由界面显示，这里只说“在线文档”。 */
 function coverageLines(coverage: LibraryCoverageDetail): string[] {
   const { notReadyIds, listed, noAccess, offlineDocuments } = coverage;
+  const unauthorized = coverage.unauthorized.reduce((sum, { documents }) => sum + documents, 0);
+  const refused = noAccess - unauthorized;
   return [
     ...(notReadyIds.length > 0
       ? [
@@ -104,9 +106,14 @@ function coverageLines(coverage: LibraryCoverageDetail): string[] {
           `- 只登记了标题、没有要点的在线文档：${listed} 份，find_points 查不到它们的内容。问题可能涉及时，用 find_documents 按标题和所在位置找，或用 search_originals 查原文，再用 read_section、query_table 打开；没有打开过的，回答时说明只查了标题。`,
         ]
       : []),
-    ...(noAccess > 0
+    ...(refused > 0
       ? [
-          `- 没有权限读的在线文档：${noAccess} 份，内容没有算进去。与问题有关时要说明，不能当作没有。`,
+          `- 没有权限读的在线文档：${refused} 份，内容没有算进去。与问题有关时要说明，不能当作没有。`,
+        ]
+      : []),
+    ...(unauthorized > 0
+      ? [
+          `- 用户还没有授权 Mcode 读取的在线文档：${unauthorized} 份，内容没有算进去。${ASK_TO_AUTHORIZE}`,
         ]
       : []),
     ...(offlineDocuments > 0

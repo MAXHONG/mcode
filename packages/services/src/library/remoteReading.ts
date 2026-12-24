@@ -118,9 +118,9 @@ export function failRemoteReading(
   now: number,
 ): void {
   if (!holdsClaim(db, claim)) return;
-  const { code } = failure.issue;
+  const { code, detail } = failure.issue;
   if (isRemoteRefusal(code)) {
-    refuseRemoteDocument(db, claim.documentId, code, now, now);
+    refuseRemoteDocument(db, claim.documentId, code, now, now, detail);
     return;
   }
   failReading(db, claim, failure, now);

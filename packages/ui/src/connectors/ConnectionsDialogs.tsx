@@ -47,6 +47,11 @@ export function ConnectionsDialogs() {
           // 说明卡里第一个能操作的是一项授权，常在一屏以外：用户按空格想往下翻，却悄悄取消了它。
           if (dialog?.kind === "connect" && focusDialogScroll(event.currentTarget))
             event.preventDefault();
+          // 登录窗口里第一个能操作的是“详细说明”或刷新：先停在窗口上，读屏软件从这一步的标题念起。
+          if (dialog?.kind === "login") {
+            event.preventDefault();
+            content.current?.focus();
+          }
         }}
         onCloseAutoFocus={returnDialogFocus}
         onPointerDownOutside={(event) => {
@@ -83,7 +88,7 @@ function DialogBody({ dialog }: { dialog: ConnectionsDialog }) {
         <SourcePicker
           connector={dialog.connector}
           accountId={dialog.accountId}
-          outcome={dialog.outcome}
+          purpose={dialog.purpose}
         />
       );
     case "stop-source":

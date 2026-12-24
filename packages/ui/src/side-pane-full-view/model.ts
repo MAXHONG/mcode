@@ -14,16 +14,24 @@ export const SIDE_PANE_FULL_VIEW_ENTER_STATE: SidePaneFullViewState = {
   floating: "collapsed",
 };
 
-/** 第一次进入工作台：放得下就停靠，窄的时候只留圆按钮。 */
-export const WORKBENCH_FULL_VIEW_ENTER_STATE: SidePaneFullViewState = {
+/** 点“AI 阅读”进工作台：会话开着，停靠在网页右边；窄的时候停不下，展开了才看得到能问什么。 */
+export const WORKBENCH_READ_ENTER_STATE: SidePaneFullViewState = {
   ...SIDE_PANE_FULL_VIEW_ENTER_STATE,
+  docked: true,
+  narrow: "expanded",
+};
+
+/** 点“放大编辑”进工作台：地方先留给网页，会话只留圆按钮，点开了照样停靠。 */
+export const WORKBENCH_EDIT_ENTER_STATE: SidePaneFullViewState = {
+  ...SIDE_PANE_FULL_VIEW_ENTER_STATE,
+  floating: "minimized",
   docked: true,
   narrow: "minimized",
 };
 
 /**
- * 工作台的三档。停靠时三栏是 224 + 840 + 360：840 以下网页里的登录框会被切掉。
- * 1440 的窗口去掉两边留白正好还放得下，所以不写成 1440。
+ * 工作台的三档。wide 三栏是 224 + 840 + 360：840 以下网页里的登录框会被切掉；1440 的窗口去掉两边留白正好
+ * 还放得下，所以不写成 1440。medium 只放得下网页和一边，停靠着会话时列表收进抽屉。
  */
 const WORKBENCH_WIDE_MIN_PX = 1424;
 const WORKBENCH_MEDIUM_MIN_PX = 1080;
@@ -38,7 +46,7 @@ export function resolveSidePaneFullViewPlacement(
   tier: SidePaneFullViewTier | null,
 ): SidePaneFullViewPlacement {
   if (tier === "narrow") return state.narrow ?? "minimized";
-  if (tier === "wide" && state.docked && state.floating !== "minimized") return "docked";
+  if (tier !== null && state.docked && state.floating !== "minimized") return "docked";
   return state.floating;
 }
 
@@ -48,7 +56,9 @@ export function withSidePaneFullViewPlacement(
   tier: SidePaneFullViewTier | null,
 ): SidePaneFullViewState {
   if (placement === "docked") {
-    return tier === "wide" ? { ...state, docked: true, floating: "collapsed" } : state;
+    return tier === null || tier === "narrow"
+      ? state
+      : { ...state, docked: true, floating: "collapsed" };
   }
   if (tier === "narrow") return { ...state, narrow: placement };
   // 停靠着收成圆按钮再展开要回到停靠；从停靠改成浮动才算换了选择。

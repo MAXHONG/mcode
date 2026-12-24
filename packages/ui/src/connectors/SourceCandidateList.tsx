@@ -26,13 +26,16 @@ const KIND_ICON: Record<ConnectorSourceCandidate["kind"], LucideIcon> = {
 export function SourceCandidateList({
   candidates,
   grantGap,
-  chosen,
+  isChecked,
+  canStop,
   disabled,
   onChoose,
 }: {
   candidates: SourceCandidates;
   grantGap: GrantGap | null;
-  chosen: { has(remoteId: string): boolean };
+  isChecked(candidate: ConnectorSourceCandidate): boolean;
+  /** 正在同步的也能取消勾选。 */
+  canStop: boolean;
   disabled: boolean;
   onChoose(candidate: ConnectorSourceCandidate, checked: boolean): void;
 }) {
@@ -40,7 +43,8 @@ export function SourceCandidateList({
   const text = (id: string) => intl.formatMessage({ id: `connections.picker.${id}` });
   const headingId = useId();
   const { items, loading, issue, hasMore, loadMore } = candidates;
-  const gap = issue === "permission-missing" ? grantGap : null;
+  const lacksGrant = issue === "permission-missing" || (hasMore && grantGap?.hidesSources);
+  const gap = lacksGrant ? grantGap : null;
 
   return (
     <div className="flex flex-col gap-2">
@@ -56,7 +60,9 @@ export function SourceCandidateList({
             <CandidateRow
               key={candidate.remoteId}
               candidate={candidate}
-              checked={chosen.has(candidate.remoteId)}
+              checked={isChecked(candidate)}
+              // 查不到是哪个来源的没法停。
+              locked={candidate.added && !(canStop && candidate.sourceId)}
               disabled={disabled}
               onChoose={onChoose}
             />
@@ -129,11 +135,14 @@ function SharedHint({ accountId }: { accountId: string }) {
 function CandidateRow({
   candidate,
   checked,
+  locked,
   disabled,
   onChoose,
 }: {
   candidate: ConnectorSourceCandidate;
   checked: boolean;
+  /** 已经添加，不能在这里取消。 */
+  locked: boolean;
   disabled: boolean;
   onChoose(candidate: ConnectorSourceCandidate, checked: boolean): void;
 }) {
@@ -151,8 +160,8 @@ function CandidateRow({
         <Checkbox
           id={id}
           className="mt-0.5"
-          checked={candidate.added || checked}
-          disabled={disabled || candidate.added}
+          checked={checked}
+          disabled={disabled || locked}
           onCheckedChange={(value) => onChoose(candidate, value === true)}
         />
         <Icon className="mt-0.5 size-4 shrink-0 text-foreground-subtle" aria-label={kind} />
@@ -167,7 +176,7 @@ function CandidateRow({
             <SharedHint accountId={candidate.addedByAccountId} />
           ) : null}
         </span>
-        {candidate.added ? (
+        {locked ? (
           <PanelChip>{intl.formatMessage({ id: "connections.picker.already" })}</PanelChip>
         ) : null}
       </label>

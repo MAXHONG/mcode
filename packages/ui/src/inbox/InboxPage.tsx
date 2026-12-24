@@ -1,12 +1,18 @@
 import { useCallback, useMemo, useState } from "react";
 import { InboxIcon, PlugIcon, TriangleAlertIcon } from "lucide-react";
 import type { IInboxService } from "@mcode/services";
-import type { InboxOverview } from "@mcode/shared";
+import type { InboxAccountState, InboxOverview } from "@mcode/shared";
 import { TID_INBOX_PAGE, TID_INBOX_TAB, testId } from "@mcode/shared/test-ids";
 import { Button } from "@/components/ui/button.js";
 import { cn } from "@/components/lib/utils.js";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
-import { openConnectionsSettings, useConnectorsSummary } from "@/connectors/index.js";
+import {
+  ConnectorSignIn,
+  openConnectionsSettings,
+  useConnectorsSummary,
+  useMessagesCandidates,
+  type ConnectorSignInRequest,
+} from "@/connectors/index.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PanelChip, PanelEmpty } from "@/panel-kit/index.js";
 import type { InboxPageProps } from "./contract.js";
@@ -22,6 +28,7 @@ import { useInboxOverview } from "./inboxOverviewStore.js";
 import { InboxContext, type InboxPageContext } from "./inboxContext.js";
 import { InboxRulesTab } from "./InboxRulesTab.js";
 import { InboxSettingsTab } from "./InboxSettingsTab.js";
+import { InboxSetup } from "./InboxSetup.js";
 import { useConnectorText, useInboxText } from "./inboxText.js";
 import { DEFAULT_CONVERSATION_FILTERS } from "./useConversations.js";
 import { useInboxRules } from "./useInboxRules.js";
@@ -32,24 +39,53 @@ import { useInboxServices } from "./useInboxServices.js";
  * 布局按容器宽度切换：48rem 以上列表与详情并排，窄的时候一次只显示一栏。
  */
 export function InboxPage(props: InboxPageProps) {
+  const { refresh } = useInboxOverview();
+  const [signIn, setSignIn] = useState<ConnectorSignInRequest | null>(null);
+  return (
+    <>
+      <InboxView {...props} onEnable={setSignIn} />
+      {/* 开启成功后引导马上换成收件箱，登录窗口里可能还有要看的话，不能跟着没了。 */}
+      <ConnectorSignIn request={signIn} onSucceeded={() => void refresh()} />
+    </>
+  );
+}
+
+/** 勾选过收消息，却一直没有拿到授权或没被管理员放行：没有收过，和没有开启一样。 */
+function neverReceived({ completeUntil, issue }: InboxAccountState): boolean {
+  return (
+    completeUntil === null &&
+    (issue?.code === "permission-missing" || issue?.code === "blocked-by-admin")
+  );
+}
+
+function InboxView({
+  onEnable,
+  ...props
+}: InboxPageProps & { onEnable: (request: ConnectorSignInRequest) => void }) {
   const { intl } = useMcodeIntl();
   const text = useInboxText();
   const { inbox } = useInboxServices();
   const { state, refresh, accept } = useInboxOverview();
+  const candidates = useMessagesCandidates();
+  const ready = state.status === "ready" ? state.overview : null;
+  const notEnabled = ready !== null && ready.accounts.every(neverReceived);
+  // 手机上开启不了；账号都没有真正收过时，电脑上才给引导。
+  const setup = notEnabled && (candidates.length > 0 || props.isWebRemoteControl);
 
-  if (inbox && state.status === "ready" && state.overview.accounts.length > 0) {
-    return (
-      <InboxWorkspace
-        {...props}
-        service={inbox}
-        overview={state.overview}
-        onOverviewChange={accept}
-      />
-    );
+  if (inbox && ready && ready.accounts.length > 0 && !setup) {
+    return <InboxWorkspace {...props} service={inbox} overview={ready} onOverviewChange={accept} />;
   }
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col bg-background" data-testid={TID_INBOX_PAGE}>
-      {state.status === "loading" ? (
+      {ready && candidates.length > 0 && setup ? (
+        <InboxSetup candidates={candidates} settings={ready.settings} onEnable={onEnable} />
+      ) : ready && setup ? (
+        <PanelEmpty
+          icon={InboxIcon}
+          title={text("page.notEnabled")}
+          description={text("page.notEnabledDescription")}
+        />
+      ) : state.status === "loading" ? (
         <p className="m-auto text-ui-sm text-foreground-subtle" role="status">
           {intl.formatMessage({ id: "common.loading" })}
         </p>
@@ -68,7 +104,7 @@ export function InboxPage(props: InboxPageProps) {
             {intl.formatMessage({ id: "common.retry" })}
           </Button>
         </PanelEmpty>
-      ) : state.status === "unavailable" || props.isWebRemoteControl ? (
+      ) : state.status === "unavailable" ? (
         <PanelEmpty
           icon={InboxIcon}
           title={text("page.unavailable")}

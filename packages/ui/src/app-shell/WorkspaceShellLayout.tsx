@@ -86,6 +86,7 @@ import { resolveTopOverlayLeadingPaddingClass, WorkspaceHeader } from "@/Workspa
 import { WorkspaceSidebar, type SidebarFileTreeOpenRequest } from "@/WorkspaceSidebar.js";
 import { AnimatedSidePanePanel } from "@/app-shell/AnimatedSidePanePanel.js";
 import {
+  LibraryReadButton,
   LibraryWorkbenchTab,
   useWorkbenchTier,
   WORKBENCH_ASSISTANT_ICON,
@@ -707,7 +708,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
             restoreLabel: intl.formatMessage({ id: "sidePane.workbench.restore" }),
             waitingLabel: intl.formatMessage({ id: "sidePane.workbench.waiting" }),
             onDock:
-              workbenchTier === "wide" ? () => handleConversationPlacementChange("docked") : null,
+              workbenchTier === "narrow" ? null : () => handleConversationPlacementChange("docked"),
           }
         : undefined,
     [handleConversationPlacementChange, intl, isWorkbench, workbenchTier],
@@ -2125,12 +2126,17 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
     isMacFullscreen,
     hasUpdateReady: hasUpdateStatusButton,
   });
-  // “放大编辑”总是进工作台：普通对话的 AI 看不到、也不该拿到公司文档。没有文档助手时，对话里用原来的全视图。
+  // “AI 阅读”和“放大编辑”总是进工作台：普通对话的 AI 看不到、也不该拿到公司文档。
   const openWorkbench =
     documentWorkbench.canEnlarge && !isWorkbench ? documentWorkbench.open : undefined;
-  const expandCompanySite =
-    openWorkbench ??
-    (workspaceMainView === "chat" && !isFullView ? fullViewController?.enter : undefined);
+  // 登录框放不下时把地方都给网页：工作台里收起会话；没有文档助手时，对话里用原来的全视图。
+  const expandCompanySite = openWorkbench
+    ? () => openWorkbench("edit")
+    : fullViewMode === "docked"
+      ? () => handleConversationPlacementChange("minimized")
+      : workspaceMainView === "chat" && !isFullView
+        ? fullViewController?.enter
+        : undefined;
   const activeCompanySiteTabId = companySitesOnly ? pickCompanySiteTabId(sidePaneState) : null;
   const revealCompanySite = (tabId: string) => {
     if (!canShowSidePane) onWorkspaceMainViewChange("chat");
@@ -2187,7 +2193,10 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       workbench={
         workbenchTier && !options.mobileOverlay
           ? {
-              tier: workbenchTier,
+              // 会话停靠着时，中间一档放不下第三栏。
+              hasList:
+                workbenchTier === "wide" ||
+                (workbenchTier === "medium" && fullViewMode !== "docked"),
               isDocked: fullViewMode === "docked",
               dockSlotRef: setDockSlotElement,
             }
@@ -2434,10 +2443,24 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
               documentWorkbench.isAvailable ? (
                 <LibraryWorkbenchTab
                   tabId={isSidePaneVisible ? activeCompanySiteTabId : null}
-                  onOpened={documentWorkbench.open}
+                  onOpened={() => documentWorkbench.open("read")}
                   onShownChange={onLibraryAssistantShownChange}
                 />
               ) : null
+            }
+            renderRead={
+              documentWorkbench.isAvailable
+                ? (document) => (
+                    <LibraryReadButton
+                      document={document}
+                      onOpened={() =>
+                        documentWorkbench.canEnlarge
+                          ? documentWorkbench.open("read")
+                          : handleOpenLibrary({ tab: "workbench" })
+                      }
+                    />
+                  )
+                : undefined
             }
             renderAiChanges={
               documentWorkbench.isAvailable

@@ -9,19 +9,13 @@ import type { MessagesEntry } from "./credentials.js";
 import { DwsClient } from "./dws/client.js";
 import { dws } from "./dws/commands.js";
 import { logIn } from "./dws/deviceLogin.js";
-import { DWS_VERSION } from "./dws/release.js";
+import { DWS_VERSION, toolMegabytes } from "./dws/release.js";
 import { DwsFailure } from "./dws/report.js";
 import { findOwnOpenId } from "./dws/self.js";
 
-const DOWNLOAD_STEP: Record<"title" | "description" | "action", ConnectorText> = {
-  title: { "zh-CN": "下载钉钉官方工具", "en-US": "Download DingTalk's official tool" },
-  description: {
-    "zh-CN":
-      "收发消息要用钉钉官方的命令行工具。Mcode 会从 npm 官方源下载（约 20 MB），核对校验值之后放在这台电脑的 Mcode 数据目录里，不会安装到系统中。以后更新 Mcode 时，如果需要新版本会自动下载。",
-    "en-US":
-      "Messages go through DingTalk's official command-line tool. Mcode downloads it from the official npm registry (about 20 MB), checks it against a known checksum and keeps it in the Mcode data folder on this computer. Nothing is installed system-wide. If a later Mcode update needs a newer version, it is downloaded automatically.",
-  },
-  action: { "zh-CN": "下载并继续", "en-US": "Download and continue" },
+const CHECKING: ConnectorText = {
+  "zh-CN": "正在核对下载的文件",
+  "en-US": "Checking the downloaded file",
 };
 
 const SCAN_STEP: Record<"title" | "description", ConnectorText> = {
@@ -43,26 +37,22 @@ export interface MessagesSignInResult {
 
 /**
  * 收发消息的登录：需要时下载官方工具，再扫码。凭证由工具自己存在 context.directory 里。
- * expected 是读文档的登录对应的 corpId:userId，知道时两边必须是同一个人。
+ * expected 是读文档的登录对应的 corpId:userId，知道时两边必须是同一个人；position 是这次登录的第几项。
  * 没成功就删掉目录：留着会在登录完成后换掉账号原来的目录。
  */
 export async function signInToMessages(
   options: DingtalkDriverOptions,
   prompter: ConnectorPrompter,
   context: ConnectorContext,
-  expected: string | null,
+  { expected, position }: { expected: string | null; position: number },
 ): Promise<MessagesSignInResult> {
   const { signal } = context;
   const client = new DwsClient(context, options);
   let signedIn = false;
   try {
-    if (!(await client.installed())) {
-      await prompter.confirm(DOWNLOAD_STEP);
-      prompter.working();
-      await client.executable();
-    }
+    if (!(await client.installed())) await client.executable(showDownload(prompter));
     await confirmRunnable(client, signal);
-    const person = await logIn(client, prompter, SCAN_STEP, signal);
+    const person = await logIn(client, prompter, scanStep(position), signal);
     signedIn = true;
     prompter.working();
     const profile = `${person.corpId}:${person.userId}`;
@@ -83,6 +73,36 @@ export async function signInToMessages(
     await client.home.discard().catch(() => undefined);
     throw error;
   }
+}
+
+/** 要下载什么、多大、从哪里来，用户点开始之前已经在说明里看过，这里只报进度。 */
+function showDownload(prompter: ConnectorPrompter): (ratio: number) => void {
+  const size = toolMegabytes();
+  const downloading: ConnectorText = {
+    "zh-CN": `正在下载钉钉官方工具${size ? `（约 ${size} MB）` : ""}`,
+    "en-US": `Downloading DingTalk's official tool${size ? ` (about ${size} MB)` : ""}`,
+  };
+  let shown = 0;
+  prompter.working({ text: downloading, ratio: 0 });
+  return (ratio) => {
+    if (ratio >= 1) prompter.working({ text: CHECKING, ratio: null });
+    else if (ratio - shown >= 0.05) {
+      shown = ratio;
+      prompter.working({ text: downloading, ratio });
+    }
+  };
+}
+
+function scanStep(position: number): typeof SCAN_STEP {
+  if (position === 1) return SCAN_STEP;
+  const { title, description } = SCAN_STEP;
+  return {
+    title: {
+      "zh-CN": `第 ${position} 项，共 ${position} 项：${title["zh-CN"]}`,
+      "en-US": `Step ${position} of ${position}: ${title["en-US"]}`,
+    },
+    description,
+  };
 }
 
 /** 数据目录不允许执行程序、被杀毒软件拦下时，在扫码之前就告诉用户。 */

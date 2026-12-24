@@ -21,6 +21,8 @@ interface MessageRow {
   guides: string;
   /** AI 建议退回时的 AssistantMessage.undo，JSON。 */
   undo: string | null;
+  /** AssistantMessage.reading，JSON。 */
+  reading: string | null;
   created_at: number;
 }
 
@@ -46,20 +48,44 @@ export function insertThread(db: AssistantDb, firstWords: string, now: number): 
   return id;
 }
 
-/** 给了 libraryId 时只列用到或改过这一篇的。 */
+/** 问的是哪一篇。标题多半是“总结这份文档”，光看它分不清几段对话。 */
+const FIRST_DOCUMENT = `(SELECT d.title FROM tasks t JOIN task_documents d ON d.task_id = t.id
+  WHERE t.thread_id = threads.id ORDER BY t.started_at, t.rowid, d.number LIMIT 1) AS document`;
+
+/** 给了 libraryId 时只列用到或改过这一篇的，给了 threadIds 时只列这几段。 */
 export function listThreads(
   db: AssistantDb,
-  { libraryId, limit }: { libraryId?: string; limit: number },
+  { libraryId, threadIds, limit }: { libraryId?: string; threadIds?: string[]; limit: number },
 ): AssistantThreadSummary[] {
   const used = `AND EXISTS (SELECT 1 FROM tasks t JOIN task_documents d ON d.task_id = t.id
     WHERE t.thread_id = threads.id AND d.library_id = :libraryId)`;
+  const among = "AND id IN (SELECT value FROM json_each(:threadIds))";
   const rows = statement(
     db,
-    `SELECT id, title, updated_at AS updatedAt, (SELECT state FROM tasks t
+    `SELECT id, title, updated_at AS updatedAt, ${FIRST_DOCUMENT}, (SELECT state FROM tasks t
       WHERE t.thread_id = threads.id ORDER BY t.started_at DESC, t.rowid DESC LIMIT 1) AS state
-    FROM threads WHERE 1 ${libraryId ? used : ""} ORDER BY updated_at DESC, rowid DESC LIMIT :limit`,
-  ).all({ limit, ...(libraryId ? { libraryId } : {}) });
+    FROM threads WHERE 1 ${libraryId ? used : ""} ${threadIds ? among : ""}
+    ORDER BY updated_at DESC, rowid DESC LIMIT :limit`,
+  ).all({
+    limit,
+    ...(libraryId ? { libraryId } : {}),
+    ...(threadIds ? { threadIds: JSON.stringify(threadIds) } : {}),
+  });
   return rows as unknown as Array<AssistantThreadSummary & { state: AssistantTaskState | null }>;
+}
+
+/** 用户点名过的文档，最近说过话的对话在前。打开过的以平台的编号为准。 */
+export function namedInThreads(
+  db: AssistantDb,
+  connector: string,
+): Array<{ threadId: string; url: string | null; remoteId: string | null }> {
+  return statement(
+    db,
+    `SELECT t.thread_id AS threadId, coalesce(n.url, d.url) AS url, d.remote_id AS remoteId
+    FROM named_documents n JOIN tasks t ON t.id = n.task_id JOIN threads ON threads.id = t.thread_id
+      LEFT JOIN task_documents d ON d.task_id = n.task_id AND d.number = n.document
+    WHERE coalesce(d.connector, n.connector) = ? ORDER BY threads.updated_at DESC, threads.rowid DESC`,
+  ).all(connector) as Array<{ threadId: string; url: string | null; remoteId: string | null }>;
 }
 
 export function findThread(
@@ -68,7 +94,7 @@ export function findThread(
 ): Omit<AssistantThreadSummary, "state"> | null {
   const row = statement(
     db,
-    "SELECT id, title, updated_at AS updatedAt FROM threads WHERE id = ?",
+    `SELECT id, title, updated_at AS updatedAt, ${FIRST_DOCUMENT} FROM threads WHERE id = ?`,
   ).get(id);
   return (row as Omit<AssistantThreadSummary, "state"> | undefined) ?? null;
 }
@@ -87,6 +113,7 @@ export function addMessage(
     rowsId?: string | null;
     guides?: readonly string[];
     undo?: AssistantMessage["undo"];
+    reading?: AssistantMessage["reading"];
     /** 不用交给模型的用户的话。 */
     isHandled?: boolean;
   },
@@ -94,9 +121,9 @@ export function addMessage(
 ): void {
   statement(
     db,
-    `INSERT INTO messages (id, thread_id, task_id, role, text, rows_id, guides, undo, handled,
-      created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO messages (id, thread_id, task_id, role, text, rows_id, guides, undo, reading,
+      handled, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     randomUUID(),
     message.threadId,
@@ -106,6 +133,7 @@ export function addMessage(
     message.rowsId ?? null,
     JSON.stringify(message.guides ?? []),
     message.undo ? JSON.stringify(message.undo) : null,
+    message.reading ? JSON.stringify(message.reading) : null,
     message.role === "user" && !message.isHandled ? 0 : 1,
     now,
   );
@@ -123,6 +151,7 @@ export function listMessages(db: AssistantDb, threadId: string, now: number): As
     rowsId: row.rows_id,
     guides: readJson<string[]>(row.guides, []).flatMap((id) => findGuide(id, now) ?? []),
     undo: readJson<AssistantMessage["undo"]>(row.undo, null),
+    reading: readJson<AssistantMessage["reading"]>(row.reading, null),
     createdAt: row.created_at,
   }));
 }

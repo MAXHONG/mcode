@@ -1,11 +1,12 @@
 import { type EditTest, LibraryError, libraryErrorCode, parseLibraryDate } from "@mcode/shared";
-import type { EditColumn, EditGrid, GridRow } from "#src/connectors/editingData.js";
+import type { EditColumn, EditGap, EditGrid, GridRow } from "#src/connectors/editingData.js";
 import type { LibraryTableFilter } from "#src/library/catalog.js";
 import { runTableQuery } from "#src/library/tableQuery.js";
 import type { ParsedTable } from "#src/library-parse/contract.js";
 import type { PlaceMark } from "./documentStore.js";
 import { plainRef } from "./labels.js";
 import { clipText, quoteNames } from "./resultText.js";
+import type { TableTotals, TotalsWanted } from "./tableTotals.js";
 import { ToolInputError } from "./toolInput.js";
 
 export interface GridColumn extends EditColumn {
@@ -25,8 +26,15 @@ export interface GridSnapshot {
   rows: LabeledRow[];
   /** 按条件找行时交给资料库的统计用，和问答数出来的一样。anchor 是 rows 的下标。 */
   table: ParsedTable;
+  /** 平台给出来的行都取到了，知道最后一行在哪里。 */
   complete: boolean;
+  /** 行取完了，还是有看不到或没有查清的。 */
+  gap: EditGap | null;
 }
+
+/** 有几行、合计多少，能不能当成整张表的。 */
+export const isWholeCount = ({ complete, gap }: Pick<GridSnapshot, "complete" | "gap">): boolean =>
+  complete && gap !== "hidden-records";
 
 export interface GridCondition {
   column: string;
@@ -34,7 +42,7 @@ export interface GridCondition {
   values: string[];
 }
 
-interface GridMatches {
+interface GridMatches extends TableTotals {
   conditions: GridCondition[];
   rows: LabeledRow[];
   unrecognized: number;
@@ -54,22 +62,34 @@ function labelColumns(columns: readonly EditColumn[]): GridColumn[] {
 
 const plainName = (name: string) => name.replace(/\s+/gu, " ").trim();
 
-export function toSnapshot(grid: EditGrid, rows: LabeledRow[], complete: boolean): GridSnapshot {
+export function toSnapshot(
+  grid: EditGrid,
+  rows: LabeledRow[],
+  { complete, gap }: Pick<GridSnapshot, "complete" | "gap">,
+): GridSnapshot {
   const columns = labelColumns(grid.columns);
   return {
     grid,
     columns,
     rows,
     complete,
+    gap,
     table: {
       name: grid.name,
       headingPath: [],
       columns: columns.map(({ label }) => label),
-      rows: rows.map(({ row }, index) => ({
-        anchor: String(index),
-        cells: columns.map(({ id }) => row.cells[id]?.shown ?? ""),
-        ...(row.hidden ? { hidden: true } : {}),
-      })),
+      rows: rows.map(({ row }, index) => {
+        const raw = columns.flatMap(({ id }, column) => {
+          const value = row.cells[id]?.raw;
+          return value === undefined ? [] : [[column, value] as const];
+        });
+        return {
+          anchor: String(index),
+          cells: columns.map(({ id }) => row.cells[id]?.shown ?? ""),
+          ...(row.hidden ? { hidden: true } : {}),
+          ...(raw.length > 0 ? { raw: Object.fromEntries(raw) } : {}),
+        };
+      }),
       truncated: !complete,
     },
   };
@@ -98,15 +118,22 @@ export function findColumn(columns: readonly GridColumn[], name: string): GridCo
   );
 }
 
-export function matchRows(snapshot: GridSnapshot, wanted: readonly GridCondition[]): GridMatches {
+export function matchRows(
+  snapshot: GridSnapshot,
+  wanted: readonly GridCondition[],
+  { sum, groupBy }: TotalsWanted = { sum: [], groupBy: null },
+): GridMatches {
+  const labelOf = (name: string) => findColumn(snapshot.columns, name).label;
   const conditions = wanted.map((condition) => ({
     ...condition,
-    column: findColumn(snapshot.columns, condition.column).label,
+    column: labelOf(condition.column),
   }));
+  const totals = { sum: sum.map(labelOf), groupBy: groupBy === null ? null : labelOf(groupBy) };
   try {
     const result = runTableQuery(asContent(snapshot.table), {
       table: null,
       filters: conditions.flatMap(toFilters),
+      ...totals,
       limit: snapshot.rows.length,
     });
     return {
@@ -115,6 +142,8 @@ export function matchRows(snapshot: GridSnapshot, wanted: readonly GridCondition
       unrecognized: result.unrecognized,
       blank: result.blank,
       scanned: result.rowCount,
+      sums: result.sums,
+      groups: result.groups,
     };
   } catch (error) {
     if (libraryErrorCode(error) !== "invalid-request") throw error;

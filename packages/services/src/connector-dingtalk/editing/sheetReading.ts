@@ -1,5 +1,5 @@
 import { ConnectorError } from "@mcode/shared";
-import { gridRowRules } from "../../connectors/gridRows.js";
+import { gridRowRules, rawNumber } from "../../connectors/gridRows.js";
 import type {
   EditColumn,
   EditGrid,
@@ -16,6 +16,7 @@ import {
   gridCells,
   isBlankRow,
   nameOf,
+  readResults,
   readSheetHead,
   readSheetInfo,
   readSheetRows,
@@ -24,6 +25,7 @@ import {
   type SheetInfo,
   type SheetRow,
 } from "./sheetGrid.js";
+import { countCellPictures, countFloatImages } from "./sheetPictures.js";
 import { readRevision } from "./sheetRevision.js";
 import { numberOf, typeOfColumn } from "./sheetText.js";
 
@@ -44,6 +46,7 @@ export async function readSheetOutline(scope: EditScope): Promise<EditOutline> {
       columns: await describeColumns(scope, sheet),
       // 中间的空行这里还不知道，读到的行才是准数。
       rowCount: null,
+      ...(sheet.leading.length > 0 ? { leading: sheet.leading } : {}),
     });
   }
   return { headings: [], grids };
@@ -86,7 +89,10 @@ export async function readRows(
   // 前几页读完之后有人改过，再接着读会漏行或重复。
   if (position && position.revision !== revision) throw new ConnectorError("conflict");
   const info = await readSheetInfo(scope, gridId);
-  if (!info.area) return { items: [], nextCursor: null, unread: 0 };
+  if (!info.area) {
+    const floating = await countFloatImages(scope, gridId);
+    return { items: [], nextCursor: null, ...unreadOf(0, [floating]) };
+  }
   const { bottom } = info.area;
   const { first, naming } = position ?? (await readSheetHead(scope, info));
   const from = position?.next ?? first;
@@ -100,16 +106,36 @@ export async function readRows(
     nodeId: scope.nodeId,
     sheetId: gridId,
   });
+  // 公式那一格另外读到的是公式本身；显示成数的，要知道没有四舍五入之前是多少，合计才对。
+  const results = rows.some(({ cells }) =>
+    cells.some(({ shown, formula }) => formula && numberOf(shown)),
+  )
+    ? await readResults(scope, info, from, to)
+    : null;
+  const own = rows.filter(({ row }) => row >= from);
+  const pictures = [await countCellPictures(scope, gridId, own)];
+  if (to >= bottom) pictures.push(await countFloatImages(scope, gridId));
   if (to >= bottom && (await readRevision(scope)) !== revision)
     throw new ConnectorError("conflict");
-  const items = toGridRows(info, rows, filteredRows(filter, rows), naming).filter(
+  const items = toGridRows(info, rows, filteredRows(filter, rows), naming, results).filter(
     ({ row }) => row! >= from,
   );
   const next: Position = { revision, first, next: to + 1, naming };
   return {
     items,
     nextCursor: to < bottom ? JSON.stringify(next) : null,
-    unread: Math.max(to - from + 1 - rows.filter(({ row }) => row >= from).length, 0),
+    ...unreadOf(Math.max(to - from + 1 - own.length, 0), pictures),
+  };
+}
+
+/** pictures 里的 null 是没有查清。 */
+function unreadOf(
+  missing: number,
+  pictures: ReadonlyArray<number | null>,
+): Pick<EditPage<GridRow>, "unread" | "gap"> {
+  return {
+    unread: pictures.reduce<number>((sum, count) => sum + (count ?? 0), missing),
+    ...(pictures.includes(null) ? { gap: "pictures-unchecked" as const } : {}),
   };
 }
 
@@ -126,6 +152,7 @@ function toGridRows(
   rows: readonly SheetRow[],
   filtered: ReadonlySet<number>,
   naming: readonly number[],
+  results: ReadonlyMap<number, string[]> | null,
 ): GridRow[] {
   const filled = filledShown(info, rows);
   return rows
@@ -135,10 +162,17 @@ function toGridRows(
       row: row.row,
       name: nameOf(row, naming),
       cells: Object.fromEntries(
-        row.cells.flatMap(({ shown, formula }, index) => {
+        row.cells.flatMap(({ shown, raw, formula }, index) => {
           const text = shown || (filled.get(`${row.row}:${index}`) ?? "");
           if (!text && !formula) return [];
-          return [[columnLetters(index), { shown: text, ...(formula ? { formula: true } : {}) }]];
+          const stored = formula ? (results?.get(row.row)?.[index] ?? null) : raw;
+          const number = rawNumber(shown, stored);
+          const cell = {
+            shown: text,
+            ...(formula ? { formula: true as const } : {}),
+            ...(number === undefined ? {} : { raw: number }),
+          };
+          return [[columnLetters(index), cell]];
         }),
       ),
       mark: gridRowRules.mark(gridCells(row)),

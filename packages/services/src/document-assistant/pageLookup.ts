@@ -26,10 +26,17 @@ const REASONS: Partial<Record<ConnectorIssueCode, Reason>> = {
   "document-unsupported": "unsupported",
   "document-forbidden": "no-access",
   "document-restricted": "restricted",
+  "blocked-by-admin": "blocked-by-admin",
   "document-removed": "unrecognized",
   "source-not-found": "unrecognized",
   "not-found": "unrecognized",
 };
+
+/** 账号、网络、公司的设置，不是这一篇的问题：原因也交给界面。 */
+const KEEPS_ISSUE: ReadonlySet<Reason> = new Set(["failed", "blocked-by-admin"]);
+
+/** 只有这两种过几分钟再问也一样。没有权限、禁止复制、已经删除都可能刚刚被改好，留着的话用户点“重试”也没有用。 */
+const SETTLED: ReadonlySet<Reason> = new Set(["not-a-document", "unsupported"]);
 
 /** 一个账号去问平台的结果。 */
 type Asked =
@@ -47,6 +54,7 @@ export class PageLookup {
     const found = editing.recognize(url);
     if (!found) return unavailable("not-a-document", null);
     const { connector, remoteId } = found;
+    if (found.published) return unavailable("published", connector);
     const accounts = (await editing.accounts()).filter(
       (account) => account.connector === connector,
     );
@@ -143,8 +151,10 @@ export class PageLookup {
     const forget = () => {
       if (this.kept.get(key)?.asked === asked) this.kept.delete(key);
     };
+    const isSettled = (result: Asked) =>
+      "reason" in result ? SETTLED.has(result.reason) : !result.document.restricted;
     asked.then((results) => {
-      if (results.some((result) => "reason" in result && result.reason === "failed")) forget();
+      if (!results.every(isSettled)) forget();
     }, forget);
     return asked;
   }
@@ -177,12 +187,19 @@ function problemOf(accounts: readonly EditingAccount[]): ConnectorIssue | null {
 /** 有一个账号没问成时，不能说没有权限。 */
 function failureOf(asked: readonly Asked[], connector: string): Unavailable {
   const failures = asked.flatMap((result) => ("reason" in result ? [result] : []));
-  const order: readonly Reason[] = ["failed", "no-access", "restricted", "unsupported"];
+  const order: readonly Reason[] = [
+    "failed",
+    "blocked-by-admin",
+    "no-access",
+    "restricted",
+    "unsupported",
+  ];
   const worst =
     order.flatMap((reason) => failures.find((failure) => failure.reason === reason) ?? [])[0] ??
     failures[0];
   if (!worst) return unavailable("unrecognized", connector);
-  return unavailable(worst.reason, connector, worst.reason === "failed" ? worst.issue : null);
+  const { reason, issue } = worst;
+  return unavailable(reason, connector, KEEPS_ISSUE.has(reason) ? issue : null);
 }
 
 const unavailable = (

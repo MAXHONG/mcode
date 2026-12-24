@@ -29,7 +29,11 @@ import { composerScopeKey, resolveComposerScope } from "@/v4/composer/composerDr
 import { SidePaneTerminalPane } from "@/SidePaneTerminalPane.js";
 import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
 import { WorkspaceSidePaneToggleButton } from "@/WorkspaceSidePaneToggleButton.js";
-import { isCompanySiteTab, type CompanySitePageChange } from "@/company-sites/index.js";
+import {
+  isCompanySiteTab,
+  type CompanySitePageChange,
+  type CompanySiteWorkbenchEntry,
+} from "@/company-sites/index.js";
 import {
   WORKBENCH_ASSISTANT_ICON,
   WorkbenchCompanySite,
@@ -433,8 +437,8 @@ export function AnimatedSidePanePanel({
   onRevealCompanySite: (tabId: string) => void;
   /** 把面板展开到能放下登录框；已经展开时不传。 */
   onExpandCompanySite?: () => void;
-  /** 公司网址的“放大编辑”；没有文档助手或已经在工作台里时不传。 */
-  onOpenWorkbench?: () => void;
+  /** 公司网址的“AI 阅读”和“放大编辑”；没有文档助手或已经在工作台里时不传。 */
+  onOpenWorkbench?: (entry: CompanySiteWorkbenchEntry) => void;
   /** 公司文档助手的工作台：网页左边加文档列表，停靠时右边留一栏给会话。 */
   workbench?: WorkbenchPaneLayout | null;
   recentClosedSidePaneTabs: RecentClosedSidePaneTab[];
@@ -1114,7 +1118,7 @@ export function AnimatedSidePanePanel({
                   <div className="flex items-center justify-start flex-1 min-w-0">
                     {/* 左侧与 WorkspaceHeader 对齐，右侧缩为 4px，让总览按钮靠近标签。 */}
                     <div className="flex h-full shrink-0 items-center py-2 pl-2 pr-1">
-                      {workbench?.tier === "narrow" ? (
+                      {workbench && !workbench.hasList ? (
                         <WorkbenchDocumentDrawer
                           tabId={visibleActiveTabId || null}
                           bodyElement={bodyElement}

@@ -7,6 +7,7 @@ import type {
   ConnectorLogin,
   ConnectorLoginStep,
 } from "@mcode/shared";
+import { isToolUnsupported } from "./connectorView.js";
 
 type GrantState = ConnectorGrantState["state"];
 
@@ -70,6 +71,32 @@ export function usesDocuments(
   );
 }
 
+/** 第一次连接直接申请的几项。为空的（插件带来的都是）要先看说明，由用户自己选。 */
+export function initialGrants(connector: ConnectorDescriptor): string[] {
+  return connector.grants.filter((grant) => grant.initial).map((grant) => grant.id);
+}
+
+/**
+ * 真的收过消息，或已经拿到授权、正要开始收。勾选过、却一直没拿到授权或没被管理员放行的，和没有开启一样：
+ * 不当作问题提醒，重新登录和补别的授权时也不顺带再申请。
+ */
+export function receivesMessages({ signedIn, messages }: ConnectorAccount): boolean {
+  if (!messages) return false;
+  const refused =
+    messages.issue?.code === "permission-missing" || messages.issue?.code === "blocked-by-admin";
+  return messages.checkedAt !== null || (signedIn && !refused);
+}
+
+/** 第一次就要、又不是必须的：能列出有哪些知识库。没有它也能同步，只是不知道还有别的可以选。 */
+export function listsSources({ feature, initial, required }: ConnectorGrant): boolean {
+  return feature === "documents" && initial === true && !required;
+}
+
+/** 收消息和发消息，不管文档。 */
+export function isMessaging({ feature }: ConnectorGrant): boolean {
+  return feature === "messages" || feature === "send";
+}
+
 /** 已经拿到，或已经申请、在等审核：都不用再申请一次。 */
 function isHeld(state: GrantState): boolean {
   return state === "granted" || state === "pending-review";
@@ -91,8 +118,9 @@ export function neededGrants(
 ): ConnectorGrant[] {
   return requestableGrants(connector, account).filter(
     (grant) =>
-      grantStateOf(account, grant.id) === "expired" ||
-      (grant.required && usesFeature(connector, account, grant.feature)),
+      (receivesMessages(account) || !isMessaging(grant)) &&
+      (grantStateOf(account, grant.id) === "expired" ||
+        (grant.required && usesFeature(connector, account, grant.feature))),
   );
 }
 
@@ -120,21 +148,26 @@ export function reloginGrants(connector: ConnectorDescriptor, account: Connector
   return connector.grants
     .filter(
       (grant) =>
-        recorded.has(grant.id) ||
-        (grant.required && usesFeature(connector, account, grant.feature)),
+        (receivesMessages(account) || !isMessaging(grant)) &&
+        (recorded.has(grant.id) ||
+          (grant.required && usesFeature(connector, account, grant.feature))),
     )
     .map((grant) => grant.id);
 }
 
 /**
- * 打开授权选择时先勾好的项。第一次连接只勾文档；补授权时勾上缺的，以及用户点进来要加的那几类。
+ * 打开授权选择时先勾好的项。第一次连接勾连接器标了默认的，没有标的勾文档；补授权时勾上缺的，以及用户点进来
+ * 要加的那几类。
  */
 export function initialChoice(
   connector: ConnectorDescriptor,
   account: ConnectorAccount | null,
   features: readonly ConnectorFeature[],
 ): ReadonlySet<string> {
-  if (!account) return idsOf(grantsOf(connector, "documents"));
+  if (!account) {
+    const initial = initialGrants(connector);
+    return initial.length > 0 ? new Set(initial) : idsOf(grantsOf(connector, "documents"));
+  }
   const wanted = requestableGrants(connector, account).filter((grant) =>
     features.includes(grant.feature),
   );
@@ -200,8 +233,14 @@ export function grantsOf(
 
 /** 登录成功后要告诉用户的，和接着能做的事。 */
 export type LoginOutcome = Extract<ConnectorLoginStep, { kind: "succeeded" }> & {
-  /** 授权了文档，还没有选过知识库。 */
+  /** 第一次连接，不是重新登录或补授权。 */
+  first: boolean;
+  /** 能同步文档了，却还没有东西在同步：要用户自己选。 */
   chooseSources: boolean;
+  /** 只补了能列出知识库的授权：可以去加别的了。整个重新登录的不算，原来加过的都还在。 */
+  moreSources: boolean;
+  /** 可以接着申请的：这次没有拿到，也不是在等审核或要管理员先放行的。 */
+  resumable: string[];
   /** 授权了收消息，可以去收件箱看。 */
   openInbox: boolean;
   /** 想连接另一个账号，登录的却是已经连接的，没有增加。 */
@@ -217,17 +256,38 @@ export function loginOutcome(
 ): LoginOutcome | null {
   const { step } = login;
   if (step.kind !== "succeeded") return null;
-  const obtained = (feature: ConnectorFeature) =>
-    grantsOf(connector, feature).some(
-      (grant) => login.grants.includes(grant.id) && !step.missingGrants.includes(grant.id),
-    );
-  const account = accounts.find((item) => item.id === step.accountId);
+  const obtained = connector.grants.filter(
+    (grant) => login.grants.includes(grant.id) && !step.missingGrants.includes(grant.id),
+  );
+  const obtainedDocuments = obtained.filter(({ feature }) => feature === "documents");
+  const account = accounts.find((item) => item.id === step.accountId) ?? null;
+  const first = login.accountId === null;
   return {
     ...step,
-    chooseSources: obtained("documents") && (account?.sources.length ?? 0) === 0,
-    openInbox: obtained("messages"),
+    first,
+    // 自动选过的以这次的结果为准：概况可能还没有刷新，看起来像一个来源都没有。
+    chooseSources: step.sources
+      ? step.sources.added === 0
+      : obtainedDocuments.length > 0 && (account?.sources.length ?? 0) === 0,
+    moreSources:
+      !first &&
+      obtainedDocuments.some(listsSources) &&
+      !obtainedDocuments.some(({ required }) => required),
+    resumable:
+      step.issue && (step.issue.code === "blocked-by-admin" || isToolUnsupported(step.issue))
+        ? []
+        : step.missingGrants.filter((id) => grantStateOf(account, id) !== "pending-review"),
+    openInbox: obtained.some(({ feature }) => feature === "messages"),
     alreadyConnected: before.some(({ id }) => id === step.accountId),
   };
+}
+
+/** 除了成功以外，还有要用户看到的话。 */
+export function hasRemarks(outcome: LoginOutcome): boolean {
+  const { missingGrants, issue, note, unverified, alreadyConnected, openInbox } = outcome;
+  return Boolean(
+    missingGrants.length > 0 || issue || note || unverified || alreadyConnected || openInbox,
+  );
 }
 
 function idsOf(grants: readonly ConnectorGrant[]): ReadonlySet<string> {

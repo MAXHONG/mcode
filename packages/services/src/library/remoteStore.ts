@@ -42,7 +42,7 @@ export type RemoteRefusal = (typeof REFUSALS)[number];
 
 export type RemoteOpenOutcome =
   | { kind: "opened"; version: string; modifiedAt: number; title?: string }
-  | { kind: "failed"; issue: RemoteRefusal };
+  | { kind: "failed"; issue: RemoteRefusal; detail?: string };
 
 const MAX_FILE_NAME_CHARS = 500;
 
@@ -103,7 +103,8 @@ export function noteRemoteOpened(
   const before = getRow(db, documentId);
   const remote = readRemoteDocument(db, documentId);
   if (!before || !remote) return { changed: false, requeued: false };
-  if (outcome.kind === "failed") refuseRemoteDocument(db, documentId, outcome.issue, now, now);
+  if (outcome.kind === "failed")
+    refuseRemoteDocument(db, documentId, outcome.issue, now, now, outcome.detail);
   else {
     db.prepare(
       "UPDATE remote_documents SET opened_at = :now, seen_at = :now, denied_at = NULL WHERE document_id = :id",
@@ -130,7 +131,7 @@ export function noteRemoteOpened(
 
 /**
  * 读不到原文：退出队列并记下原因。deniedAt 为空表示从列表里消失后核实的，重新出现就算恢复；
- * 有值表示列表里看得到、打开时被拒绝，要等再次打开成功。
+ * 有值表示列表里看得到、打开时被拒绝，要等再次打开成功。detail 是缺了哪一项授权。
  */
 export function refuseRemoteDocument(
   db: LibraryDb,
@@ -138,6 +139,7 @@ export function refuseRemoteDocument(
   issue: RemoteRefusal,
   deniedAt: number | null,
   now: number,
+  detail: string | null = null,
 ): void {
   withdrawReading(db, [documentId], now);
   // 停止同步的文档本来就不再更新，原文删了也不影响它。
@@ -150,12 +152,14 @@ export function refuseRemoteDocument(
     );
   db.prepare(
     `UPDATE documents SET source_state = COALESCE(:state, source_state), issue_code = :issue,
-      issue_detail = NULL, revision = revision + 1, updated_at = :now
-    WHERE id = :id AND (source_state <> COALESCE(:state, source_state) OR issue_code IS NOT :issue)`,
+      issue_detail = :detail, revision = revision + 1, updated_at = :now
+    WHERE id = :id AND (source_state <> COALESCE(:state, source_state)
+      OR issue_code IS NOT :issue OR issue_detail IS NOT :detail)`,
   ).run({
     id: documentId,
     state: denied ? "no-access" : issue === "source-removed" ? "missing" : null,
     issue,
+    detail,
     now,
   });
 }

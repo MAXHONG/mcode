@@ -1,11 +1,8 @@
 import type { CompanySite, CompanySiteHostRules } from "./contract.js";
 
-const BUILT_IN_HOSTS = [
-  "alidocs.dingtalk.com",
-  "docs.dingtalk.com",
-  "deap-agent.dingtalk.com",
-  "deap.dingtalk.com",
-];
+const DOCUMENT_HOSTS = ["alidocs.dingtalk.com", "docs.dingtalk.com"];
+
+const BUILT_IN_HOSTS = [...DOCUMENT_HOSTS, "deap-agent.dingtalk.com", "deap.dingtalk.com"];
 
 /** 企业各有自己的子域名，所以这几个按上级域名识别。 */
 const BUILT_IN_PARENT_DOMAINS = ["feishu.cn", "larksuite.com", "larkoffice.com"];
@@ -84,14 +81,35 @@ export function isCompanySiteUrl(
   return createCompanySiteHostRules(savedSites).matchesHost(url.hostname);
 }
 
+/** 钉钉、飞书放文档的网站，文档助手能用官方接口读；智能体页面和公司自己的系统不算。 */
+export function isDocumentPlatformUrl(value: string): boolean {
+  const hostname = parseHttpsUrl(value)?.hostname;
+  if (!hostname) return false;
+  return (
+    DOCUMENT_HOSTS.includes(hostname) ||
+    BUILT_IN_PARENT_DOMAINS.some((parent) => isTenantHost(hostname, parent))
+  );
+}
+
 /** 这些网址的路径里已经有文档编号，参数和锚点只影响打开后停在哪里。 */
 function hasDocumentIdInPath(url: URL): boolean {
-  if (url.hostname === "alidocs.dingtalk.com") return url.pathname.startsWith("/i/");
+  if (DOCUMENT_HOSTS.includes(url.hostname)) return url.pathname.startsWith("/i/");
   return BUILT_IN_PARENT_DOMAINS.some((parent) => isUnder(url.hostname, parent));
 }
 
 function identifyingParams(url: URL): Map<string, string> {
   return new Map([...url.searchParams].filter(([name]) => !name.startsWith("utm_")));
+}
+
+/** 钉钉文档的两个域名里，同一个编号打开的是同一份。 */
+function isSameSite(a: URL, b: URL): boolean {
+  if (a.origin === b.origin) return a.origin !== "null";
+  return [a, b].every(
+    ({ origin, hostname, pathname }) =>
+      origin === `https://${hostname}` &&
+      DOCUMENT_HOSTS.includes(hostname) &&
+      pathname.startsWith("/i/nodes/"),
+  );
 }
 
 /** 公司系统常用锚点换页（如 `/#/detail/2`），这种锚点是地址的一部分；其他锚点只是标题定位。 */
@@ -100,7 +118,7 @@ function hashRoute(url: URL): string {
 }
 
 /**
- * 是不是同一个文档；同一个文档只开一个标签页。来源和路径要一样。
+ * 是不是同一个文档；同一个文档只开一个标签页。网站和路径要一样。
  * 有的网址靠参数或锚点区分文档（如 `/document/edit?dentryKey=…`、`/#/detail/2`），对不上就算两个：
  * 多开一个标签页，好过切到别的文档。页面自己多加的参数不影响。
  */
@@ -113,7 +131,7 @@ export function isSameCompanySiteDocument(left: string, right: string): boolean 
   } catch {
     return false;
   }
-  if (a.origin === "null" || a.origin !== b.origin || a.pathname !== b.pathname) return false;
+  if (!isSameSite(a, b) || a.pathname !== b.pathname) return false;
   if (hasDocumentIdInPath(a)) return true;
   if (hashRoute(a) !== hashRoute(b)) return false;
   const [fewer, more] = [identifyingParams(a), identifyingParams(b)].sort(

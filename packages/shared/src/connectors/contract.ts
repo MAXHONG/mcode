@@ -83,6 +83,10 @@ export interface ConnectorGrant {
   feature: ConnectorFeature;
   /** 用同一类功能（feature）时必须有；false 表示不授权也能用，只是少一部分内容。 */
   required: boolean;
+  /** 第一次连接默认只申请标了它的几项；一项都没标的连接器先让用户选。只有内置连接器写。 */
+  initial?: true;
+  /** 授权前要在运行 Mcode 的电脑上准备什么，例如下载官方工具；必须写在开始按钮旁边。 */
+  setup?: ConnectorText;
 }
 
 export interface ConnectorCapabilities {
@@ -121,6 +125,8 @@ export interface ConnectorDescriptor {
   notices: ConnectorText[];
   /** 是否用真实账号验证过。 */
   verified: boolean;
+  /** 只验证过一部分时，写清楚哪些走通了、哪些没有；这时 verified 为 false。只有内置连接器写。 */
+  verifiedNote?: ConnectorText;
   grants: ConnectorGrant[];
   /** 登录和授权只打开这些域名（含子域名）的 https 页面。 */
   loginHosts: string[];
@@ -228,11 +234,14 @@ export type ConnectorLoginStep =
       url: string;
       callbackUrl: string;
       expiresAt: number;
+      /** 系统浏览器已经自己接着打开了这一页，没看到时才需要再点。 */
+      continued?: true;
     }
   | { kind: "form"; title: ConnectorText; description: ConnectorText; fields: ConnectorFormField[] }
   /** 继续之前要用户同意的事，例如从官方源下载命令行工具。 */
   | { kind: "confirm"; title: ConnectorText; description: ConnectorText; action: ConnectorText }
-  | { kind: "working" }
+  /** ratio 是 0 到 1；不知道时为 null。 */
+  | { kind: "working"; progress?: { text: ConnectorText; ratio: number | null } }
   | {
       kind: "succeeded";
       accountId: string;
@@ -243,16 +252,31 @@ export type ConnectorLoginStep =
       note: string | null;
       /** 平台没有说登录的是谁，核对不了是不是原来的账号，或几步授权是不是同一个人：提醒用户确认。 */
       unverified: boolean;
+      /** 第一次连接自动选了来源时才有。 */
+      sources?: ConnectorInitialSources;
     }
   | { kind: "failed"; issue: ConnectorIssue };
+
+/** 第一次连接自动选来源的结果。 */
+export interface ConnectorInitialSources {
+  /** 已经加上、正在同步的个数。 */
+  added: number;
+  /** 看得到、但没有选的个数：到了上限，或另一个账号已经在同步。more 为 true 时实际更多。 */
+  left: number;
+  more: boolean;
+  /** 没列完，或没有全部加上的原因。 */
+  issue: ConnectorIssue | null;
+}
 
 export interface ConnectorLogin {
   id: string;
   connectorId: string;
-  /** 重新登录或补授权时是原账号；第一次连接成功前为 null。 */
+  /** 重新登录或补授权的账号；第一次连接始终为 null，连上的是哪个看 step.accountId。 */
   accountId: string | null;
   grants: string[];
   step: ConnectorLoginStep;
+  /** 已经有授权存下来：这时取消只是不做剩下的几项。 */
+  connected?: true;
 }
 
 export interface ConnectorsOverview {

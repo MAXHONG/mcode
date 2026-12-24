@@ -1,11 +1,20 @@
+import { useState } from "react";
 import type { LibraryDocument } from "@mcode/shared";
 import {
+  TID_LIBRARY_DETAIL,
   TID_LIBRARY_DETAIL_CONNECTIONS,
   TID_LIBRARY_DETAIL_ORGANIZE,
   TID_LIBRARY_DETAIL_STATE,
+  testId,
 } from "@mcode/shared/test-ids";
 import { Button } from "@/components/ui/button.js";
-import { openConnectionsSettings, useConnectorsSummary } from "@/connectors/index.js";
+import {
+  ConnectorSignIn,
+  openConnectionsSettings,
+  useConnectorsSummary,
+  useGrantRequest,
+  type ConnectorSignInRequest,
+} from "@/connectors/index.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PanelNotice } from "@/panel-kit/index.js";
 import { libraryIssueText } from "./libraryErrors.js";
@@ -16,21 +25,38 @@ import {
 } from "./libraryFormat.js";
 import { useLibraryProductName } from "./useLibraryProductName.js";
 
-/** 文档没有整理好、内容不全、读不到或原文有变化时，说明影响和能做什么。 */
-export function LibraryDocumentNotice({
-  document,
-  paused,
-  onOpenModels,
-  onReread,
-}: {
+interface LibraryDocumentNoticeProps {
   document: LibraryDocument;
   paused: boolean;
   onOpenModels: () => void;
   onReread: () => void;
-}) {
+}
+
+/** 文档没有整理好、内容不全、读不到或原文有变化时，说明影响和能做什么。 */
+export function LibraryDocumentNotice(props: LibraryDocumentNoticeProps) {
+  const [signIn, setSignIn] = useState<ConnectorSignInRequest | null>(null);
+  return (
+    <>
+      <DocumentNotice {...props} onAuthorize={setSignIn} />
+      {/* 授权后这篇会自动重新读，说明跟着就没了；登录窗口里可能还有要看的话。 */}
+      <ConnectorSignIn request={signIn} onSucceeded={NOTHING_TO_DO} />
+    </>
+  );
+}
+
+const NOTHING_TO_DO = () => {};
+
+function DocumentNotice({
+  document,
+  paused,
+  onOpenModels,
+  onReread,
+  onAuthorize,
+}: LibraryDocumentNoticeProps & { onAuthorize: (request: ConnectorSignInRequest) => void }) {
   const { intl, locale } = useMcodeIntl();
   const { available: canConnect } = useConnectorsSummary();
   const productName = useLibraryProductName();
+  const grantRequest = useGrantRequest();
   const state = libraryDocumentState(document);
   if (!state) return null;
   const { issue, remote, status, sourceState } = document;
@@ -51,6 +77,7 @@ export function LibraryDocumentNotice({
       : null;
 
   const hintId = () => {
+    if (lacking) return "library.notice.lacking";
     if (pausedHere) return "library.notice.paused";
     if (sourceState === "missing" && remote) return "library.status.missing.onlineHint";
     if (state.messageId === "library.status.changed" && remote)
@@ -64,12 +91,20 @@ export function LibraryDocumentNotice({
       ? "library.detail.organize"
       : "library.detail.reread";
   const needsModel = issue?.code.startsWith("model-") || pausedHere;
+  // 只差一项授权、账号还登录着：直接补这一项，不用去设置里找。旧记录没有写是哪一项。
+  const lacking =
+    remote && noAccess && issue?.code === "source-not-authorized"
+      ? grantRequest(remote.connector, remote.accountId, issue.detail)
+      : null;
   const needsConnection =
     canConnect &&
+    !lacking &&
     (detached ||
       reason === "source-signed-out" ||
       state.messageId === "library.status.notAuthorized");
+  // 补上授权会自动重新读，没补之前再试也没有用。
   const canReread =
+    !lacking &&
     canOrganizeLibraryDocument(document) &&
     !pending &&
     (status !== "ready" || sourceState !== "current");
@@ -84,6 +119,16 @@ export function LibraryDocumentNotice({
           {needsModel ? (
             <Button type="button" variant="outline" onClick={onOpenModels}>
               {intl.formatMessage({ id: "library.page.models" })}
+            </Button>
+          ) : null}
+          {lacking ? (
+            <Button
+              type="button"
+              variant="outline"
+              data-testid={testId(TID_LIBRARY_DETAIL, "authorize")}
+              onClick={() => onAuthorize(lacking.request)}
+            >
+              {intl.formatMessage({ id: "library.notice.authorize" }, { grant: lacking.name })}
             </Button>
           ) : null}
           {needsConnection ? (
@@ -117,6 +162,7 @@ export function LibraryDocumentNotice({
               { id: hintId() },
               {
                 product: remote ? productName(remote.connector) : "",
+                grant: lacking?.name ?? "",
                 date: formatLibraryDay(document.sourceModifiedAt, locale),
               },
             )}

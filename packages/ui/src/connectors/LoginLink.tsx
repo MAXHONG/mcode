@@ -9,8 +9,9 @@ import { useCountdown } from "./useCountdown.js";
 /** 用系统浏览器打开官方登录页，只在用户点击后；网页版是用户自己的浏览器。 */
 export function OpenLoginPageButton({
   url,
+  label,
   ...props
-}: { url: string } & Pick<ComponentProps<typeof Button>, "variant">) {
+}: { url: string; label?: string } & Pick<ComponentProps<typeof Button>, "variant">) {
   const { intl } = useMcodeIntl();
   const platform = useOptionalPlatform();
   return (
@@ -22,7 +23,7 @@ export function OpenLoginPageButton({
       {...props}
     >
       <ExternalLinkIcon data-icon="inline-start" aria-hidden="true" />
-      {intl.formatMessage({ id: "connections.openInBrowser" })}
+      {label ?? intl.formatMessage({ id: "connections.openInBrowser" })}
     </Button>
   );
 }

@@ -22,6 +22,7 @@ export const READ_ONLY_TOOLS = {
     "get_dropdown_lists",
     "get_filter",
     "get_filter_views",
+    "list_float_images",
   ],
   aitable: [
     "get_tables",

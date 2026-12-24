@@ -1,6 +1,7 @@
 import { changesFor } from "./changeView.js";
 import type { IDocumentAssistantService } from "./contract.js";
-import type { AssistantThread } from "@mcode/shared";
+import { type AssistantThread, isSameCompanySiteDocument } from "@mcode/shared";
+import type { DocumentEditing } from "#src/connectors/editing.js";
 import { toPublicError } from "./failure.js";
 import type { HistoryActions } from "./historyActions.js";
 import {
@@ -17,12 +18,28 @@ import {
   threadSchema,
   undoSchema,
 } from "./inputSchemas.js";
+import type { AssistantDb } from "./database.js";
 import type { AssistantParts } from "./parts.js";
 import type { TaskActions } from "./taskActions.js";
 import type { TaskRunner } from "./taskRunner.js";
 import { listTasks } from "./taskStore.js";
 import { toTaskView } from "./taskView.js";
-import { findThread, listMessages, listThreads } from "./threadStore.js";
+import { findThread, listMessages, listThreads, namedInThreads } from "./threadStore.js";
+
+/** 点名过这一篇的对话。两边都有文档编号时按编号对，没有时（短网址、还没有打开过）按网址对。 */
+function threadsAbout(db: AssistantDb, editing: DocumentEditing, url: string): string[] {
+  const page = editing.recognize(url);
+  if (!page) return [];
+  const isPage = (named: { url: string | null; remoteId: string | null }) => {
+    const remoteId =
+      named.remoteId ?? (named.url === null ? null : editing.recognize(named.url)?.remoteId);
+    if (remoteId && page.remoteId) return remoteId === page.remoteId;
+    return named.url !== null && isSameCompanySiteDocument(named.url, url);
+  };
+  return namedInThreads(db, page.connector)
+    .filter(isPage)
+    .map(({ threadId }) => threadId);
+}
 
 /** 校验入参，把内部错误换成对外的；事情在 TaskActions 和 HistoryActions 里做。 */
 export function createAssistantService(
@@ -62,9 +79,12 @@ export function createAssistantService(
       run("get-thread", () => getThread(parseInput(threadSchema, input).threadId)),
     listThreads: (input) =>
       run("list-threads", async () => {
-        const query = parseInput(listThreadsSchema, input);
+        const { url, ...query } = parseInput(listThreadsSchema, input);
         await actions.stopAbandoned();
-        return database.read((db) => listThreads(db, query), []);
+        return database.read((db) => {
+          if (url === undefined) return listThreads(db, query);
+          return listThreads(db, { ...query, threadIds: threadsAbout(db, parts.editing, url) });
+        }, []);
       }),
     removeThread: (input) =>
       run("remove-thread", () => history.removeThread(parseInput(threadSchema, input).threadId)),

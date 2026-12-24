@@ -29,7 +29,18 @@ export function IssueText({ issue }: { issue: ConnectorIssue }) {
             .join(" · ")}
         </span>
       ) : null}
-      {needsAdminRequest(issue) ? <AdminRequest reason={issue.detail} /> : null}
+      {needsAdminRequest(issue) ? (
+        <AdminRequest
+          // 三层设置是一层一层拦的，只开这一层，下次会卡在下一层，因此每次都把要开的写全。
+          message={intl.formatMessage(
+            { id: "connections.admin.message" },
+            {
+              situation: intl.formatMessage({ id: `connections.admin.situation.${issue.detail}` }),
+            },
+          )}
+          effective={intl.formatMessage({ id: "connections.admin.effective" })}
+        />
+      ) : null}
     </>
   );
 }

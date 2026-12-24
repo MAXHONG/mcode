@@ -54,8 +54,8 @@ export function readMessagesEntry(secrets: ConnectorSecrets): MessagesEntry | nu
 /**
  * 每个服务一个顶层键：
  * - own：单独授权过，应用信息和令牌整组保存；
- * - shared：和 doc 共用一个令牌；
- * - separate：试过共用，实际调用时被拒绝，补授权时直接单独登录，不再试。
+ * - shared：4.7.0 和更早的版本试出来能和 doc 共用一个令牌的，照常使用；现在登录都单独授权，不再写；
+ * - separate：shared 的后来被拒绝，要单独授权。
  */
 const entrySchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("own"), credential: credentialSchema }),

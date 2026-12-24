@@ -9,14 +9,24 @@ import { TID_CONNECTIONS_ACCOUNT_MESSAGES, testId } from "@mcode/shared/test-ids
 import { Button } from "@/components/ui/button.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PanelChip, type PanelTone } from "@/panel-kit/index.js";
+import { needsAdminRequest } from "./AdminRequest.js";
 import { useConnections } from "./connectionsController.js";
-import { neededGrants, requestableGrants } from "./connectorGrants.js";
+import { connectorIssueText } from "./connectorErrors.js";
+import {
+  isMessaging,
+  neededGrants,
+  receivesMessages,
+  requestableGrants,
+} from "./connectorGrants.js";
 import { useConnectorFormats } from "./connectorText.js";
 import { isOwnBudget } from "./connectorView.js";
 import { IssueText } from "./IssueText.js";
 import { OpenInboxButton } from "./OpenInboxButton.js";
 
-/** 收消息的状态。和同步文档互不影响，出错和等待时间都单独显示。 */
+/**
+ * 收消息的状态。和同步文档互不影响，出错和等待时间都单独显示。没有真正收过的只写可以去开启：
+ * 开启的说明和管理员没有放行时要转发的话，都在收件箱里。
+ */
 export function AccountMessages({
   connector,
   account,
@@ -25,15 +35,19 @@ export function AccountMessages({
   account: ConnectorAccount;
 }) {
   const { intl } = useMcodeIntl();
-  const { show } = useConnections();
+  const { overview, show, onOpenInbox } = useConnections();
   const formats = useConnectorFormats();
   const text = (id: string, values?: Record<string, string>) =>
     intl.formatMessage({ id: `connections.messages.${id}` }, values);
-  const { messages } = account;
+  const messages = receivesMessages(account) ? account.messages : null;
+  // 已经有别的账号在收时，收件箱直接显示消息，没有开启的引导，就在这里开启。
+  const guided =
+    account.signedIn && onOpenInbox !== null && !overview.accounts.some(receivesMessages);
   const status = messages
     ? receivingStatus(messages)
-    : { messageId: "notAuthorized", tone: "neutral" as const };
-  const issue = shownIssue(connector, account);
+    : { messageId: "off", tone: "neutral" as const };
+  const issue = messages && shownIssue(account);
+  const lacking = neededGrants(connector, account).some(isMessaging);
 
   return (
     <div
@@ -53,42 +67,34 @@ export function AccountMessages({
           <p className="mt-0.5 text-ui-sm text-foreground-subtle">
             {messages
               ? receivingFacts(connector, account, messages, text, formats.time).join(" · ")
-              : text("notAuthorizedNote")}
+              : text(guided ? "offGuided" : "offNote")}
           </p>
         </div>
-        {messages ? (
-          <OpenInboxButton variant="outline" />
-        ) : account.signedIn ? (
+        {messages || guided ? <OpenInboxButton variant="outline" /> : null}
+        {account.signedIn && (messages ? lacking : !guided) ? (
           <Button
             type="button"
             variant="outline"
             onClick={() => show({ kind: "connect", connector, account, features: ["messages"] })}
           >
-            {text("authorize")}
+            {messages ? intl.formatMessage({ id: "connections.grant.request" }) : text("enable")}
           </Button>
         ) : null}
       </div>
       {issue ? (
         <div className="break-words text-ui-sm text-warning-surface-foreground">
-          <IssueText issue={issue} />
+          {needsAdminRequest(issue) ? connectorIssueText(intl, issue) : <IssueText issue={issue} />}
         </div>
       ) : null}
     </div>
   );
 }
 
-/** 账号上面已经说过的这里不重复：带“补授权”的提示，和到了每月上限（同步、收消息共用一个）。 */
-function shownIssue(
-  connector: ConnectorDescriptor,
-  account: ConnectorAccount,
-): ConnectorIssue | null {
+/** 到了每月上限时账号上面已经说过，这里不重复：同步、收消息共用一个。 */
+function shownIssue(account: ConnectorAccount): ConnectorIssue | null {
   const issue = account.messages?.issue ?? null;
-  if (!issue || !account.signedIn) return issue;
-  const asked =
-    issue.code === "permission-missing" &&
-    neededGrants(connector, account).some((grant) => grant.feature === "messages");
-  const budgetNoted = isOwnBudget(issue) && account.issue !== null && isOwnBudget(account.issue);
-  return asked || budgetNoted ? null : issue;
+  const noted = issue && isOwnBudget(issue) && account.issue && isOwnBudget(account.issue);
+  return noted && account.signedIn ? null : issue;
 }
 
 function receivingStatus({ receiving, issue }: ConnectorMessagesState): {

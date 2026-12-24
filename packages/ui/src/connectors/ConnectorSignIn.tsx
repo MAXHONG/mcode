@@ -45,7 +45,7 @@ function SignInDialogs({
     onOpenLibrary: null,
     onOpenInbox: null,
   });
-  const { dialog, show, close, beginLogin, dismissLogin } = controller;
+  const { dialog, show, close, beginLogin, connect, dismissLogin } = controller;
 
   const opened = useRef<ConnectorSignInProps["request"]>(null);
   useEffect(() => {
@@ -60,10 +60,11 @@ function SignInDialogs({
       own.find((item) => item.id === request.accountId) ??
       (own.length === 1 && !own[0]!.signedIn ? own[0]! : null);
     const grants = request.grants ?? (account ? reloginGrants(connector, account) : []);
-    // 第一次连接，或不知道原来授权过什么：先看说明再选。
-    if (!account || grants.length === 0) show({ kind: "connect", connector, account });
+    if (!account) void connect(connector);
+    // 不知道原来授权过什么：先看说明再选。
+    else if (grants.length === 0) show({ kind: "connect", connector, account });
     else void beginLogin(connector, { connectorId, accountId: account.id, grants });
-  }, [beginLogin, overview, request, show]);
+  }, [beginLogin, connect, overview, request, show]);
 
   const login =
     dialog?.kind === "login"

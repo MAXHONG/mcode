@@ -1,5 +1,7 @@
 /** connectors-ui 对外契约：设置里的“连接”分区，以及其他页面要用的产品名称和账号状态。 */
 
+import type { ConnectorIssue } from "@mcode/shared";
+
 /**
  * 一个能同步文档的产品，以及它正在同步的来源；资料库据此列出筛选项和引导里的下一步。
  * 只用来收消息的账号不算在内。
@@ -27,6 +29,29 @@ export interface ConnectorsSummary {
   products: readonly ConnectorsSummaryProduct[];
 }
 
+/** 能收消息、已经登录、还没有开启的账号；收件箱据此引导用户开启。 */
+export interface MessagesCandidate {
+  accountId: string;
+  connectorId: string;
+  /** 平台没有给出姓名和组织时，写的是什么时候连接的。 */
+  accountName: string;
+  /** 开启时要申请的授权 id。 */
+  grants: string[];
+  /** 会收哪些消息，来自授权说明。 */
+  description: string;
+  /** 用本人名义回复要另外授权；连接器不能发消息时为 null。 */
+  reply: {
+    grants: string[];
+    description: string;
+    /** 原来就勾选过，这次也替他勾上。 */
+    chosen: boolean;
+  } | null;
+  /** 开启前要在运行 Mcode 的电脑上准备什么，例如下载官方工具；没有时为 null。 */
+  setup: string | null;
+  /** 上次没有开成是因为管理员没有放行。关掉登录窗口、重启以后可能就没有了。 */
+  blocked: ConnectorIssue | null;
+}
+
 /** 资料库里要看的来源；名称在资料库还没读到连接状态时也能显示。 */
 export interface ConnectionsLibrarySource {
   connector: string;
@@ -46,7 +71,7 @@ export interface ConnectionsSettingsProps {
 /** 在别的页面里登录或补授权。每次点按钮传一个新的对象，同一个对象只打开一次。 */
 export interface ConnectorSignInRequest {
   connectorId: string;
-  /** null 表示不知道是哪个账号：只有一个又退出了登录时登录它，否则按第一次连接，先显示说明再选授权。 */
+  /** null 表示不知道是哪个账号：只有一个又退出了登录时登录它，否则按第一次连接，直接打开登录。 */
   accountId: string | null;
   /** 要补的授权，原样申请；null 表示重新登录，申请原来勾选过的。 */
   grants: string[] | null;

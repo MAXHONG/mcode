@@ -16,12 +16,12 @@ import {
   readMessagesEntry,
   SEND_GRANT,
 } from "./credentials.js";
-import { type DocumentsSignInResult, DocumentsSignIn } from "./documentsSignIn.js";
+import { DocumentsSignIn } from "./documentsSignIn.js";
 import { type MessagesSignInResult, signInToMessages } from "./messagesSignIn.js";
 import { isGrantService } from "./tools.js";
 
 /**
- * 一次登录。文档和消息是钉钉的两套授权，各登录一次：先文档，再消息。只勾选一种时只走那一种；
+ * 一次登录。文档和消息是钉钉的两套授权：先文档，每同意一项存一项；再消息。只勾选一种时只走那一种；
  * 少了几项不影响其余的，原因写在 issue 里，缺的以后可以再补。发送消息和修改文档只记下用户的同意：
  * 已经有对应的登录、只补这两项时，不用再扫码。
  */
@@ -31,22 +31,33 @@ export async function signIn(
   prompter: ConnectorPrompter,
   context: ConnectorContext,
 ): Promise<ConnectorSignInResult> {
-  const current = request.current ?? {};
-  const documentsSignIn = new DocumentsSignIn(options.mcpOrigin, request, prompter, context);
+  const wantsSend = request.grants.includes(SEND_GRANT);
+  const needsMessages =
+    request.grants.includes(MESSAGES_GRANT) ||
+    (wantsSend && readMessagesEntry(request.current ?? {}) === null);
+  const documentsSignIn = new DocumentsSignIn(
+    options.mcpOrigin,
+    request,
+    prompter,
+    context,
+    Number(needsMessages),
+  );
   const documents = request.grants.some(isGrantService) ? await documentsSignIn.run() : null;
+  const held: ConnectorSecrets = { ...request.current, ...documents?.secrets };
 
   let messages: MessagesSignInResult | null = null;
   let failure = documents?.failure ?? null;
-  let unverified = documents?.unverified ?? false;
-  const wantsSend = request.grants.includes(SEND_GRANT);
-  const needsLogin = wantsSend && readMessagesEntry(current) === null;
-  if (request.grants.includes(MESSAGES_GRANT) || needsLogin) {
+  // 没有重新登录就不会换人，明确说不用用户核对。
+  let unverified = documents ? documents.unverified : false;
+  if (needsMessages) {
     const person = documents?.identity ?? (await documentsSignIn.currentIdentity());
     try {
-      messages = await signInToMessages(options, prompter, context, person?.key ?? null);
+      messages = await signInToMessages(options, prompter, context, {
+        expected: person?.key ?? null,
+        position: documentsSignIn.steps + 1,
+      });
       // 文档的令牌问不出“我是谁”时，没有办法核对两边是不是同一个人。
-      const separate = documents !== null || readCredential(current, "doc") !== null;
-      unverified ||= separate && !person?.key;
+      if (readCredential(held, "doc") && !person?.key) unverified = true;
     } catch (error) {
       context.signal.throwIfAborted();
       if (!(error instanceof ConnectorError)) throw error;
@@ -54,44 +65,31 @@ export async function signIn(
       failure = error;
     }
   }
-  const secrets: ConnectorSecrets = {
-    ...documents?.secrets,
-    ...(messages ? { [MESSAGES_GRANT]: messages.entry } : keepMessages(current, documents)),
-  };
-  const entry = readMessagesEntry({ ...current, ...secrets });
+  // 文档的几项已经存过，这里只有还没存的。
+  const secrets: ConnectorSecrets = messages ? { [MESSAGES_GRANT]: messages.entry } : {};
+  const entry = readMessagesEntry({ ...held, ...secrets });
   const agreement: Agreement = { agreedAt: context.now() };
   if (wantsSend && entry) secrets[SEND_GRANT] = agreement;
-  if (request.grants.includes(EDIT_GRANT) && readCredential({ ...current, ...secrets }, "doc"))
+  if (request.grants.includes(EDIT_GRANT) && readCredential(held, "doc"))
     secrets[EDIT_GRANT] = agreement;
   // 这次一项也没连上，就是失败。
-  if (failure && Object.values(secrets).every((value) => value === null)) throw failure;
-  const signedInAgain = documents !== null || messages !== null;
+  const gained = { ...documents?.secrets, ...secrets };
+  if (failure && Object.values(gained).every((value) => value === null)) throw failure;
   // 只补同意时没有重新登录，用已有的登录说明是谁。
-  const known = signedInAgain
-    ? null
-    : (entry?.profile ?? (await documentsSignIn.currentIdentity())?.key ?? null);
+  const known =
+    documents || messages
+      ? null
+      : (entry?.profile ?? (await documentsSignIn.currentIdentity())?.key ?? null);
   return {
     identity: {
       key: (messages ?? documents)?.identity.key ?? known,
       name: messages?.identity.name ?? documents?.identity.name ?? null,
       organization: messages?.identity.organization ?? documents?.identity.organization ?? null,
     },
-    grants: grantStates({ ...current, ...secrets }),
+    grants: grantStates({ ...held, ...secrets }),
     secrets,
     note: null,
     ...(failure ? { issue: failure.toIssue() } : {}),
-    // 没有重新登录就不会换人，明确说不用用户核对。
-    ...(unverified || !signedInAgain ? { unverified } : {}),
+    ...(unverified === undefined ? {} : { unverified }),
   };
-}
-
-/** 重新登录文档的确定是另一个人时，原来那个人的消息登录不能留下来混用。 */
-function keepMessages(
-  current: ConnectorSecrets,
-  documents: DocumentsSignInResult | null,
-): ConnectorSecrets {
-  const profile = readMessagesEntry(current)?.profile;
-  const key = documents?.identity.key ?? null;
-  const other = profile !== undefined && key !== null && key !== profile;
-  return other ? { [MESSAGES_GRANT]: null, [SEND_GRANT]: null } : {};
 }

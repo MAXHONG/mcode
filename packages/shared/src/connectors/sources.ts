@@ -11,6 +11,8 @@ export interface ConnectorSourceCandidate {
   url: string | null;
   detail: string | null;
   added: boolean;
+  /** 这个账号已经在同步它时，是来源 id（ConnectorSource.id）。 */
+  sourceId?: string;
   /** 这台电脑上的另一个账号已经在同步它；再加一次，里面的文档会登记两份。 */
   addedByAccountId: string | null;
 }

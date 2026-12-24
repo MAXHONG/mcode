@@ -5,7 +5,6 @@ import {
   connectorErrorCode,
   type ConnectorSourceEdit,
   type ConnectorText,
-  plainLabel,
 } from "@mcode/shared";
 import type { ServiceLogger } from "#src/logger/serviceLogger.js";
 import type { LibraryRemote } from "#src/library/remote.js";
@@ -37,7 +36,6 @@ import {
   accountSchema,
   addSourcesSchema,
   browseSchema,
-  isWebUrl,
   loginInputSchema,
   loginSchema,
   parseInput,
@@ -47,13 +45,12 @@ import {
 } from "./inputSchemas.js";
 import { readAccounts } from "./overview.js";
 import { rateLimitedUntil, syncIntervalMinutes } from "./schedule.js";
+import { toCandidate } from "./sourceOffers.js";
 import type { SyncCoordinator } from "./syncCoordinator.js";
 import type { ConnectorsTimings } from "./timings.js";
 import type { UsageMeter } from "./usageMeter.js";
 
 const BROWSE_TIMEOUT_MS = 60_000;
-const MAX_NAME_CHARS = 200;
-const MAX_DETAIL_CHARS = 500;
 
 interface ConnectorsServiceDependencies {
   drivers: ReadonlyMap<string, ConnectorDriver>;
@@ -233,23 +230,10 @@ export function createConnectorsService(deps: ConnectorsServiceDependencies): IC
           .catch((error: unknown) => {
             throw signal.aborted ? new ConnectorError("offline") : error;
           });
-        const scopes = (await library.listScopes()).filter(
-          (scope) => scope.connector === row.connector_id,
-        );
+        const scopes = await library.listScopes();
         return {
           nextCursor: page.nextCursor,
-          items: page.items.map(({ personal, ...item }) => {
-            const syncing = scopes.filter((scope) => scope.remoteId === item.remoteId);
-            const others = personal ? [] : syncing.filter((scope) => scope.accountId !== row.id);
-            return {
-              ...item,
-              name: plainLabel(item.name, MAX_NAME_CHARS),
-              detail: item.detail && plainLabel(item.detail, MAX_DETAIL_CHARS),
-              url: item.url && isWebUrl(item.url) ? item.url : null,
-              added: syncing.some((scope) => scope.accountId === row.id),
-              addedByAccountId: others[0]?.accountId ?? null,
-            };
-          }),
+          items: page.items.map((offer) => toCandidate(offer, scopes, refOf(row))),
         };
       }),
 

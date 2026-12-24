@@ -11,6 +11,7 @@ import type {
   EditRequest,
   GridRow,
   PreparedChange,
+  RecognizedDocument,
   SavedVersion,
   SentStep,
   TextBlock,
@@ -175,7 +176,7 @@ export interface DocumentEditing {
    * 网址是哪个产品的，不联网，没有登录也能认。remoteId 和资料库登记的写法相同；是这个产品、但网址里
    * 没有文档编号时为 null。不认识的网址返回 null。
    */
-  recognize(url: string): { connector: string; remoteId: string | null } | null;
+  recognize(url: string): (RecognizedDocument & { connector: string }) | null;
   /** 资料库里登记过的一篇是哪一种，不联网；处理不了的为 null。 */
   kindOf(connector: string, document: ConnectorDocumentRef): EditableKind | null;
   /**

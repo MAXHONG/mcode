@@ -11,7 +11,7 @@ import {
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PanelNotice } from "@/panel-kit/index.js";
 import { useConnections, usePending } from "./connectionsController.js";
-import { canAddFeature, initialChoice } from "./connectorGrants.js";
+import { canAddFeature, initialChoice, initialGrants } from "./connectorGrants.js";
 import { ConnectorIcon } from "./ConnectorIcon.js";
 import { useConnectorText } from "./connectorText.js";
 import { DialogScroll } from "./DialogScroll.js";
@@ -37,6 +37,12 @@ export function ConnectDialog({
   const [chosen, setChosen] = useState(() => initialChoice(connector, current, features));
   const name = text(connector.title);
   const message = (id: string) => intl.formatMessage({ id: `connections.${id}` }, { name });
+  const choice = { connector, account: current, chosen };
+  const setups = connector.grants.flatMap((grant) =>
+    grant.setup && chosen.has(grant.id) ? [grant.setup] : [],
+  );
+  // 点“连接”就能登录的，来这里只为了改授权范围；其他的第一次看到这个连接器，先说明再选。
+  const factsFirst = !current && initialGrants(connector).length === 0;
 
   return (
     <>
@@ -46,21 +52,29 @@ export function ConnectDialog({
           {message(current ? "grant.title" : "connect.title")}
         </DialogTitle>
         <DialogDescription>
-          {message(current ? "grant.description" : "connect.description")}
+          {message(
+            current
+              ? "grant.description"
+              : factsFirst
+                ? "connect.description"
+                : "connect.scopeDescription",
+          )}
         </DialogDescription>
       </DialogHeader>
       <DialogScroll>
-        {/* 补授权时先列要选的：说明很长，排在前面会把“发消息”这一项挤到看不见的地方。 */}
-        {current ? null : <ConnectorFacts connector={connector} />}
-        <GrantList
-          choice={{ connector, account: current, chosen }}
-          disabled={pending}
-          onChange={setChosen}
-        />
-        {current && canAddFeature(connector, current) ? (
+        {/* 说明很长，排在前面会把“发消息”这一项挤到看不见的地方。 */}
+        {factsFirst ? <ConnectorFacts connector={connector} /> : null}
+        <GrantList choice={choice} disabled={pending} onChange={setChosen} />
+        {factsFirst || (current && !canAddFeature(connector, current)) ? null : (
           <ConnectorFacts connector={connector} />
-        ) : null}
+        )}
       </DialogScroll>
+      {/* 要下载东西的，在点下去之前就看得到，不跟着说明滚走。 */}
+      {setups.map((setup) => (
+        <p key={setup["en-US"]} className="text-ui-sm text-foreground-subtle">
+          {text(setup)}
+        </p>
+      ))}
       <DialogFooter className="flex-row flex-wrap items-center justify-end">
         {chosen.size === 0 ? (
           <span className="mr-auto text-ui-sm text-foreground-subtle" aria-live="polite">
@@ -92,7 +106,8 @@ export function ConnectDialog({
   );
 }
 
-function ConnectorFacts({ connector }: { connector: ConnectorDescriptor }) {
+/** 用谁的身份、谁来批准、有什么限制和要注意的。 */
+export function ConnectorFacts({ connector }: { connector: ConnectorDescriptor }) {
   const { intl } = useMcodeIntl();
   const text = useConnectorText();
   const message = (id: string) => intl.formatMessage({ id: `connections.${id}` });
@@ -100,7 +115,9 @@ function ConnectorFacts({ connector }: { connector: ConnectorDescriptor }) {
   return (
     <>
       {connector.verified ? null : (
-        <PanelNotice tone="warning">{message("unverifiedNote")}</PanelNotice>
+        <PanelNotice tone={connector.verifiedNote ? "neutral" : "warning"}>
+          {connector.verifiedNote ? text(connector.verifiedNote) : message("unverifiedNote")}
+        </PanelNotice>
       )}
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-ui-base">
         <Fact term={message("fact.identity")}>{message(`identity.${connector.identity}`)}</Fact>

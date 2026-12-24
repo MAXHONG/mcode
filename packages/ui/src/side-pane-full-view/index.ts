@@ -9,7 +9,8 @@ export { SidePaneFullViewToggleButton } from "@/side-pane-full-view/ToggleButton
 export {
   resolveSidePaneFullViewPlacement,
   resolveSidePaneFullViewTier,
-  WORKBENCH_FULL_VIEW_ENTER_STATE,
+  WORKBENCH_EDIT_ENTER_STATE,
+  WORKBENCH_READ_ENTER_STATE,
 } from "@/side-pane-full-view/model.js";
 export { useSidePaneFullView } from "@/side-pane-full-view/useSidePaneFullView.js";
 export {

@@ -36,6 +36,9 @@ export interface DocumentWorkbenchProps {
   page?: Pick<DocumentAssistantPaneProps, "pageUrl" | "onReloadPage"> | null;
 }
 
+/** 从文档详情里打开一篇时记下来：网页版的文档在旁边的小窗口里，“文档助手”标签靠它知道在看哪一篇。 */
+export type UseRememberOpenedDocument = () => (url: string) => void;
+
 /** 资料库文档详情里的“AI 改过什么”；没有改过时不显示。 */
 export interface DocumentAiChangesProps {
   libraryId: string;

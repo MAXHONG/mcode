@@ -67,11 +67,30 @@ const findRows = z.strictObject({
   sheet,
   conditions: conditions.optional(),
   columns: z.array(name).max(50).describe("只看这几列；不写时给全部列。").optional(),
+  sum: z
+    .array(name)
+    .min(1)
+    .max(5)
+    .describe("要合计的数字列。程序在符合条件的全部行上算，不要自己加。")
+    .optional(),
+  group_by: name
+    .describe("按这一列分组，给出每一组有多少行；写了 sum 时连同每一组的合计。")
+    .optional(),
   show: z
     .boolean()
     .describe("true：把符合的行做成表格直接显示给用户。用户要看筛选结果时用。")
     .optional(),
   from,
+});
+
+const readWhole = z.strictObject({
+  document,
+  sheet: name.describe("只读这一张表时写。不写时读全部的表。").optional(),
+  question: z
+    .string()
+    .min(1)
+    .max(1_000)
+    .describe("用户想知道什么，写完整。文档太长时，程序照着它一段一段记要点。"),
 });
 
 const readComments = z.strictObject({
@@ -319,6 +338,7 @@ const writeText = z.strictObject({
 
 const INPUTS = {
   read_document: readDocument,
+  read_whole: readWhole,
   find_rows: findRows,
   read_comments: readComments,
   search_library: searchLibrary,
@@ -345,8 +365,10 @@ export type ToolInput<Name extends ToolName> = z.infer<(typeof INPUTS)[Name]>;
 const DESCRIPTIONS: Record<ToolName, string> = {
   read_document:
     "读一份文档。文字文档一段一个编号（P1、P2…）；表格先给出有哪几张表、列名、每一列要填什么，再一行一行给出。一次放不下时，结果末尾写着从哪里接着读。",
+  read_whole:
+    "把整份文档读完，用来回答整份的问题：总结、待办、有没有写到某件事。放得下就给全文；太长时程序分几段读，每一段照 question 记下要点，把全部要点给你。只想看其中一处用 read_document；计数、合计、筛选用 find_rows。",
   find_rows:
-    "在整张表里按条件找行。有多少行由程序数，以它为准，不要自己数。结果有一个编号（S1、S2…），后面可以整批用。不写条件时是全部行。",
+    "在整张表里按条件找行，也用来计数、合计、分组。有多少行、合计多少由程序算，以它为准，不要自己数、自己加。结果有一个编号（S1、S2…），后面可以整批用。不写条件时是全部行。",
   read_comments: "读一份文档的评论，每条一个编号（C1、C2…），带回复和有没有解决。",
   search_library:
     "在公司资料库里找资料，只在用户给的文档不够用时才查。找到的文档用 read_document 打开。",
@@ -372,6 +394,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
 /** 每个阶段的名单写死在这里：出计划时一个会改的都没有，开始以后不能再去查计划外的资料。 */
 export const PLAN_TOOLS = [
   "read_document",
+  "read_whole",
   "find_rows",
   "read_comments",
   "search_library",

@@ -9629,6 +9629,8 @@ const enUS: Record<string, string> = {
   "library.queue.starting": "Getting ready to organize…",
   "library.queue.waiting": "{count} waiting",
   "library.queue.paused": "Organizing is paused",
+  "library.queue.noModel":
+    "Only titles are recorded so far ({count}). Choose a model to organize them and get answers.",
   "library.documents.search": "Search documents and key points",
   "library.documents.noMatch": "No matching documents",
   "library.documents.noMatchHint": "Try different or fewer words.",
@@ -9934,6 +9936,9 @@ const enUS: Record<string, string> = {
   "library.status.notAuthorized": "Not authorized",
   "library.status.notAuthorized.hint":
     "Your {product} account hasn't allowed Mcode to read this kind of document, or an administrator still has to approve it. Add the permission in Settings › Connections, then try again.",
+  "library.notice.lacking":
+    "Reading this kind of document needs the “{grant}” permission, which your {product} account has not given yet. Mcode reads it again once you authorize.",
+  "library.notice.authorize": "Authorize “{grant}”",
   "library.status.restricted": "Download blocked",
   "library.status.restricted.hint":
     "The owner doesn't allow downloading or copying, so its content can't be read or used in answers. You can view it in {product}.",
@@ -9970,6 +9975,10 @@ const enUS: Record<string, string> = {
     "Documents in your knowledge bases are added automatically. You can also import Word, Excel, PDF and other files, or drag them in.",
   "library.citation.offline": "Not connected, not checked",
   "library.coverage.noAccess": "{count} you don't have permission to read",
+  "library.coverage.unauthorized": "{count} not authorized for Mcode",
+  "library.coverage.unauthorizedNote": ", so not included in the answer.",
+  "library.coverage.unauthorizedHint":
+    ", so not included in the answer. Authorize, then ask again to include them.",
   "library.coverage.listed": "Title only, not organized: {count}",
   "library.coverage.incompleteTables":
     "Tables that weren't read in full: {count}. The real numbers may be higher.",
@@ -10022,10 +10031,13 @@ const enUS: Record<string, string> = {
   "connections.connect": "Connect",
   "connections.connectAnother": "Connect another account",
   "connections.unverified": "Not tested with a real account",
+  "connections.partlyVerified": "Partly tested with a real account",
   "connections.unverifiedNote":
     "Not yet tested with a real account, only with simulated data. You may run into problems.",
   "connections.connect.title": "Connect {name}",
   "connections.connect.description": "Before you sign in, here is what connecting means.",
+  "connections.connect.scopeDescription":
+    "The permissions needed to sync knowledge bases are already ticked. Tick more to approve them this time as well.",
   "connections.connect.begin": "Sign in",
   "connections.fact.identity": "Identity",
   "connections.fact.approval": "Approval",
@@ -10042,8 +10054,10 @@ const enUS: Record<string, string> = {
   "connections.changes.push": "Updates as soon as a document changes.",
   "connections.editing.yes":
     "Normally only reads. If you also allow editing, it changes only the documents in a plan you have approved.",
-  "connections.receive.poll": "Only if you tick it below. Checks for new messages on a schedule.",
-  "connections.receive.push": "Only if you tick it below. New messages arrive within moments.",
+  "connections.receive.poll":
+    "Only if you turn it on separately. Checks for new messages on a schedule.",
+  "connections.receive.push":
+    "Only if you turn it on separately. New messages arrive within moments.",
   "connections.send.yes": "Can send messages as you, after you confirm.",
   "connections.send.no": "Cannot send messages.",
   "connections.grant.list": "Permissions",
@@ -10057,6 +10071,9 @@ const enUS: Record<string, string> = {
   "connections.grant.needed":
     "Missing permissions: {grants}. Those features stay paused until you add them.",
   "connections.grant.reviewing": "Waiting for your administrator to approve: {grants}.",
+  "connections.grant.titlesOnly":
+    "Not authorized yet: {grants}. Mcode lists their titles but can't read the contents.",
+  "connections.grant.authorize": "Authorize",
   "connections.grantState.required": "Required",
   "connections.grantState.optional": "Optional",
   "connections.grantState.granted": "Granted",
@@ -10073,6 +10090,7 @@ const enUS: Record<string, string> = {
   "connections.feature.commentsDescription":
     "Replies are posted as you, and the people involved are notified. Documents are needed as well.",
   "connections.feature.messages": "Receive messages",
+  "connections.feature.messagesLater": "You can skip this now and turn it on later in the inbox.",
   "connections.feature.reads": "What is read: ",
   "connections.feature.readsDescription":
     "Your direct and group messages. The first time covers the last 3 days, then new messages keep coming in. By default only direct messages, mentions of you and replies to you are handled.",
@@ -10085,9 +10103,20 @@ const enUS: Record<string, string> = {
     "Each message goes out only after you check the recipient and the full text and press send. Fixed auto-replies must be turned on separately, one by one. Receiving messages is needed as well.",
   "connections.openInBrowser": "Open in browser",
   "connections.login.title": "Sign in to {name}",
+  "connections.login.intro.unknown":
+    "Reads only documents you can already see and keeps results on the Mcode computer. Only the model you choose gets contents.",
+  "connections.login.intro.none":
+    "Reads only documents you can already see and keeps results on the Mcode computer. No AI until you choose a model.",
+  "connections.login.intro.selected":
+    "Reads only documents you can already see and keeps results on the Mcode computer. Contents go to {model}.",
+  "connections.login.details": "Details",
+  "connections.login.scope": "Choose permissions",
   "connections.login.userCode": "Confirmation code",
   "connections.login.waitingScan": "Waiting for you to scan and confirm",
   "connections.login.waitingBrowser": "Waiting for you to finish in the browser",
+  "connections.login.continued":
+    "Your browser has already opened this one. Switch to it and approve.",
+  "connections.login.openAgain": "Don't see it? Open it again",
   "connections.login.expiresIn": "Expires in {time}",
   "connections.login.maybeExpired":
     "This may have expired. If nothing happens, cancel and sign in again.",
@@ -10101,7 +10130,7 @@ const enUS: Record<string, string> = {
   "connections.login.page.back": "Sign in inside Mcode",
   "connections.login.page.larger": "Enlarge page",
   "connections.login.page.showNotes": "Show notes",
-  "connections.login.page.waiting": "Waiting for you to sign in and approve on the page above",
+  "connections.login.page.waiting": "Waiting for you to approve above",
   "connections.login.page.privacy":
     "Type your password only on this page. Mcode does not read or save it, and AI cannot see this page. You stay signed in on this computer, unencrypted, for company sites too.",
   "connections.login.page.another":
@@ -10120,23 +10149,44 @@ const enUS: Record<string, string> = {
   "connections.login.submit": "Continue",
   "connections.login.closeHint":
     "Closing this window won't stop the sign-in. You can come back any time.",
+  "connections.login.savedHint":
+    "What you approved is saved. Closing this window won't stop the rest; come back any time.",
   "connections.login.cancel": "Cancel sign-in",
-  "connections.login.restart": "Sign in again",
+  "connections.login.stop": "Stop here",
+  "connections.login.stopped":
+    "What you approved is saved. You can finish the rest later in Settings › Connections.",
+  "connections.login.restart": "Try again",
   "connections.login.resume": "Continue",
   "connections.login.working": "Checking with the product…",
+  "connections.login.workingNext": "That one is saved. Getting the next step ready…",
   "connections.login.unfinished": "Sign-in is not finished.",
+  "connections.login.unfinishedGrants": "Connected. There is more for you to approve.",
   "connections.login.failed": "Sign-in did not finish.",
   "connections.login.succeeded": "Signed in.",
+  "connections.login.connected": "Connected.",
+  "connections.login.syncing": "Connected. Knowledge bases now syncing: {count}.",
+  "connections.login.syncingOne": "Connected. Now syncing “{name}”.",
+  "connections.login.sourcesLeft": "Not selected: {count} more.",
+  "connections.login.sourcesMore": "There are more that were not selected.",
+  "connections.login.sourcesTaken":
+    "Connected. Another account already syncs every knowledge base you can see ({count}), so none was added twice.",
+  "connections.login.sourcesNone": "Connected, but nothing is selected to sync yet.",
+  "connections.login.sourcesIncomplete": "Some knowledge bases could not be listed or added.",
+  "connections.login.change": "Change",
+  "connections.login.done": "Done",
+  "connections.login.resumeGrants": "Continue authorizing",
   "connections.login.alreadyConnected":
     "This account was already connected, so nothing new was added.",
   "connections.login.missingGrants": "Permissions not granted yet: {grants}.",
+  "connections.login.missingContent": "“{grant}” is not authorized yet. {description}",
   "connections.login.messagesReady":
     "Messages will show up in the inbox. The first time covers the last 3 days.",
   "connections.login.platformNote": "Details from the product",
   "connections.login.grantMismatch":
-    "Some permissions were approved with a different account or organization, so they were not saved. Add them again and choose the same organization.",
+    "Some permissions were approved with a different account or organization, so they were not saved. Continue and choose the same organization.",
   "connections.login.grantExpired":
-    "Some permissions were not approved in time, so they were not saved. Add them again when you need them.",
+    "Some permissions were not approved in time, so they were not saved.",
+  "connections.login.grantDenied": "Some permissions were declined, so they were not saved.",
   "connections.login.unverified":
     "The product did not say who signed in. Make sure you used the same account and organization throughout. If you picked the wrong one, sign out and connect again.",
   "connections.account.unnamed": "Account connected {time}",
@@ -10168,10 +10218,10 @@ const enUS: Record<string, string> = {
   "connections.messages.polling": "On a schedule",
   "connections.messages.stopped": "Not receiving",
   "connections.messages.attention": "Problem receiving",
-  "connections.messages.notAuthorized": "Not authorized",
-  "connections.messages.notAuthorizedNote":
-    "Once authorized, you can handle this account's messages in the inbox.",
-  "connections.messages.authorize": "Authorize messages",
+  "connections.messages.off": "Off",
+  "connections.messages.offGuided": "You can turn this on in the inbox. Documents sync either way.",
+  "connections.messages.offNote": "Turn it on to handle this account's messages in the inbox.",
+  "connections.messages.enable": "Turn on messages",
   "connections.messages.openInbox": "Open inbox",
   "connections.messages.checked": "Last checked {time}",
   "connections.messages.neverChecked": "Not checked yet",
@@ -10246,6 +10296,10 @@ const enUS: Record<string, string> = {
   "connections.picker.later": "Not now",
   "connections.picker.submit": "Start syncing",
   "connections.picker.added": "Added. Reading the document list.",
+  "connections.picker.changeTitle": "Change what to sync",
+  "connections.picker.changeDescription":
+    "Ticked items are syncing. Untick one to remove its documents from the library; the ones you starred or edited stay. Nothing changes in the product itself.",
+  "connections.picker.changed": "Changes saved",
   "connections.removal.openSource": "Stop syncing…",
   "connections.removal.openAccount": "Remove account…",
   "connections.removal.sourceTitle": "Stop syncing “{name}”?",
@@ -10301,6 +10355,15 @@ const enUS: Record<string, string> = {
   "connections.issueExtra.retry": "{reason} Trying again at {time}.",
   "connections.issueExtra.detail": "Details: {detail}",
   "connections.issueExtra.traceId": "Trace ID: {id}",
+  "connections.diagnostics.copy": "Copy diagnostics",
+  "connections.diagnostics.copied": "Copied",
+  "connections.diagnostics.copyFailed": "Copying failed. Please try again.",
+  "connections.diagnostics.contents":
+    "Send it to whoever is helping you. It has only the error, trace ID and time, and no personal information.",
+  "connections.reminder.completed": "Signed in to {name}",
+  "connections.reminder.completedBody": "You can go back to Mcode.",
+  "connections.reminder.failed": "{name} sign-in did not finish",
+  "connections.reminder.failedBody": "Go back to Mcode to see why and try again.",
   "connections.admin.hint": "Send this to your organization's administrator:",
   "connections.admin.message":
     "Hello, I would like to handle my own DingTalk messages with Mcode on my computer. It signs in with my own account through DingTalk's official command-line tool (DWS CLI) and can only see messages I can already see. AI only sorts messages and writes drafts; I decide what gets sent.\n{situation}\nCould you please allow it:\n1. In the DingTalk OA admin console, open “AI安全 - DWS CLI管理” (AI security - DWS CLI management) and make sure the main switch is on.\n2. Turn on “其他渠道” (other channels). It can be limited to me only.\n3. Make sure I am on the list of people allowed to use it.\n4. Keep the permissions “搜索会话列表” (search conversations) and “拉取会话消息内容” (read conversation messages). I also need to reply from Mcode, so please add “以个人身份发消息” (send messages as myself).\nIt takes effect about 5 minutes after saving, and the console shows a log of every call. Thank you!",
@@ -10423,8 +10486,22 @@ const enUS: Record<string, string> = {
     "Mcode on the computer may be out of date, or no account is connected for messages.",
   "inbox.page.noAccounts": "No account connected for messages",
   "inbox.page.noAccountsDescription":
-    "Sign in to DingTalk or Feishu in Settings › Connections and allow Mcode to read messages. Direct messages, mentions and replies to you will then show up here.",
+    "Sign in to DingTalk or Feishu in Settings › Connections, then come back here to turn on messages. Direct messages, mentions and replies to you will show up here.",
   "inbox.page.connect": "Connect",
+  "inbox.page.notEnabled": "Messages are not turned on yet",
+  "inbox.page.notEnabledDescription":
+    "Open the inbox on the computer that runs Mcode and turn them on there.",
+  "inbox.setup.title": "Turn on messages",
+  "inbox.setup.description":
+    "Direct messages, mentions and replies to you will then show up here. Documents sync either way.",
+  "inbox.setup.storedNoModel":
+    "Messages stay only on the computer that runs Mcode, for {days} days. None are sent to AI until you choose a model.",
+  "inbox.setup.storedWithModel":
+    "Messages stay only on the computer that runs Mcode, for {days} days, and go to the model chosen for the inbox.",
+  "inbox.setup.blocked": "It did not work last time.",
+  "inbox.setup.reply": "Also allow replying as you",
+  "inbox.setup.enable": "Turn on messages",
+  "inbox.setup.retry": "Try again",
   "inbox.experimental": "Beta",
   "inbox.product.generic": "the original app",
   "inbox.tab.messages": "Messages",
@@ -10893,11 +10970,13 @@ const enUS: Record<string, string> = {
   "companySites.addHint": "DingTalk Docs, agents and other company pages",
   "companySites.addAction": "Add",
   "companySites.hiddenFromAi": "AI doesn't view this page",
-  "companySites.hiddenFromAiHint":
-    "AI can't see what's on this page. When the document assistant works on a document, it reads the content from DingTalk or Feishu with your account, and only makes changes after you approve its plan.",
+  "companySites.hiddenFromAiHint": "AI can't see what's shown on this page.",
+  "companySites.readsDocumentHint":
+    "AI can't see what's shown on this page. When you ask, the document assistant reads this document through the official API with your account and sends it to the model you chose. Before any edit, you see a plan first.",
+  "companySites.read": "Read with AI",
+  "companySites.readHint":
+    "Read with AI: ask about this document next to it. Opening this doesn't send anything",
   "companySites.openWorkbench": "Open editor",
-  "companySites.openWorkbenchHint":
-    "Enlarge the page, with the document list and assistant beside it",
   "companySites.reloadChanged": "Reload page",
   "companySites.changedByAi": "AI changed this document. Reload the page to see it",
   "companySites.openExternal": "Open in system browser",
@@ -10964,6 +11043,8 @@ const enUS: Record<string, string> = {
   "documentAssistant.thread.stale": "Not connected, so this may be out of date. Retrying.",
   "documentAssistant.thread.cardWaiting": "A card is waiting for your decision.",
   "documentAssistant.thread.declined": "Not done. Nothing was changed.",
+  "documentAssistant.thread.unfinished": "Not finished yet: {title}",
+  "documentAssistant.thread.unfinishedIn": "Not finished yet in {document}: {title}",
   "documentAssistant.history.open": "Past conversations",
   "documentAssistant.history.waiting": "Past conversations, {count} waiting for you",
   "documentAssistant.history.empty": "No conversations yet.",
@@ -10976,19 +11057,29 @@ const enUS: Record<string, string> = {
   "documentAssistant.history.removeDescription":
     "This conversation and the original content kept on this computer will be deleted, so you can't undo from here anymore. The documents themselves are not affected.",
   "documentAssistant.history.changes": "What AI changed",
-  "documentAssistant.intro.title": "What should be done to the document?",
-  "documentAssistant.intro.description":
-    "You'll see a plan first. Nothing changes until you click Start, and you can undo it afterwards.",
-  "documentAssistant.intro.example.filter": "Find the rows whose status is still “To reply”",
+  "documentAssistant.intro.title": "Open a document and ask about it here",
+  "documentAssistant.intro.unreadable": "AI can't read this document right now",
+  "documentAssistant.intro.reading": "Viewing {title}",
+  "documentAssistant.intro.model":
+    "AI starts reading only after you ask. The content is sent to {model}.",
+  "documentAssistant.intro.modelInLibrary":
+    "This document is in the library, and organizing the library sends its content to {reader}. After you ask, AI reads it again and the content is sent to {model}.",
+  "documentAssistant.intro.firstTime":
+    "First time here? Make sure your company allows sending documents to this model. Reading a document leaves an access record in DingTalk or Feishu and may notify an administrator.",
+  "documentAssistant.intro.question.about": "What is this about?",
+  "documentAssistant.intro.question.todos": "What are the to-dos and deadlines?",
+  "documentAssistant.intro.question.numbers": "Which numbers need attention?",
+  "documentAssistant.intro.edit":
+    "It can also find and change things. You see a plan first, and nothing changes until you click Start.",
   "documentAssistant.intro.example.fill": "Fill in the missing owners",
   "documentAssistant.intro.example.comments": "Revise this document based on its comments",
-  "documentAssistant.intro.model": "Document content is sent to {model}.",
+  "documentAssistant.intro.example.filter": "Find the rows whose status is still “To reply”",
   "documentAssistant.model.needed": "No model is selected. Nothing is sent until you choose one.",
   "documentAssistant.model.choose": "Choose a model",
   "documentAssistant.model.change": "Change model",
   "documentAssistant.signIn.action": "Sign in",
   "documentAssistant.signIn.again": "Sign in again",
-  "documentAssistant.page.target": "Will work on",
+  "documentAssistant.page.target": "Viewing",
   "documentAssistant.page.working": "Working on",
   "documentAssistant.page.mentions": "Reference",
   "documentAssistant.page.leaveOut": "Leave out {title}",
@@ -11005,25 +11096,38 @@ const enUS: Record<string, string> = {
   "documentAssistant.page.choose":
     "Several accounts can open this document. Which one should be used?",
   "documentAssistant.page.unknownAccount": "Unnamed account",
+  "documentAssistant.page.openConnections": "Open Connections",
   "documentAssistant.page.reason.not-connected":
-    "You're not signed in to {product}, so AI can't work on this document.",
+    "AI can't use the sign-in from the page. Approve it once more on {product}'s official page so AI can read this document with your account. You won't need to do this again.",
   "documentAssistant.page.reason.not-a-document":
     "This page isn't a document. Open one from the list.",
-  "documentAssistant.page.reason.unsupported": "This type of document isn't supported yet.",
+  "documentAssistant.page.reason.published":
+    "This is a published link, so the original document can't be identified. Open the original and ask there. If you don't have access to it, download it yourself, drop it into the library, then choose “Use as a reference” for it in the document list.",
+  "documentAssistant.page.reason.unsupported":
+    "AI can't read this type of document yet, such as mind maps, whiteboards and slides. If it can be downloaded, download it from the page, drop it into the library, then choose “Use as a reference” for it in the document list. You can also copy text and paste it below, up to {limit} characters.",
   "documentAssistant.page.reason.no-access":
-    "The signed-in account has no access to this document. Request it on the page.",
+    "The signed-in account has no access to this document. Request it on the page, then click Retry once it's granted.",
+  "documentAssistant.page.reason.blocked-by-admin":
+    "Your company's administrator hasn't allowed Mcode to read and edit documents here. Please contact them.",
   "documentAssistant.page.reason.restricted":
-    "The owner doesn't allow this document's content to be exported, so AI can't read it.",
-  "documentAssistant.page.reason.unrecognized": "Couldn't recognize this document.",
+    "This document can't be copied or downloaded, so AI doesn't read it. View it on the page.",
+  "documentAssistant.page.reason.unrecognized":
+    "Couldn't recognize this document. It may have been moved or deleted. You can open one from the list.",
   "documentAssistant.page.reason.failed":
     "Couldn't find out which document this is. Try again later.",
+  "documentAssistant.admin.message.dingtalk":
+    "Hello, I would like to read and edit DingTalk documents that I can already open with Mcode. I confirm every change myself before it is made.\nCould you please allow it in the DingTalk MCP admin console:\n1. Open “OAuth 可调用渠道” (channels allowed through OAuth) under “MCP 管控配置” (MCP control settings) and click “添加自定义渠道” (add a custom channel).\n2. Enter Mcode as the client name (case-sensitive, exactly as written).\n3. Save, then tick it.\nThis needs the main organization administrator, or a sub-administrator with the “MCP 平台管理” (MCP platform management) permission. Thank you!",
+  "documentAssistant.admin.effective": "Try again once the administrator has allowed it.",
   "documentAssistant.input.label": "Message",
   "documentAssistant.input.send": "Send",
   "documentAssistant.input.placeholder": "Say what you need",
+  "documentAssistant.input.askDocument": "Ask a question, or say what to change",
   "documentAssistant.input.plan": "To change the plan, just say so",
   "documentAssistant.input.question": "Answer here",
   "documentAssistant.input.running": "Add to your request at any time",
   "documentAssistant.input.undoing": "Undoing. Wait until it's done",
+  "documentAssistant.input.tooLong":
+    "The limit is {limit} characters and this is {count} over. Shorten it, or send it in parts.",
   "documentAssistant.approve.useButtons": "Please use the buttons above.",
   "documentAssistant.approve.unticked":
     "The plan is still here. Some items are only done if you tick them. Tick them first, or click {start} to go on without them.",
@@ -11321,6 +11425,9 @@ const enUS: Record<string, string> = {
   "documentAssistant.grant.skip": "Go on without comments",
   "documentAssistant.progress.reading": "Reading documents",
   "documentAssistant.progress.readingDocument": "Reading {title}",
+  "documentAssistant.progress.readPieces": "Long document, read in {total} parts: {done} done",
+  "documentAssistant.progress.fetchedGrids": "{done} of {total} sheets fetched",
+  "documentAssistant.progress.readGrids": "{done} of {total} sheets read",
   "documentAssistant.progress.running": "Editing",
   "documentAssistant.progress.runningDocument": "Editing {title}",
   "documentAssistant.progress.runningCount": "{done} of {planned} places changed",
@@ -11336,6 +11443,50 @@ const enUS: Record<string, string> = {
   "documentAssistant.progress.quiet":
     "This is taking a while. It can be slow when there is a lot to handle or the model is busy. You can stop now and continue later.",
   "documentAssistant.progress.stop": "Stop",
+  "documentAssistant.coverage.none": "No document was read for this answer",
+  "documentAssistant.coverage.unopened": "One document wasn't opened",
+  "documentAssistant.coverage.complete": "Read the whole text: {amount}",
+  "documentAssistant.coverage.textOnly": "Read all the text: {amount}",
+  "documentAssistant.coverage.partial": "Not read in full: {amount}",
+  "documentAssistant.coverage.nothing": "No content was read",
+  "documentAssistant.coverage.rows": "{count} rows",
+  "documentAssistant.coverage.rows.one": "{count} row",
+  "documentAssistant.coverage.rowsOf": "{read} of {total} rows",
+  "documentAssistant.coverage.chars": "{count} characters",
+  "documentAssistant.coverage.chars.one": "{count} character",
+  "documentAssistant.coverage.charsOf": "{read} of {total} characters",
+  "documentAssistant.coverage.grids": "{count} sheets, {amount}",
+  "documentAssistant.coverage.gridsOf": "{done} of {total} sheets finished, {amount} in all",
+  "documentAssistant.coverage.unread": "{count} images or attachments weren't read",
+  "documentAssistant.coverage.unread.one": "{count} image or attachment wasn't read",
+  "documentAssistant.coverage.counted":
+    "{count} of these rows were filtered or totaled by the program, not read one by one by AI",
+  "documentAssistant.coverage.counted.one":
+    "{count} of these rows was filtered or totaled by the program, not read by AI",
+  "documentAssistant.coverage.name": "“{grid}”",
+  "documentAssistant.coverage.part": "“{grid}”: {amount}",
+  "documentAssistant.coverage.partUntil": "“{grid}”: {amount}. {until}",
+  "documentAssistant.coverage.until": "Read up to “{spot}”, nothing after that",
+  "documentAssistant.coverage.missing": "Not read: {grids}",
+  "documentAssistant.coverage.missingMore": "Not read: {count} sheets, including {grids}",
+  "documentAssistant.coverage.because": "{what}. Reason: {why}",
+  "documentAssistant.coverage.reason.too-long": "Too long for this model to read at once",
+  "documentAssistant.coverage.reason.row-limit": "At most {limit} rows are read per sheet",
+  "documentAssistant.coverage.reason.changing": "Someone kept editing it while it was being read",
+  "documentAssistant.coverage.reason.restricted":
+    "Copying or downloading is turned off, so it isn't read",
+  "documentAssistant.coverage.reason.no-access": "Your account doesn't have access",
+  "documentAssistant.coverage.reason.unsupported": "The official API doesn't support it",
+  "documentAssistant.coverage.reason.removed":
+    "It can't be found. It may have been deleted or moved",
+  "documentAssistant.coverage.reason.too-large": "Too large for the official API to read",
+  "documentAssistant.coverage.reason.hidden-records":
+    "This table limits which records each person can see, so there may be more",
+  "documentAssistant.coverage.reason.too-wide": "Too many columns, so the later ones weren't read",
+  "documentAssistant.coverage.reason.pictures-unchecked":
+    "All the text was read, but it couldn't be checked for images",
+  "documentAssistant.coverage.reason.failed":
+    "The platform didn't return it for now. Try asking again later",
   "documentAssistant.stopped.title": "Stopped",
   "documentAssistant.stopped.user": "Stopped",
   "documentAssistant.stopped.interrupted": "Last time wasn't finished",

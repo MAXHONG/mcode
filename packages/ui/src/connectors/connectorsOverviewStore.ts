@@ -47,12 +47,17 @@ function overviewStoreOf(
   return store;
 }
 
+/** 当前连接没有连接器服务时为 null。只关心其中一点的地方自己订阅，不跟着整份概况重新渲染。 */
+export function useConnectorsOverviewStore(): ConnectorsOverviewStore | null {
+  const { connectors, broadcast } = useConnectorServices();
+  return connectors && broadcast ? overviewStoreOf(connectors, broadcast) : null;
+}
+
 export function useConnectorsOverview(): {
   state: ConnectorsOverviewState;
   refresh(): Promise<void>;
 } {
-  const { connectors, broadcast } = useConnectorServices();
-  const store = connectors && broadcast ? overviewStoreOf(connectors, broadcast) : null;
+  const store = useConnectorsOverviewStore();
   const state = useServiceOverviewState(store);
   const refresh = useCallback(async () => store?.refresh(), [store]);
   return { state, refresh };

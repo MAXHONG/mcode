@@ -6,7 +6,9 @@ import type {
   AssistantThread,
 } from "@mcode/shared";
 import { TID_ASSISTANT_MESSAGE } from "@mcode/shared/test-ids";
+import { AnswerMarkdown } from "@/library/index.js";
 import { GuideSteps } from "./GuideSteps.js";
+import { ReadingNote } from "./ReadingNote.js";
 import { ResultCard } from "./ResultCard.js";
 import { RowsTable } from "./RowsTable.js";
 import { SuggestedUndo } from "./SuggestedUndo.js";
@@ -164,19 +166,25 @@ function MessageView({
       data-testid={TID_ASSISTANT_MESSAGE}
       data-role={message.role}
     >
-      {message.text ? (
-        // 只按纯文字显示：不解释格式，不把里面的网址变成链接。
-        <p
-          className={
-            own
-              ? "ml-auto max-w-[85%] rounded-xl bg-secondary px-3 py-2 text-ui-base break-words whitespace-pre-wrap text-foreground"
-              : "text-ui-base break-words whitespace-pre-wrap text-foreground"
-          }
-        >
-          <span className="sr-only">{text(own ? "thread.you" : "thread.assistant")}</span>
+      {message.text && own ? (
+        <p className="ml-auto max-w-[85%] rounded-xl bg-secondary px-3 py-2 text-ui-base break-words whitespace-pre-wrap text-foreground">
+          <span className="sr-only">{text("thread.you")}</span>
           {message.text}
         </p>
       ) : null}
+      {message.text && !own ? (
+        <div className="min-w-0 break-words text-foreground">
+          <span className="sr-only">{text("thread.assistant")}</span>
+          <AnswerMarkdown text={message.text} />
+        </div>
+      ) : null}
+      {message.reading?.length === 0 ? (
+        <p className="text-ui-sm text-foreground-subtle">{text("coverage.none")}</p>
+      ) : null}
+      {message.reading?.map(({ document, title, coverage }, index) => (
+        // 没有打开的几篇没有编号；回答以后这份单子不再变，用次序就行。
+        <ReadingNote key={document ?? `unopened-${index}`} title={title} coverage={coverage} />
+      ))}
       {message.rowsId ? (
         <RowsTable
           rowsId={message.rowsId}

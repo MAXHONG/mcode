@@ -44,6 +44,9 @@ export interface CompanySitePage {
   reload(): void;
 }
 
+/** 从标签页进文档助手的工作台：read 是“AI 阅读”，会话开着；edit 是“放大编辑”，会话先收起。 */
+export type CompanySiteWorkbenchEntry = "read" | "edit";
+
 export interface CompanySiteOpenRequest {
   url: string;
   siteId?: string;

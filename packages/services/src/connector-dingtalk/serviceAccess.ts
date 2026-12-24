@@ -23,7 +23,7 @@ export class ServiceAccess {
 
   constructor(
     private readonly service: GrantService,
-    private readonly context: ConnectorSessionContext,
+    private readonly context: Pick<ConnectorSessionContext, "secrets" | "fetch" | "now" | "signal">,
     private readonly mcpOrigin: string,
     private readonly report: (service: GrantService, state: GrantChange) => void,
   ) {}

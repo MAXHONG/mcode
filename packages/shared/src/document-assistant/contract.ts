@@ -8,9 +8,10 @@ import type {
   EditSkipReason,
   EditSpot,
 } from "./edits.js";
+import type { AssistantCoverage } from "./reading.js";
 
 /**
- * document-assistant-shared 对外契约：一次任务的状态、结果和逐处清单；卡片在 cards.ts。
+ * document-assistant-shared 对外契约：一次任务的状态、结果和逐处清单；卡片在 cards.ts，读了多少在 reading.ts。
  * 规则见 docs/document-assistant/2026-12-23-document-assistant-spec.md。
  */
 
@@ -39,8 +40,8 @@ export interface AssistantDocument {
   libraryId: string | null;
   /** 只有 target 会被改；source 是查资料时读过的。 */
   role: "target" | "source";
-  /** 程序按实际读到的统计。unread 是读不出文字的地方有几处；complete 为 false 时不能给总数。 */
-  coverage: { read: number; total: number | null; complete: boolean; unread: number };
+  /** 正在读时，每读完一批就更新。 */
+  coverage: AssistantCoverage;
   /** 动手之前存下的历史版本。 */
   version: { savedAt: number; restorable: boolean } | null;
 }

@@ -911,6 +911,7 @@ export const TID_LIBRARY_DETAIL_SOURCE = "library-detail-source";
 export const TID_LIBRARY_DETAIL_STATE = "library-detail-state";
 export const TID_LIBRARY_DETAIL_ORGANIZE = "library-detail-organize";
 export const TID_LIBRARY_DETAIL_CONNECTIONS = "library-detail-connections";
+export const TID_LIBRARY_DETAIL_READ = "library-detail-read";
 export const TID_LIBRARY_DETAIL_OPEN_URL = "library-detail-open-url";
 export const TID_LIBRARY_DETAIL_ORIGINAL = "library-detail-original";
 export const TID_LIBRARY_DETAIL_REMOVE = "library-detail-remove";
@@ -956,6 +957,11 @@ export const TID_ASSISTANT_HISTORY = "assistant-history";
 /** 一段对话，动态后缀为对话 id */
 export const TID_ASSISTANT_THREAD = "assistant-thread";
 export const TID_ASSISTANT_NEW_THREAD = "assistant-new-thread";
+/** 开场；三个能直接问的问题 */
+export const TID_ASSISTANT_INTRO = "assistant-intro";
+export const TID_ASSISTANT_QUESTION = "assistant-question";
+export const TID_ASSISTANT_COVERAGE = "assistant-coverage";
+export const TID_ASSISTANT_UNFINISHED = "assistant-unfinished";
 export const TID_ASSISTANT_MESSAGE = "assistant-message";
 export const TID_ASSISTANT_ROWS = "assistant-rows";
 /** 底部一块：等用户处理的卡片、进度和输入框 */
@@ -1001,6 +1007,8 @@ export const TID_ASSISTANT_ADD_TO_LIBRARY = "assistant-add-to-library";
 export const TID_INBOX_OPEN = "inbox-sidebar-open";
 /** 收件箱页面根容器 */
 export const TID_INBOX_PAGE = "inbox-page";
+/** 第一次打开时开启收消息的引导；动态后缀为 account、reply 或 enable 加账号 id */
+export const TID_INBOX_SETUP = "inbox-setup";
 /** 页内标签，动态后缀为 messages / digests / conversations / rules / agents / settings */
 export const TID_INBOX_TAB = "inbox-tab";
 export const TID_INBOX_ACCOUNTS_OPEN = "inbox-accounts-open";
@@ -1113,7 +1121,8 @@ export const TID_COMPANY_SITE_WEBVIEW = "company-site-webview";
 export const TID_COMPANY_SITE_ADDRESS = "company-site-address";
 export const TID_COMPANY_SITE_HIDDEN_FROM_AI = "company-site-hidden-from-ai";
 export const TID_COMPANY_SITE_OPEN_EXTERNAL = "company-site-open-external";
-/** 进工作台的“放大编辑”；AI 改过以后的“刷新页面” */
+/** 进工作台的“AI 阅读”和“放大编辑”；AI 改过以后的“刷新页面” */
+export const TID_COMPANY_SITE_READ = "company-site-read";
 export const TID_COMPANY_SITE_OPEN_WORKBENCH = "company-site-open-workbench";
 export const TID_COMPANY_SITE_CHANGED = "company-site-changed";
 export const TID_COMPANY_SITE_NARROW_HINT = "company-site-narrow-hint";
@@ -1141,6 +1150,8 @@ export const TID_CONNECTIONS_ADD_SOURCE = "connections-add-source";
 export const TID_CONNECTIONS_ACCOUNT_EDITING = "connections-account-editing";
 export const TID_CONNECTIONS_ACCOUNT_MESSAGES = "connections-account-messages";
 export const TID_CONNECTIONS_OPEN_INBOX = "connections-open-inbox";
+/** 还没有授权的文档内容，动态后缀为账号 id，或“账号 id-授权 id” */
+export const TID_CONNECTIONS_OPTIONAL_GRANTS = "connections-optional-grants";
 /** 正在同步的来源，动态后缀为来源 id */
 export const TID_CONNECTIONS_SOURCE = "connections-source";
 export const TID_CONNECTIONS_SOURCE_MENU = "connections-source-menu";
@@ -1150,7 +1161,10 @@ export const TID_CONNECTIONS_DIALOG = "connections-dialog";
 export const TID_CONNECTIONS_GRANT = "connections-grant";
 export const TID_CONNECTIONS_GRANT_FEATURE = "connections-grant-feature";
 export const TID_CONNECTIONS_LOGIN_BEGIN = "connections-login-begin";
-/** 登录步骤，`data-step` 是 ConnectorLoginStep 的 kind；FIELD 的动态后缀为字段 key */
+/**
+ * 登录步骤，`data-step` 是 ConnectorLoginStep 的 kind；FIELD 的动态后缀为字段 key。LOGIN 加后缀：details 详细说明、
+ * scope 选择授权范围、progress 下载进度，change / choose / more / done 是成功后的下一步，diagnostics 复制诊断信息
+ */
 export const TID_CONNECTIONS_LOGIN = "connections-login";
 export const TID_CONNECTIONS_LOGIN_QR = "connections-login-qr";
 export const TID_CONNECTIONS_LOGIN_OPEN = "connections-login-open";

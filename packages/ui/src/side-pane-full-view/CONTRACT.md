@@ -7,7 +7,7 @@ Side Pane 完整视图：面板占满窗口，对话成为第一个 tab，并在
 - 唯一状态 owner 是 `useSidePaneFullView`，记录按 workspace + 对话 owner 存在 `taskSidePaneMemory`；侧栏、WorkspaceHeader、浮窗显隐都只读派生，不回写原有状态。
 - 对话区只有一个 `SessionPane` 实例；宿主只改变定位方式，不移动 DOM、不重新挂载，草稿与附件因此只有一份。
 - 不覆盖 react-resizable-panels 管理的 panel flex：库以各 panel 的 `offsetWidth` 之和作为 group 尺寸，压成 0 会让 resize 得到 NaN。完整视图通过面板外框 `absolute inset-0` 铺满 Group。
-- 完整视图占满的内容区两边还可以各放一栏（文档助手工作台），宿主 `docked` 形态按停靠占位定位；分档、停靠偏好和窄窗口下的展开状态都由 `model.ts` 从记录推出，调用方只传宽度档位，不自己改记录。
+- 完整视图占满的内容区两边还可以各放一栏（文档助手工作台），宿主 `docked` 形态按停靠占位定位；分档、停靠偏好和窄窗口下的展开状态都由 `model.ts` 从记录推出，调用方只传宽度档位，不自己改记录。进入时会话是开着还是收成圆按钮，由入口选 `WORKBENCH_READ_ENTER_STATE` 或 `WORKBENCH_EDIT_ENTER_STATE`，不看上次的记录。
 - controller 对象引用只在状态变化时更新，它会进入 memo 的 WorkspaceShellLayout。
 
 交集：

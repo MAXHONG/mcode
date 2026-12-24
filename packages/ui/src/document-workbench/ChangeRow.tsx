@@ -89,7 +89,7 @@ export function ChangeRow({
         {reason ? <p className="text-ui-sm break-words text-foreground-subtle">{reason}</p> : null}
         {change.issue ? (
           <p className="text-ui-sm break-words text-foreground-subtle">
-            <IssueNote issue={change.issue} />
+            <IssueNote issue={change.issue} connector={null} />
           </p>
         ) : null}
       </div>

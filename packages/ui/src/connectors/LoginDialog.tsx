@@ -15,30 +15,34 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog.js";
+import { toast } from "@/components/ui/toast.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { useConnections, usePending } from "./connectionsController.js";
 import { ConnectorIcon } from "./ConnectorIcon.js";
 import { useConnectorText } from "./connectorText.js";
-import { loginOutcome, type LoginOutcome } from "./connectorGrants.js";
+import { hasRemarks, loginOutcome, type LoginOutcome } from "./connectorGrants.js";
 import { canRetryLogin, isLoginOngoing, isOfficialLoginUrl } from "./connectorView.js";
 import { DialogScroll } from "./DialogScroll.js";
+import { IssueDiagnostics } from "./IssueDiagnostics.js";
 import { IssueText } from "./IssueText.js";
 import { LoginBrowserStep } from "./LoginBrowserStep.js";
 import { LoginConfirmStep } from "./LoginConfirmStep.js";
 import { LoginFormStep } from "./LoginFormStep.js";
+import { LoginIntro, LoginIntroActions, startsWithoutFacts } from "./LoginIntro.js";
 import { LoginCountdown } from "./LoginLink.js";
 import { LoginOfficialPage } from "./LoginOfficialPage.js";
+import { LoginOutcomeActions } from "./LoginOutcomeActions.js";
 import { LoginOutcomeText } from "./LoginOutcomeText.js";
 import { LoginScanStep } from "./LoginScanStep.js";
-import { OpenInboxButton } from "./OpenInboxButton.js";
+import { LoginWorkingStep } from "./LoginWorkingStep.js";
 import { useSignsInInApp } from "./useSignsInInApp.js";
 import { WaitingText } from "./WaitingText.js";
 
 /**
- * 窗口矮到放不下完整的说明和二维码。笔记本的 1366×768、缩放到 150% 的 1080p 都在里面，
+ * 窗口矮到、或窄到放不下完整的说明和二维码。笔记本的 1366×768、缩放到 150% 的 1080p 都在里面，
  * 1200×800 的默认窗口不在。
  */
-const SHORT_WINDOW = "(max-height: 48rem)";
+const SMALL_WINDOW = "(max-height: 48rem), (max-width: 40rem)";
 
 /** 一次登录当前要做的事。步骤由服务推进，这里只显示，关掉窗口登录照常继续。 */
 export function LoginDialog({
@@ -54,8 +58,9 @@ export function LoginDialog({
   const current = overview.logins.find((login) => login.id === initialLogin.id);
   const login = current ?? initialLogin;
   // 连接另一个账号，登录的却还是原来的人时，服务会并进原来的账号，要说清楚没有增加。
+  // 已经存下一项的，刚连上的账号也在概况里，分不出是不是原来就有的，不说。
   const [before] = useState(() =>
-    isLoginOngoing(initialLogin) && initialLogin.accountId === null
+    isLoginOngoing(initialLogin) && initialLogin.accountId === null && !initialLogin.connected
       ? overview.accounts.filter((account) => account.connectorId === connector.id)
       : [],
   );
@@ -70,11 +75,14 @@ export function LoginDialog({
   const name = text(connector.title);
   const inApp = useSignsInInApp(connector);
   // 弹窗按登录 id 挂载，几项授权之间一直有效；关掉窗口再回来就重新开始。
-  const [elsewhere, setElsewhere] = useState(false);
-  // null：按窗口高度决定。
+  // 系统浏览器正停在这一页的，再回来时还是请他去浏览器，不在这里另外打开一份。
+  const [elsewhere, setElsewhere] = useState(
+    initialLogin.step.kind === "browser" && initialLogin.step.continued === true,
+  );
+  // null：按窗口大小决定。
   const [chosenLarger, setChosenLarger] = useState<boolean | null>(null);
-  const short = useShortWindow();
-  const larger = chosenLarger ?? short;
+  const small = useSmallWindow();
+  const larger = chosenLarger ?? small;
   const pageStep =
     inApp &&
     (step.kind === "scan" || step.kind === "browser") &&
@@ -91,24 +99,25 @@ export function LoginDialog({
     step.kind === "browser" ||
     step.kind === "form" ||
     step.kind === "confirm";
+  const title = intl.formatMessage(
+    { id: login.accountId === null ? "connections.connect.title" : "connections.login.title" },
+    { name },
+  );
+  const introduced = isLoginOngoing(login) && startsWithoutFacts(connector, login);
+  const full = wide && larger;
 
   return (
     <>
       <DialogHeader>
         <DialogTitle className="flex items-center gap-2 pr-8">
           <ConnectorIcon icon={connector.icon} />
-          {titled
-            ? text(step.title)
-            : intl.formatMessage({ id: "connections.login.title" }, { name })}
+          {titled ? text(step.title) : title}
         </DialogTitle>
         {/* 放大以后位置都让给页面，说明只留一行。 */}
-        <DialogDescription
-          className={!titled ? "sr-only" : wide && larger ? "line-clamp-1" : undefined}
-        >
-          {titled
-            ? text(step.description)
-            : intl.formatMessage({ id: "connections.login.title" }, { name })}
+        <DialogDescription className={!titled ? "sr-only" : full ? "line-clamp-1" : undefined}>
+          {titled ? text(step.description) : title}
         </DialogDescription>
+        {introduced ? <LoginIntro connector={connector} login={login} larger={full} /> : null}
       </DialogHeader>
       <DialogScroll>
         <div
@@ -139,7 +148,7 @@ export function LoginDialog({
               step={pageStep}
               addsAccount={before.length > 0}
               larger={larger}
-              onToggleLarger={() => setChosenLarger(larger === short ? !short : null)}
+              onToggleLarger={() => setChosenLarger(larger === small ? !small : null)}
               onElsewhere={() => setElsewhere(true)}
             />
           ) : step.kind === "scan" ? (
@@ -155,14 +164,11 @@ export function LoginDialog({
           ) : step.kind === "confirm" ? (
             <LoginConfirmStep key={step.description["en-US"]} loginId={login.id} step={step} />
           ) : step.kind === "working" ? (
-            <WaitingText className="grow justify-center py-10">
-              {intl.formatMessage({ id: "connections.login.working" })}
-            </WaitingText>
+            <LoginWorkingStep step={step} connected={login.connected === true} />
           ) : outcome ? (
             <div className="flex items-start gap-2">
               <CircleCheckIcon className="mt-1 size-4 shrink-0 text-success" aria-hidden="true" />
-              <div className="min-w-0 break-words">
-                {intl.formatMessage({ id: "connections.login.succeeded" })}
+              <div className="min-w-0 flex-1 break-words">
                 <LoginOutcomeText connector={connector} outcome={outcome} />
               </div>
             </div>
@@ -172,8 +178,9 @@ export function LoginDialog({
                 className="mt-1 size-4 shrink-0 text-destructive"
                 aria-hidden="true"
               />
-              <div className="min-w-0 break-words">
+              <div className="min-w-0 flex-1 break-words">
                 <IssueText issue={step.issue} />
+                <IssueDiagnostics connectorId={connector.id} issue={step.issue} />
               </div>
             </div>
           ) : null}
@@ -184,6 +191,7 @@ export function LoginDialog({
         login={login}
         outcome={outcome}
         pageExpiresAt={pageStep && showsPage ? pageStep.expiresAt : null}
+        introActions={introduced && full}
       />
     </>
   );
@@ -194,15 +202,18 @@ function LoginFooter({
   login,
   outcome,
   pageExpiresAt,
+  introActions,
 }: {
   connector: ConnectorDescriptor;
   login: ConnectorLogin;
   outcome: LoginOutcome | null;
   /** 正显示着官方页面时，这一步什么时候过期；位置要留给页面，所以和按钮放在一行。 */
   pageExpiresAt: number | null;
+  /** 页面放大时上面没有地方，“详细说明”和“选择授权范围”放到这里。 */
+  introActions: boolean;
 }) {
   const { intl } = useMcodeIntl();
-  const { close, beginLogin, dismissLogin, onOpenInbox } = useConnections();
+  const { close, beginLogin, dismissLogin } = useConnections();
   const [pending, track] = usePending();
   const dismiss = () => {
     close();
@@ -210,6 +221,12 @@ function LoginFooter({
   };
 
   if (isLoginOngoing(login)) {
+    const cancel = () => {
+      dismiss();
+      // 已经存下的照常用，不说一声会让人以为全取消了。
+      if (login.connected)
+        toast(intl.formatMessage({ id: "connections.login.stopped" }), { variant: "success" });
+    };
     return (
       <DialogFooter className="flex-col items-stretch sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 text-ui-sm text-foreground-subtle">
@@ -221,28 +238,35 @@ function LoginFooter({
               <LoginCountdown expiresAt={pageExpiresAt} />
             </div>
           )}
-          {intl.formatMessage({ id: "connections.login.closeHint" })}
+          {/* 页面放大时只留一行，折行会挤掉半个二维码。 */}
+          <p className={cn(introActions && "line-clamp-1")}>
+            {intl.formatMessage({
+              id: login.connected ? "connections.login.savedHint" : "connections.login.closeHint",
+            })}
+          </p>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="lg"
-          data-testid={TID_CONNECTIONS_LOGIN_CANCEL}
-          onClick={dismiss}
-        >
-          {intl.formatMessage({ id: "connections.login.cancel" })}
-        </Button>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+          {introActions ? <LoginIntroActions connector={connector} login={login} /> : null}
+          <Button
+            type="button"
+            variant="outline"
+            size="lg"
+            className="max-sm:grow"
+            data-testid={TID_CONNECTIONS_LOGIN_CANCEL}
+            onClick={cancel}
+          >
+            {intl.formatMessage({
+              id: login.connected ? "connections.login.stop" : "connections.login.cancel",
+            })}
+          </Button>
+        </div>
       </DialogFooter>
     );
   }
   if (outcome) {
-    const toInbox = onOpenInbox !== null && outcome.openInbox;
     return (
       <DialogFooter>
-        <Button type="button" variant={toInbox ? "outline" : "default"} size="lg" onClick={dismiss}>
-          {intl.formatMessage({ id: "common.gotIt" })}
-        </Button>
-        {toInbox ? <OpenInboxButton size="lg" onBeforeOpen={dismiss} /> : null}
+        <LoginOutcomeActions connector={connector} loginId={login.id} outcome={outcome} size="lg" />
       </DialogFooter>
     );
   }
@@ -281,12 +305,12 @@ function LoginFooter({
   );
 }
 
-function useShortWindow(): boolean {
-  return useSyncExternalStore(subscribeShortWindow, () => matchMedia(SHORT_WINDOW).matches);
+function useSmallWindow(): boolean {
+  return useSyncExternalStore(subscribeSmallWindow, () => matchMedia(SMALL_WINDOW).matches);
 }
 
-function subscribeShortWindow(onChange: () => void): () => void {
-  const query = matchMedia(SHORT_WINDOW);
+function subscribeSmallWindow(onChange: () => void): () => void {
+  const query = matchMedia(SMALL_WINDOW);
   query.addEventListener("change", onChange);
   return () => query.removeEventListener("change", onChange);
 }
@@ -300,7 +324,10 @@ function useCloseWhenGone(current: ConnectorLogin | undefined, close: () => void
   }, [close, current]);
 }
 
-/** 授权了文档、还没有选过知识库时，登录成功后直接去选；其他情况留在结果上。 */
+/**
+ * 授权了文档、又没有替他选好知识库的（插件带来的连接器都是），登录成功后直接去选。
+ * 自动选过的留在结果上；还有别的要告诉用户时也留下，结果里有去选的按钮。
+ */
 function useContinueToSources(
   connector: ConnectorDescriptor,
   login: ConnectorLogin,
@@ -310,9 +337,10 @@ function useContinueToSources(
   const continued = useRef(false);
   const accountId = login.step.kind === "succeeded" ? login.step.accountId : null;
   useEffect(() => {
-    if (!accountId || !outcome?.chooseSources || continued.current) return;
+    if (!accountId || !outcome?.chooseSources || outcome.sources || continued.current) return;
+    if (hasRemarks(outcome)) return;
     continued.current = true;
-    show({ kind: "sources", connector, accountId, outcome });
+    show({ kind: "sources", connector, accountId, purpose: "first" });
     void dismissLogin(login.id);
   }, [accountId, connector, dismissLogin, login.id, outcome, show]);
 }

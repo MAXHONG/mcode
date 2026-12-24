@@ -17,7 +17,8 @@ import { AccountNotices } from "./AccountNotices.js";
 import { useConnections, usePending } from "./connectionsController.js";
 import { usesDocuments } from "./connectorGrants.js";
 import { useAccountName, useConnectorFormats, type ConnectorFormats } from "./connectorText.js";
-import { isHeldByPlatform, isSignedOutByUser } from "./connectorView.js";
+import { isHeldByPlatform, isSignedOutByUser, isSigningIn } from "./connectorView.js";
+import { OptionalGrants } from "./OptionalGrants.js";
 import { SourceRow } from "./SourceRow.js";
 
 /** 一个已连接的账号：状态、需要处理的事、正在同步的来源、能不能改文档、收消息的情况。 */
@@ -29,7 +30,7 @@ export function AccountPanel({
   account: ConnectorAccount;
 }) {
   const { intl } = useMcodeIntl();
-  const { show, run } = useConnections();
+  const { overview, show, run } = useConnections();
   const [pending, track] = usePending();
   const formats = useConnectorFormats();
   const text = (id: string, values?: Record<string, string>) =>
@@ -38,10 +39,12 @@ export function AccountPanel({
   const name = useAccountName()(account);
   const usable = connector !== null && account.signedIn;
   const documents = usesDocuments(connector, account);
+  // 第一次登录到一半，知识库等一下就自动选好，不催着去选。
+  const choosing = account.sources.length === 0 && isSigningIn(overview, account.connectorId);
   const syncBlocked =
     !usable || account.paused || account.syncing || pending || isHeldByPlatform(account);
   const chooseSources = () => {
-    if (connector) show({ kind: "sources", connector, accountId: account.id, outcome: null });
+    if (connector) show({ kind: "sources", connector, accountId: account.id, purpose: "add" });
   };
 
   return (
@@ -105,7 +108,7 @@ export function AccountPanel({
         </ul>
       ) : null}
 
-      {usable && documents ? (
+      {usable && documents && !choosing ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           {account.sources.length === 0 ? (
             <span className="text-ui-sm text-foreground-subtle">{text("source.none")}</span>
@@ -121,6 +124,8 @@ export function AccountPanel({
           </Button>
         </div>
       ) : null}
+
+      {usable && documents ? <OptionalGrants connector={connector} account={account} /> : null}
 
       {usable && documents && connector.capabilities.documents?.editing ? (
         <AccountEditing connector={connector} account={account} />

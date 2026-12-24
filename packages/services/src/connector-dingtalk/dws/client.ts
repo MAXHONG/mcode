@@ -84,9 +84,9 @@ export class DwsClient {
   }
 
   /** 找到或装好官方工具，返回可执行文件的位置。随 Mcode 更新换了版本时，会话里也会走到这里。 */
-  async executable(): Promise<string> {
+  async executable(onProgress?: (ratio: number) => void): Promise<string> {
     this.installing ??= this.dwsTool()
-      .install(this.context.signal)
+      .install(this.context.signal, onProgress)
       .finally(() => (this.installing = null));
     return this.installing;
   }

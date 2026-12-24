@@ -30,6 +30,8 @@ export interface ParsedTableRow {
   cells: string[];
   /** 在 Excel 里是隐藏的行；内容照常读取。 */
   hidden?: boolean;
+  /** 列号 → 表里存的数。只列和 cells 里显示的不是同一个数的，合计和比大小用它。 */
+  raw?: Readonly<Record<number, number>>;
 }
 
 export interface ParsedTable {

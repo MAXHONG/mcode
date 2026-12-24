@@ -91,7 +91,7 @@ export class ToolCaller {
   private strikes = 0;
 
   constructor(
-    private readonly context: ConnectorSessionContext,
+    private readonly context: Omit<ConnectorSessionContext, "accountId">,
     private readonly mcpOrigin: string,
     delay = realDelay,
   ) {

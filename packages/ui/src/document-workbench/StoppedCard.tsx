@@ -13,6 +13,7 @@ import { libraryIssueText } from "@/library/index.js";
 import { AgreedPlan } from "./AgreedPlan.js";
 import { CARD_FOCUS_CLASS } from "./cardFocus.js";
 import { ChangesDialog, type ChangesFilter } from "./ChangesDialog.js";
+import { ReadingNote } from "./ReadingNote.js";
 import { ResultActions, resultHeadline, UndoNotes } from "./ResultCard.js";
 import { UnsureChanges } from "./UnsureChanges.js";
 import type { TaskActions } from "./useTaskActions.js";
@@ -24,6 +25,7 @@ export function StoppedCard({
   task,
   stop,
   actions,
+  connector,
   onSignIn,
   onChooseModel,
   onOpenDocument,
@@ -32,6 +34,8 @@ export function StoppedCard({
   task: AssistantTask;
   stop: AssistantStop;
   actions: TaskActions;
+  /** 停住的那一篇在哪个产品里；不知道时为 null。 */
+  connector: string | null;
   /** 停住是因为登录过期时，去重新登录；不知道是哪个账号时为 null。 */
   onSignIn: (() => void) | null;
   onChooseModel(): void;
@@ -56,6 +60,9 @@ export function StoppedCard({
     : (task.plan?.items ?? []).flatMap((item) =>
         item.applied > 0 ? [did(item, item.applied)] : [],
       );
+  // 还在读的时候停住的：写明读到了哪里。
+  const partlyRead =
+    planned === 0 ? task.documents.filter(({ coverage }) => coverage.read > 0) : [];
   const signedOut = stop.reason === "connector" && stop.issue.code === "signed-out";
   return (
     <section
@@ -71,11 +78,14 @@ export function StoppedCard({
         <h3 className="text-ui-base font-medium break-words text-foreground">
           {text(task.undoing ? "stopped.undoing" : `stopped.${stop.reason}`)}
         </h3>
-        <StopReason stop={stop} />
+        <StopReason stop={stop} connector={connector} />
         {progress.length > 0 ? (
           <p className="text-ui-sm break-words text-foreground-subtle">{progress.join(" · ")}</p>
         ) : null}
       </div>
+      {partlyRead.map(({ number, title, coverage }) => (
+        <ReadingNote key={number} title={title} coverage={coverage} />
+      ))}
       {(task.result?.counts.unknown ?? 0) > 0 ? (
         <UnsureChanges task={task} actions={actions} onOpenDocument={onOpenDocument} />
       ) : null}
@@ -141,7 +151,7 @@ export function StoppedCard({
   );
 }
 
-function StopReason({ stop }: { stop: AssistantStop }) {
+function StopReason({ stop, connector }: { stop: AssistantStop; connector: string | null }) {
   const { intl } = useMcodeIntl();
   const { text, title } = useWorkbenchText();
   if (stop.reason === "connector") {
@@ -153,7 +163,7 @@ function StopReason({ stop }: { stop: AssistantStop }) {
             title: stop.document ? title(stop.document) : text("stopped.thisDocument"),
           })}
         </span>
-        <IssueNote issue={issue} />
+        <IssueNote issue={issue} connector={connector} />
       </p>
     );
   }

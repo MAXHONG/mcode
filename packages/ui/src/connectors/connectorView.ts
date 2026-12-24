@@ -46,18 +46,24 @@ export function isSignedOutByUser(account: ConnectorAccount): boolean {
   return !account.signedIn && account.issue === null;
 }
 
-/** 登录失败后再试一次有没有用。官方工具没有这个系统的版本时，在这台电脑上试多少次都一样。 */
+/** 官方工具没有这个系统的版本：在这台电脑上试多少次都一样。 */
+export function isToolUnsupported({ code, detail }: ConnectorIssue): boolean {
+  return code === "tool-unavailable" && detail === "unsupported";
+}
+
+/** 登录失败后再试一次有没有用。 */
 export function canRetryLogin({ step }: ConnectorLogin): boolean {
-  return !(
-    step.kind === "failed" &&
-    step.issue.code === "tool-unavailable" &&
-    step.issue.detail === "unsupported"
-  );
+  return !(step.kind === "failed" && isToolUnsupported(step.issue));
 }
 
 /** 用户还需要做点什么或等一下的登录；其他两种已经结束。 */
 export function isLoginOngoing(login: ConnectorLogin): boolean {
   return login.step.kind !== "succeeded" && login.step.kind !== "failed";
+}
+
+/** 这个连接器正在登录：账号登录到一半就会出现，这时缺的多半马上就补上。 */
+export function isSigningIn({ logins }: ConnectorsOverview, connectorId: string): boolean {
+  return logins.some((login) => login.connectorId === connectorId && isLoginOngoing(login));
 }
 
 export function isWebUrl(value: string): boolean {

@@ -4,6 +4,7 @@ import {
   ExternalLinkIcon,
   EyeOffIcon,
   RefreshCwIcon,
+  SparklesIcon,
 } from "lucide-react";
 import {
   TID_COMPANY_SITE_ADDRESS,
@@ -11,6 +12,7 @@ import {
   TID_COMPANY_SITE_HIDDEN_FROM_AI,
   TID_COMPANY_SITE_OPEN_EXTERNAL,
   TID_COMPANY_SITE_OPEN_WORKBENCH,
+  TID_COMPANY_SITE_READ,
 } from "@mcode/shared/test-ids";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
@@ -19,6 +21,7 @@ import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PanelIconButton } from "@/panel-kit/index.js";
 import { describeCompanySiteUrl } from "./companySitePage.js";
+import type { CompanySiteWorkbenchEntry } from "./contract.js";
 
 export function CompanySiteToolbar({
   url,
@@ -30,6 +33,7 @@ export function CompanySiteToolbar({
   onReload,
   onOpenExternal,
   onOpenWorkbench,
+  canRead,
   changedByAi,
 }: {
   url: string;
@@ -40,26 +44,32 @@ export function CompanySiteToolbar({
   onGoForward: () => void;
   onReload: () => void;
   onOpenExternal: () => void;
-  onOpenWorkbench?: () => void;
+  onOpenWorkbench?: (entry: CompanySiteWorkbenchEntry) => void;
+  /** 文档助手能从官方接口读这个网站的文档。 */
+  canRead: boolean;
   changedByAi: boolean;
 }) {
   const { intl } = useMcodeIntl();
   const text = (id: string) => intl.formatMessage({ id });
-  const hiddenFromAiHint = text("companySites.hiddenFromAiHint");
+  const hiddenFromAiHint = text(
+    canRead ? "companySites.readsDocumentHint" : "companySites.hiddenFromAiHint",
+  );
   const changedHint = text("companySites.changedByAi");
   const { insecure, host, path } = describeCompanySiteUrl(url);
   return (
-    <div className="flex h-12 shrink-0 items-center gap-2 px-3">
+    <div className="flex h-12 shrink-0 items-center gap-1 px-2 @min-[30rem]/company-site:gap-2 @min-[30rem]/company-site:px-3">
       <PanelIconButton
         label={text("browser.back")}
         icon={ChevronLeftIcon}
         disabled={!canGoBack}
         onClick={onGoBack}
       />
+      {/* 窄的时候，点了没有用的“前进”先让出位置。 */}
       <PanelIconButton
         label={text("browser.forward")}
         icon={ChevronRightIcon}
         disabled={!canGoForward}
+        className={canGoForward ? undefined : "hidden @min-[30rem]/company-site:inline-flex"}
         onClick={onGoForward}
       />
       {/* 不自动刷新：用户可能正在网页里打字。 */}
@@ -91,7 +101,7 @@ export function CompanySiteToolbar({
       </span>
       {/* 只显示、不能输入：这里保存着公司登录，不当普通浏览器用。窄的时候先收起两边的字，域名要一直看得到。 */}
       <div
-        className="flex h-8 min-w-0 flex-1 items-center justify-center gap-2 rounded-full border border-border bg-surface px-3 text-ui-base text-foreground"
+        className="flex h-8 min-w-0 flex-1 items-center justify-center gap-2 rounded-full border border-border bg-surface px-2 text-ui-base text-foreground @min-[30rem]/company-site:px-3"
         title={url}
         data-testid={TID_COMPANY_SITE_ADDRESS}
       >
@@ -115,9 +125,12 @@ export function CompanySiteToolbar({
           data-testid={TID_COMPANY_SITE_HIDDEN_FROM_AI}
         >
           <EyeOffIcon className="size-3.5" aria-hidden="true" />
-          <span className="hidden @min-[46rem]/company-site:inline">
-            {text("companySites.hiddenFromAi")}
-          </span>
+          {/* 和“AI 阅读”并排写着像是自相矛盾，这时只留图标，两件事在提示里说清楚。 */}
+          {canRead ? null : (
+            <span className="hidden @min-[46rem]/company-site:inline">
+              {text("companySites.hiddenFromAi")}
+            </span>
+          )}
         </span>
       </ControlHintTooltip>
       <PanelIconButton
@@ -126,22 +139,31 @@ export function CompanySiteToolbar({
         onClick={onOpenExternal}
         data-testid={TID_COMPANY_SITE_OPEN_EXTERNAL}
       />
-      {onOpenWorkbench ? (
-        <ControlHintTooltip title={text("companySites.openWorkbenchHint")} align="end">
+      {onOpenWorkbench && canRead ? (
+        <ControlHintTooltip title={text("companySites.readHint")} align="end">
           <Button
             type="button"
             variant="outline"
             className="shrink-0"
-            aria-label={text("companySites.openWorkbench")}
-            data-testid={TID_COMPANY_SITE_OPEN_WORKBENCH}
-            onClick={onOpenWorkbench}
+            aria-label={text("companySites.read")}
+            data-testid={TID_COMPANY_SITE_READ}
+            onClick={() => onOpenWorkbench("read")}
           >
-            <PanelFullViewEnter className="size-4" aria-hidden="true" />
-            <span className="hidden @min-[30rem]/company-site:inline">
-              {text("companySites.openWorkbench")}
+            <SparklesIcon className="size-4" aria-hidden="true" />
+            {/* 默认窗口里网页这一栏约 414 像素宽，这时字也要在：光一个图标看不出是干什么的。 */}
+            <span className="hidden @min-[25rem]/company-site:inline">
+              {text("companySites.read")}
             </span>
           </Button>
         </ControlHintTooltip>
+      ) : null}
+      {onOpenWorkbench ? (
+        <PanelIconButton
+          label={text("companySites.openWorkbench")}
+          icon={PanelFullViewEnter}
+          data-testid={TID_COMPANY_SITE_OPEN_WORKBENCH}
+          onClick={() => onOpenWorkbench("edit")}
+        />
       ) : null}
     </div>
   );

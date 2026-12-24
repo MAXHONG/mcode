@@ -37,6 +37,7 @@ export function TaskDock(props: TaskDockProps) {
         task={task}
         stop={task.stop}
         actions={actions}
+        connector={account?.connectorId ?? null}
         onSignIn={account ? () => props.onSignIn(account) : null}
         onChooseModel={props.onChooseModel}
         onOpenDocument={props.onOpenDocument}

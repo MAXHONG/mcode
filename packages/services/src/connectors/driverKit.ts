@@ -108,9 +108,11 @@ export async function requestBytes(
     signal: AbortSignal;
     timeoutMs: number;
     maxBytes: number;
+    /** 一共收到了多少字节，每收到一块调用一次。 */
+    onProgress?(received: number): void;
   },
 ): Promise<{ status: number; headers: Headers; body: Uint8Array }> {
-  const { signal, timeoutMs, maxBytes, ...rest } = init;
+  const { signal, timeoutMs, maxBytes, onProgress, ...rest } = init;
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
   try {
     const response = await fetchImpl(url, { redirect: "error", ...rest, signal: deadline });
@@ -121,7 +123,7 @@ export async function requestBytes(
     return {
       status: response.status,
       headers: response.headers,
-      body: await readLimited(response, maxBytes),
+      body: await readLimited(response, maxBytes, onProgress),
     };
   } catch (error) {
     if (signal.aborted) throw signal.reason;
@@ -130,7 +132,11 @@ export async function requestBytes(
   }
 }
 
-async function readLimited(response: Response, maxBytes: number): Promise<Uint8Array> {
+async function readLimited(
+  response: Response,
+  maxBytes: number,
+  onProgress?: (received: number) => void,
+): Promise<Uint8Array> {
   if (!response.body) return new Uint8Array();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -138,6 +144,7 @@ async function readLimited(response: Response, maxBytes: number): Promise<Uint8A
     size += chunk.byteLength;
     if (size > maxBytes) throw new ConnectorError("document-too-large");
     chunks.push(chunk);
+    onProgress?.(size);
   }
   const body = new Uint8Array(size);
   let offset = 0;

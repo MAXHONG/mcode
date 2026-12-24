@@ -1,18 +1,13 @@
 import type { ReactNode } from "react";
 import { FileTextIcon, TriangleAlertIcon, XIcon } from "lucide-react";
-import type { AssistantDocument, AssistantPage, AssistantTask } from "@mcode/shared";
+import type { AssistantDocument, AssistantTask } from "@mcode/shared";
 import { TID_ASSISTANT_PAGE } from "@mcode/shared/test-ids";
+import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
 import { Spinner } from "@/components/ui/spinner.js";
-import {
-  useConnectorAccountName,
-  useConnectorsSummary,
-  type ConnectorSignInRequest,
-} from "@/connectors/index.js";
-import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import type { PageDocument } from "./assistantPages.js";
+import type { PageNotice } from "./pageNotice.js";
 import type { WorkbenchMention } from "./workbenchMemory.js";
-import { IssueNote } from "./IssueNote.js";
 import { useWorkbenchText } from "./workbenchText.js";
 
 /** 任务里已经有网页这一篇了。 */
@@ -32,17 +27,19 @@ export function targetsOf(task: AssistantTask | null): AssistantDocument[] {
 /** 输入框上方的一行：这句话会用在哪几篇上，网页里的那一篇能不能处理。 */
 export function PageStrip({
   page,
-  opening,
+  notice,
+  noticeClassName,
   task,
   usesPage,
   mentions,
   onUsePage,
   onRemoveMention,
-  onSignIn,
 }: {
   page: PageDocument;
-  /** 旁边开着网页，但还没有打开好，或停在登录页。 */
-  opening: boolean;
+  /** 网页里没有能问的文档时的原因和下一步。 */
+  notice: PageNotice | null;
+  /** 开场已经写着的时候，这里不再说一遍。 */
+  noticeClassName: string | undefined;
   /** 还没做完的任务；说的话会接在它后面。 */
   task: AssistantTask | null;
   /** 这句话会带上网页里的这一篇。 */
@@ -50,9 +47,7 @@ export function PageStrip({
   mentions: readonly WorkbenchMention[];
   onUsePage(use: boolean): void;
   onRemoveMention(libraryId: string): void;
-  onSignIn(request: ConnectorSignInRequest): void;
 }) {
-  const { intl } = useMcodeIntl();
   const { text, title, list } = useWorkbenchText();
   const targets = targetsOf(task);
   const current = page.ready?.document ?? null;
@@ -113,90 +108,21 @@ export function PageStrip({
       {page.ready?.canEdit === "no" && (chosen || inTask) ? (
         <Line warning>{text("page.readOnly")}</Line>
       ) : null}
-      {page.status === "none" && !hasFirstLine ? (
-        <Line>{text(opening ? "page.opening" : "page.none")}</Line>
-      ) : null}
-      {page.status === "loading" ? (
-        <Line icon={<Spinner className="size-3" role={undefined} aria-hidden="true" />}>
-          {text("page.recognizing")}
-        </Line>
-      ) : null}
-      {page.status === "failed" ? (
+      {notice && !(page.status === "none" && hasFirstLine) ? (
         <Line
-          warning
-          action={
-            <Button type="button" variant="outline" size="sm" onClick={() => void page.refresh()}>
-              {intl.formatMessage({ id: "common.retry" })}
-            </Button>
+          className={noticeClassName}
+          icon={
+            notice.tone === "loading" ? (
+              <Spinner className="size-3" role={undefined} aria-hidden="true" />
+            ) : undefined
           }
+          warning={notice.tone === "warning"}
+          action={notice.action}
         >
-          {text("page.failed")}
+          {notice.message}
         </Line>
-      ) : null}
-      {page.page && page.page.state !== "ready" ? (
-        <UnreadyPage page={page.page} document={page} onSignIn={onSignIn} />
       ) : null}
     </div>
-  );
-}
-
-function UnreadyPage({
-  page,
-  document,
-  onSignIn,
-}: {
-  page: Exclude<AssistantPage, { state: "ready" }>;
-  document: PageDocument;
-  onSignIn(request: ConnectorSignInRequest): void;
-}) {
-  const { text } = useWorkbenchText();
-  const accountName = useConnectorAccountName();
-  const { nameOf } = useConnectorsSummary();
-  if (page.state === "choose-account") {
-    return (
-      <div className="flex min-w-0 flex-col gap-1.5" role="group" aria-label={text("page.choose")}>
-        <Line>{text("page.choose")}</Line>
-        <div className="flex min-w-0 flex-wrap gap-1.5">
-          {page.accountIds.map((accountId) => (
-            <Button
-              key={accountId}
-              type="button"
-              variant="outline"
-              className="max-w-full"
-              disabled={document.choosing}
-              onClick={() => void document.chooseAccount(accountId)}
-            >
-              <span className="truncate">
-                {accountName(accountId)?.full ?? text("page.unknownAccount")}
-              </span>
-            </Button>
-          ))}
-        </div>
-      </div>
-    );
-  }
-  const { connector, issue } = page;
-  const signIn =
-    connector !== null && (page.reason === "not-connected" || issue?.code === "signed-out")
-      ? () => onSignIn({ connectorId: connector, accountId: null, grants: null })
-      : null;
-  return (
-    <Line
-      warning={page.reason !== "not-a-document"}
-      action={
-        signIn ? (
-          <Button type="button" variant="outline" size="sm" onClick={signIn}>
-            {text("signIn.action")}
-          </Button>
-        ) : null
-      }
-    >
-      {page.reason === "failed" && issue ? (
-        <IssueNote issue={issue} />
-      ) : (
-        text(`page.reason.${page.reason}`, { product: connector ? nameOf(connector) : "" })
-      )}
-    </Line>
   );
 }
 
@@ -204,20 +130,22 @@ function Line({
   icon,
   warning = false,
   action,
+  className,
   children,
 }: {
   icon?: ReactNode;
   warning?: boolean;
+  className?: string;
   action?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <div
-      className={
-        warning
-          ? "flex min-w-0 items-start gap-1.5 text-warning-surface-foreground"
-          : "flex min-w-0 items-start gap-1.5 text-foreground-subtle"
-      }
+      className={cn(
+        "flex min-w-0 flex-wrap items-start gap-1.5",
+        warning ? "text-warning-surface-foreground" : "text-foreground-subtle",
+        className,
+      )}
     >
       <span className="mt-1 shrink-0" aria-hidden="true">
         {icon ??
@@ -227,7 +155,7 @@ function Line({
             <FileTextIcon className="size-3" />
           ))}
       </span>
-      <span className="min-w-0 flex-1 break-words">{children}</span>
+      <span className="min-w-40 flex-1 break-words">{children}</span>
       {action}
     </div>
   );

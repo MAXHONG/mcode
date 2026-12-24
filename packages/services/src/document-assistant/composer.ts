@@ -87,7 +87,7 @@ export class Composer {
     await runToolLoop<true>(session, messages, {
       tools: batch.tools,
       thinking: "least",
-      run: async (name, input, maxChars) => {
+      run: async (name, input, { maxChars }) => {
         if (name === "read_document" || name === "find_rows")
           return { text: await toolbox.run(name, input, maxChars) };
         tries += 1;

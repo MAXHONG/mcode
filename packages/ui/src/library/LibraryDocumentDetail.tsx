@@ -36,6 +36,7 @@ export function LibraryDocumentDetail({
   onBack,
   onOpenModels,
   onOpenOriginal,
+  renderRead,
   renderAiChanges,
 }: {
   documentId: string;
@@ -45,6 +46,7 @@ export function LibraryDocumentDetail({
   onBack: () => void;
   onOpenModels: () => void;
   onOpenOriginal: (target: LibraryOriginalTarget) => void;
+  renderRead: LibraryPageProps["renderRead"];
   renderAiChanges: LibraryPageProps["renderAiChanges"];
 }) {
   const { intl } = useMcodeIntl();
@@ -165,6 +167,7 @@ export function LibraryDocumentDetail({
             document={document}
             openUrlLabel={links.urlLabel(document)}
             canOpenFile={links.canOpenFile(document)}
+            readButton={renderRead?.(document)}
             onOpenOriginal={() => onOpenOriginal({ documentId, anchor: null })}
             onOpenFile={() => void links.openFile(document.sourcePath!)}
             onOpenUrl={() => links.openUrl(document.sourceUrl!)}

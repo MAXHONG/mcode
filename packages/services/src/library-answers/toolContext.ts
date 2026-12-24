@@ -67,7 +67,7 @@ const STATE_NOTES: Readonly<Record<LibrarySourceState, string>> = {
   current: "",
   changed: "（原文有更新，还没重新整理）",
   missing: "（找不到原文）",
-  "no-access": "（没有权限读）",
+  "no-access": "（现在读不到）",
   detached: "（已停止同步，内容可能不是最新的）",
 };
 

@@ -113,3 +113,9 @@ const RELEASES: readonly DwsRelease[] = [
 export function releaseFor(platform: string): DwsRelease | null {
   return RELEASES.find((release) => release.platform === platform) ?? null;
 }
+
+/** 这台电脑要下载多少兆，写给用户看；官方没有这个系统的版本时为 null。 */
+export function toolMegabytes(): number | null {
+  const release = releaseFor(`${process.platform}-${process.arch}`);
+  return release && Math.round(release.archive.bytes / 1e6);
+}

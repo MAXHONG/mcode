@@ -18,10 +18,13 @@ const url = z.url({ protocol: /^https?$/u }).max(4_000);
 
 export const threadSchema: z.ZodType<{ threadId: string }> = z.strictObject({ threadId: id });
 
-export const listThreadsSchema: z.ZodType<{ libraryId?: string; limit: number }> = z.strictObject({
-  libraryId: id.optional(),
-  limit: z.int().min(1).max(200),
-});
+export const listThreadsSchema: z.ZodType<{ libraryId?: string; url?: string; limit: number }> =
+  z.strictObject({
+    libraryId: id.optional(),
+    // 和 pageSchema 一样，网页停在哪里都会来问。
+    url: z.string().max(20_000).optional(),
+    limit: z.int().min(1).max(200),
+  });
 
 export const sendSchema: z.ZodType<AssistantSendInput> = z.strictObject({
   requestId: id,

@@ -1,6 +1,13 @@
 import type { LibraryDocument } from "@mcode/shared";
 import { withAbort } from "./abort.js";
-import { clipText, dateText, EntryList, listText, oneLine } from "./resultText.js";
+import {
+  ASK_TO_AUTHORIZE,
+  clipText,
+  dateText,
+  EntryList,
+  listText,
+  oneLine,
+} from "./resultText.js";
 import {
   type AnswerToolContext,
   compose,
@@ -137,6 +144,7 @@ export async function findDocuments(
     ];
     if (!entries.add(lines.join("\n"), () => registry.documentLabel(document))) break;
   }
+  const refused = result.noAccess - result.unauthorized;
   const notes = [
     pageNote("文档", { total: result.total, start, shown: entries.count }),
     ...(result.unknown > 0
@@ -144,9 +152,14 @@ export async function findDocuments(
           `另有 ${result.unknown} 份符合其他条件，但卡片上没有写日期、部门或类型，没有算进去；去掉相应的条件再查可以看到。`,
         ]
       : []),
-    ...(start === 0 && result.noAccess > 0
+    ...(start === 0 && refused > 0
       ? [
-          `另有 ${result.noAccess} 份在线文档的标题符合，但没有权限读，没有列出，内容也没有算进去。回答时要说明，不能当作没有。`,
+          `另有 ${refused} 份在线文档的标题符合，但没有权限读，没有列出，内容也没有算进去。回答时要说明，不能当作没有。`,
+        ]
+      : []),
+    ...(start === 0 && result.unauthorized > 0
+      ? [
+          `另有 ${result.unauthorized} 份在线文档的标题符合，但用户还没有授权 Mcode 读取，没有列出，内容也没有算进去。${ASK_TO_AUTHORIZE}`,
         ]
       : []),
   ];
@@ -269,7 +282,7 @@ function statusText(document: LibraryDocument): string {
   }[document.status];
   if (document.sourceState === "missing") return `${status}，找不到原文`;
   if (document.sourceState === "changed") return `${status}，原文有更新`;
-  if (document.sourceState === "no-access") return `${status}，没有权限读`;
+  if (document.sourceState === "no-access") return `${status}，现在读不到`;
   if (document.sourceState === "detached") return `${status}，已停止同步`;
   return status;
 }

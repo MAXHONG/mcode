@@ -9,11 +9,13 @@ import { Button } from "@/components/ui/button.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PanelNotice } from "@/panel-kit/index.js";
 import { useConnections, usePending } from "./connectionsController.js";
+import { useConnectorText } from "./connectorText.js";
 import { loginOutcome } from "./connectorGrants.js";
 import { canRetryLogin } from "./connectorView.js";
+import { IssueDiagnostics } from "./IssueDiagnostics.js";
 import { IssueText } from "./IssueText.js";
+import { LoginOutcomeActions } from "./LoginOutcomeActions.js";
 import { LoginOutcomeText } from "./LoginOutcomeText.js";
-import { OpenInboxButton } from "./OpenInboxButton.js";
 
 /** 登录弹窗关掉之后，登录还在继续或已经有结果时，在卡片上接着显示。 */
 export function LoginNotice({
@@ -27,6 +29,7 @@ export function LoginNotice({
   const { overview, show, beginLogin, dismissLogin } = useConnections();
   const [pending, track] = usePending();
   const text = (id: string) => intl.formatMessage({ id: `connections.${id}` });
+  const connectorText = useConnectorText();
   const dismiss = () => dismissLogin(login.id);
   const { step } = login;
   const outcome = loginOutcome(connector, login, overview.accounts);
@@ -65,6 +68,7 @@ export function LoginNotice({
       >
         <p>{text("login.failed")}</p>
         <IssueText issue={step.issue} />
+        <IssueDiagnostics connectorId={connector.id} issue={step.issue} />
       </PanelNotice>
     );
   }
@@ -76,31 +80,10 @@ export function LoginNotice({
         data-testid={TID_CONNECTIONS_LOGIN_NOTICE}
         action={
           <div className="flex flex-wrap gap-2">
-            {outcome.chooseSources ? (
-              <Button
-                type="button"
-                disabled={pending}
-                onClick={() => {
-                  show({ kind: "sources", connector, accountId: step.accountId, outcome });
-                  void dismiss();
-                }}
-              >
-                {text("source.choose")}
-              </Button>
-            ) : null}
-            {outcome.openInbox ? (
-              <OpenInboxButton
-                variant={outcome.chooseSources ? "outline" : "default"}
-                onBeforeOpen={() => void dismiss()}
-              />
-            ) : null}
-            <Button type="button" variant="ghost" disabled={pending} onClick={() => void dismiss()}>
-              {intl.formatMessage({ id: "common.gotIt" })}
-            </Button>
+            <LoginOutcomeActions connector={connector} loginId={login.id} outcome={outcome} />
           </div>
         }
       >
-        {text("login.succeeded")}
         <LoginOutcomeText connector={connector} outcome={outcome} />
       </PanelNotice>
     );
@@ -128,12 +111,20 @@ export function LoginNotice({
             data-testid={TID_CONNECTIONS_LOGIN_CANCEL}
             onClick={() => void dismiss()}
           >
-            {text("login.cancel")}
+            {text(login.connected ? "login.stop" : "login.cancel")}
           </Button>
         </div>
       }
     >
-      {text(step.kind === "working" ? "login.working" : "login.unfinished")}
+      {step.kind === "working" && step.progress
+        ? connectorText(step.progress.text)
+        : text(
+            step.kind === "working"
+              ? "login.working"
+              : login.connected
+                ? "login.unfinishedGrants"
+                : "login.unfinished",
+          )}
     </PanelNotice>
   );
 }

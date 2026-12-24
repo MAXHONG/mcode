@@ -1,6 +1,7 @@
 import {
   ASSISTANT_LIMITS,
   ConnectorError,
+  type ConnectorIssueCode,
   type EditableKind,
   type LibraryDocument,
 } from "@mcode/shared";
@@ -27,9 +28,11 @@ const SHEET_FORMATS: ReadonlySet<LibraryDocument["format"]> = new Set(["xlsx", "
 const kindOfFile = ({ format }: Pick<LibraryDocument, "format">): EditableKind =>
   SHEET_FORMATS.has(format) ? "sheet" : "text";
 
-/** 用户点名、但打不开的，告诉模型为什么。 */
+/** 用户点名、但打不开的，告诉模型和用户为什么。 */
 export interface Unopened {
-  reason: "forbidden" | "removed" | "unsupported" | "too-many";
+  reason: ConnectorIssueCode | "too-many";
+  /** 不知道叫什么时为 null。 */
+  title: string | null;
 }
 
 /** 打开任务里的文档。编号按打开的先后，打开以后不变。 */
@@ -50,11 +53,12 @@ export class DocumentAccess {
           noteNamedOpened(db, session.taskId, entry.position, opened.number),
         );
       } catch (error) {
-        if (error instanceof ToolInputError) unopened.push({ reason: "too-many" });
-        else if (isDocumentIssue(error)) unopened.push({ reason: reasonOf(error) });
-        else if (error instanceof ConnectorError)
-          throw toTaskStop(error, await this.titleOf(entry));
-        else throw error;
+        const isFull = error instanceof ToolInputError;
+        if (!isFull && !(error instanceof ConnectorError)) throw error;
+        const title = await this.titleOf(entry);
+        if (isFull) unopened.push({ reason: "too-many", title });
+        else if (isDocumentIssue(error)) unopened.push({ reason: error.code, title });
+        else throw toTaskStop(error, title);
       }
     }
     return unopened;
@@ -267,10 +271,3 @@ const toSource = (
   kind: EditableKind,
   libraryId: string | null,
 ): OpenDocument => ({ number, title, kind, libraryId, online: null });
-
-function reasonOf(error: ConnectorError): Unopened["reason"] {
-  if (error.code === "document-forbidden" || error.code === "document-restricted")
-    return "forbidden";
-  const isUnsupported = error.code === "document-unsupported" || error.code === "link-unsupported";
-  return isUnsupported ? "unsupported" : "removed";
-}
