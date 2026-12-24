@@ -75,6 +75,22 @@ export function useGrantRequest(): (
   );
 }
 
+/** 是不是已经登录、这几项都授权好了。用户可能关掉登录窗口、在浏览器里才点完，也可能去设置里补的。 */
+export function useHasGrants(): (request: ConnectorSignInRequest) => boolean {
+  const { state } = useConnectorsOverview();
+  const accounts = state.overview?.accounts;
+  return useCallback(
+    ({ accountId, grants }) => {
+      const account = accounts?.find((item) => item.id === accountId);
+      if (!account?.signedIn) return false;
+      // null 是重新登录：读写时发现登录失效，账号就会记成已退出，所以登录着就是登录好了。
+      if (grants === null) return true;
+      return grants.length > 0 && grants.every((id) => grantStateOf(account, id) === "granted");
+    },
+    [accounts],
+  );
+}
+
 /** 产品图标，只作装饰；要让人知道是哪个产品时，旁边另写名称。 */
 export function ConnectorMark({
   connectorId,

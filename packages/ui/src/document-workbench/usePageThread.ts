@@ -34,6 +34,8 @@ export function usePageThread(
   openThread(threadId: string | null): void;
   /** 另一段还没做完的对话，最近的一段。 */
   unfinished: AssistantThreadSummary | null;
+  /** 刚换到另一篇，还没有定下来接着用哪一段：眼前的可能是上一篇的，先不能发。 */
+  choosing: boolean;
 } {
   const { assistant } = useWorkbenchServices();
   const [remembered, setThread] = useWorkbenchMemory("thread", undefined);
@@ -78,7 +80,13 @@ export function usePageThread(
       if (found.some(({ id }) => id === current) || usesPage(thread, pageUrl)) return;
       openThread(found.find(isRecent)?.id ?? null);
     };
-    choose().catch((error: unknown) => reportWorkbenchFailure("choose-thread", error));
+    choose().catch((error: unknown) => {
+      reportWorkbenchFailure("choose-thread", error);
+      if (disposed) return;
+      // 没有查到这一篇说过什么：开新的，不能留着上一篇的对话，也不能一直发不出去。
+      setThreadUrl(pageUrl);
+      if (!latest.current.isWriting) openThread(null);
+    });
     return () => {
       disposed = true;
     };
@@ -89,5 +97,6 @@ export function usePageThread(
     openThread,
     unfinished:
       threads.data?.find((summary) => summary.id !== threadId && isUnfinished(summary)) ?? null,
+    choosing: assistant !== null && isAnotherPage && threadId !== null,
   };
 }

@@ -269,8 +269,10 @@ export function loginOutcome(
     chooseSources: step.sources
       ? step.sources.added === 0
       : obtainedDocuments.length > 0 && (account?.sources.length ?? 0) === 0,
+    // 已经替他选好的，旁边有“更改”，不再请他去选一遍。
     moreSources:
       !first &&
+      !step.sources &&
       obtainedDocuments.some(listsSources) &&
       !obtainedDocuments.some(({ required }) => required),
     resumable:

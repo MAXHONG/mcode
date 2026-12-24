@@ -10,6 +10,7 @@
 - 位置用 `EditSpot` 这样的结构给，不给拼好的句子：界面有两种语言；
 - `count`、`matched` 只有在 `exact`、`complete` 为 true 时才能说成“共”；
 - 只有 `AssistantCoverage.complete` 为 true 才能说“正文读完了”：每一部分都读到、又没有读不出的图片和附件。评论不算在内。`parts` 里每张表都在，没有读的也在；`total` 为 null 时不说“共”；
+- `not-authorized` 是用户还没有授权 Mcode 读这一类文档，`grant` 写缺哪一项；`no-access` 是他自己也看不了，两样不能混着说；
 - 回答下面写读了多少，用 `AssistantMessage.reading`，不用任务里的 `coverage`：同一个任务之后可能还会接着读；
 - `state` 为 `unknown` 表示不知道有没有写进去，任何代码都不能自动再写；
 - `declined`（没有打勾）和 `left-out`（用户说不改）是用户的意思，不能说成没做成；

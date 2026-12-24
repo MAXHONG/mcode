@@ -6,10 +6,14 @@ const MAX_NAMES = 5;
 
 type Amount = Pick<AssistantCoverage, "unit" | "read" | "total">;
 
+/** 差的只是没查清有没有图片：文字一行不少，写成“没有读全”就自相矛盾了。 */
+const isTextRead = ({ complete, reason }: AssistantReadPart) =>
+  complete || reason === "pictures-unchecked";
+
 /** 有几张工作表、读完了几张；文字文档和只有一张表的为 null。 */
 function gridsOf({ unit, parts }: AssistantCoverage): { done: number; total: number } | null {
   if (unit !== "rows" || parts.length < 2) return null;
-  return { done: parts.filter(({ complete }) => complete).length, total: parts.length };
+  return { done: parts.filter(isTextRead).length, total: parts.length };
 }
 
 /** 不知道一共多少时只写读了多少。 */
@@ -67,7 +71,7 @@ function headlineOf(coverage: AssistantCoverage, workbench: WorkbenchText): stri
   const { unit, read, complete, parts } = coverage;
   const grids = gridsOf(coverage);
   const all = counted(`coverage.${unit}`, read);
-  if (complete || (parts.length > 0 && parts.every((part) => part.complete)))
+  if (complete || (parts.length > 0 && parts.every(isTextRead)))
     return text(complete ? "coverage.complete" : "coverage.textOnly", {
       amount: grids ? text("coverage.grids", { count: count(grids.total), amount: all }) : all,
     });
@@ -87,12 +91,19 @@ function headlineOf(coverage: AssistantCoverage, workbench: WorkbenchText): stri
 function gapsOf(coverage: AssistantCoverage, workbench: WorkbenchText): string[] {
   const { text, count, list, spot } = workbench;
   const hasGrids = gridsOf(coverage) !== null;
-  const missing = coverage.parts.filter(({ complete }) => !complete);
+  const missing = coverage.parts.filter((part) => !isTextRead(part));
   const because = (what: string | null, reason: AssistantReadPart["reason"]) => {
     if (reason === null || reason === "not-read") return what;
     const why = text(`coverage.reason.${reason}`, { limit: count(ASSISTANT_LIMITS.gridRows) });
     return what === null ? why : text("coverage.because", { what, why });
   };
+  const named = (id: "coverage.missing" | "coverage.pictures", parts: AssistantReadPart[]) =>
+    text(parts.length > MAX_NAMES ? `${id}More` : id, {
+      grids: list(
+        parts.slice(0, MAX_NAMES).map(({ grid }) => text("coverage.name", { grid: grid ?? "" })),
+      ),
+      count: count(parts.length),
+    });
   const started = missing
     .filter(({ read }) => read > 0)
     .map((part) => {
@@ -110,14 +121,15 @@ function gapsOf(coverage: AssistantCoverage, workbench: WorkbenchText): string[]
   const untouched = missing.filter(({ read }) => read === 0);
   const reasons = [...new Set(untouched.map(({ reason }) => reason))].map((reason) => {
     if (!hasGrids) return because(null, reason);
-    const names = untouched
-      .filter((part) => part.reason === reason)
-      .map(({ grid }) => text("coverage.name", { grid: grid ?? "" }));
-    const what = text(names.length > MAX_NAMES ? "coverage.missingMore" : "coverage.missing", {
-      grids: list(names.slice(0, MAX_NAMES)),
-      count: count(names.length),
-    });
-    return because(what, reason);
+    const own = untouched.filter((part) => part.reason === reason);
+    return because(named("coverage.missing", own), reason);
   });
-  return [...started, ...reasons].filter((line) => line !== null);
+  const unchecked = coverage.parts.filter(({ reason }) => reason === "pictures-unchecked");
+  const pictures =
+    unchecked.length === 0
+      ? null
+      : unchecked.length === coverage.parts.length
+        ? text("coverage.reason.pictures-unchecked")
+        : named("coverage.pictures", unchecked);
+  return [...started, ...reasons, pictures].filter((line) => line !== null);
 }

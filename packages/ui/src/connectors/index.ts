@@ -14,6 +14,7 @@ export {
   useConnectorAccountName,
   useConnectorGrantNames,
   useGrantRequest,
+  useHasGrants,
 } from "./connectorLabels.js";
 export { connectorIssueText } from "./connectorErrors.js";
 export { ConnectorSignIn } from "./ConnectorSignIn.js";

@@ -85,6 +85,36 @@ export function editingGrant(
   };
 }
 
+export function readingGrants(
+  descriptor: ConnectorDescriptor,
+  account: GrantHolder,
+): ConnectorGrantState[] {
+  const recorded = statesOf(account);
+  return grantsFor(descriptor, "documents").map(({ id }) => ({
+    id,
+    state: recorded.get(id) ?? "missing",
+  }));
+}
+
+/**
+ * 还没有拿到过的、第一次连接就要的可选项，例如列出知识库：第一次登录只做了一半，还没有替用户选过知识库。
+ * 过期的、在等审核的是拿到过或申请过的，不算。
+ */
+export function untriedInitial(
+  descriptor: ConnectorDescriptor,
+  account: GrantHolder,
+): ReadonlySet<string> {
+  const recorded = statesOf(account);
+  return new Set(
+    grantsFor(descriptor, "documents")
+      .filter(({ id, initial, required }) => {
+        const state = recorded.get(id) ?? "missing";
+        return initial === true && !required && state === "missing";
+      })
+      .map(({ id }) => id),
+  );
+}
+
 function lackingGrants(
   descriptor: ConnectorDescriptor,
   account: GrantHolder,

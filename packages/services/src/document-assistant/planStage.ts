@@ -1,7 +1,6 @@
 import {
   type AssistantAnswerReading,
   type AssistantMessage,
-  ConnectorError,
   LibraryError,
   type McodeWorkspaceModelMessage,
 } from "@mcode/shared";
@@ -9,8 +8,9 @@ import type { EditingAccount } from "#src/connectors/editing.js";
 import type { AssistantDb } from "./database.js";
 import type { Unopened } from "./documentAccess.js";
 import type { OpenDocument } from "./documentBook.js";
+import { GRANT_BUTTON, ungrantedText } from "./documentProblem.js";
 import { unreadReasonOf } from "./documentReading.js";
-import { forgetReading, listDocuments } from "./documentStore.js";
+import { type DocumentRow, forgetReading, listDocuments } from "./documentStore.js";
 import { guidesFor } from "./guides/index.js";
 import { ledgerText, standingText } from "./ledgerText.js";
 import { listChanges } from "./ledgerStore.js";
@@ -19,6 +19,8 @@ import { planBody, planNotices, postCard, rewrittenDocuments, toNewItems } from 
 import {
   acceptedOf,
   type CardBody,
+  cardBody,
+  type CardRow,
   lastCard,
   listItems,
   type StoredTodo,
@@ -31,11 +33,15 @@ import {
   NOT_CHANGED_YET,
   PLAN_PROMPT,
   planTurn,
+  READING_GRANT_DECLINED,
+  READING_GRANT_GIVEN,
   REPLAN,
   WAITING_FOR_GRANT,
+  WAITING_FOR_READING,
 } from "./prompts.js";
+import { grantBody, isGrantHeld, ReadingGrantNeeded, type ReadingWait } from "./readingGrant.js";
 import { notOpened, nothingRead } from "./readingRecord.js";
-import { CommentGrantNeeded } from "./readingTools.js";
+import { CommentGrantNeeded, numberText } from "./readingTools.js";
 import { clipText } from "./resultText.js";
 import { restingState } from "./standingPlan.js";
 import { settleSteps } from "./stepSettler.js";
@@ -60,7 +66,7 @@ type Addable = Extract<CardBody, { kind: "question" }>["addable"];
 type Outcome =
   | { kind: "answer"; text: string; undo?: AssistantMessage["undo"] }
   | { kind: "question"; text: string; addable: Addable }
-  | { kind: "grant"; document: OpenDocument }
+  | { kind: "grant"; document: OpenDocument; reading: ReadingWait | null }
   | { kind: "plan"; note: string; todos: StoredTodo[] };
 
 /**
@@ -71,11 +77,15 @@ export async function runPlanStage(session: TaskSession): Promise<void> {
   const { taskId, memory } = session;
   await settleSteps(session, { mayResend: false });
   memory.book.forget();
-  memory.record.begin();
+  const held = await session.parts.editing.accounts();
   // 还没做的会被新计划换掉，不占上限。
-  const done = await session.read((db) =>
-    listChanges(db, taskId).filter(({ state }) => state !== "ready"),
-  );
+  const done = await session.read((db) => {
+    const rows = listDocuments(db, taskId);
+    memory.record.begin((document, grant) =>
+      rows.some((row) => row.number === document && isGrantHeld(held, row, grant)),
+    );
+    return listChanges(db, taskId).filter(({ state }) => state !== "ready");
+  });
   const toolbox = new Toolbox(session, {
     allowed: null,
     already: { places: done.length, documents: new Set(done.map(({ document }) => document)) },
@@ -163,8 +173,6 @@ async function runTool(
   input: unknown,
   { maxChars, wholeTokens }: ResultRoom,
 ): Promise<{ text: string; end?: Outcome }> {
-  if (name === "read_whole")
-    return { text: await readWhole(session, toolbox, inputOf(name, input), wholeTokens) };
   if (name === "ask_user") {
     const { question, documents = [] } = inputOf(name, input);
     const addable = await toolbox.access.addable(documents);
@@ -195,12 +203,56 @@ async function runTool(
     };
   }
   try {
-    return { text: await toolbox.run(name, input, maxChars) };
+    const text =
+      name === "read_whole"
+        ? await readWhole(session, toolbox, inputOf(name, input), wholeTokens)
+        : await toolbox.run(name, input, maxChars);
+    return { text };
   } catch (error) {
-    if (!(error instanceof CommentGrantNeeded)) throw error;
-    return { text: WAITING_FOR_GRANT, end: { kind: "grant", document: error.document } };
+    if (error instanceof CommentGrantNeeded)
+      return {
+        text: WAITING_FOR_GRANT,
+        end: { kind: "grant", document: error.document, reading: null },
+      };
+    if (!(error instanceof ReadingGrantNeeded)) throw error;
+    const { document } = error;
+    const reading = await readingWait(session, toolbox, error);
+    if (!reading) throw new ToolInputError(ungrantedText(numberText(document), GRANT_BUTTON));
+    return { text: WAITING_FOR_READING, end: { kind: "grant", document, reading } };
   }
 }
+
+/**
+ * 点名的几篇都要先授权才停下来请用户授权，否则为 null：别的照常读，这一篇写明没有读。刚刚说了不授权的也不再问。
+ */
+function readingWait(
+  session: TaskSession,
+  { reading: { ungranted } }: Toolbox,
+  { document, grant }: ReadingGrantNeeded,
+): Promise<ReadingWait | null> {
+  const { account } = document.online!;
+  return session.read((db) => {
+    const last = lastCard(db, session.taskId);
+    if (last?.state === "decided" && acceptedOf(last).length === 0 && isForReading(last))
+      return null;
+    const targets = listDocuments(db, session.taskId).filter(({ role }) => role === "target");
+    const isOwn = (row: DocumentRow) =>
+      row.connector === account.connector && row.account_id === account.accountId;
+    // 同一类文档要的是同一项。
+    const locked = targets.filter(
+      (row) => ungranted.has(row.number) || (isOwn(row) && row.kind === document.kind),
+    );
+    if (locked.length < targets.length) return null;
+    const documents = locked.filter(isOwn).map(({ number }) => number);
+    const grants = documents.flatMap((number) => ungranted.get(number) ?? []);
+    return { documents, grants: [...new Set([grant, ...grants])] };
+  });
+}
+
+const isForReading = (card: CardRow): boolean => {
+  const body = cardBody(card);
+  return body?.kind === "grant" && body.documents !== undefined;
+};
 
 /** 模型不用 submit_plan、直接说话来交计划时，评论也要重新读过。变了的返回说给模型听的话。 */
 async function staleComments({ comments }: Toolbox): Promise<string | null> {
@@ -258,7 +310,7 @@ function finish(
         );
         break;
       case "grant":
-        postCard(db, taskId, grantBody(outcome.document, accounts), [], now);
+        postCard(db, taskId, grantBody(outcome, accounts), [], now);
         break;
       case "plan": {
         const { planner, comments } = toolbox;
@@ -345,8 +397,11 @@ async function openedDocuments(session: TaskSession, toolbox: Toolbox): Promise<
 /** 不是因为用户说了话才轮到模型时，告诉它是怎么回事。 */
 function eventOf(db: AssistantDb, { id: taskId, talking }: TaskRow): string | null {
   const last = lastCard(db, taskId);
-  if (last?.kind === "grant" && last.state === "decided")
-    return acceptedOf(last).length > 0 ? GRANT_GIVEN : GRANT_DECLINED;
+  if (last?.kind === "grant" && last.state === "decided") {
+    const isGiven = acceptedOf(last).length > 0;
+    if (isForReading(last)) return isGiven ? READING_GRANT_GIVEN : READING_GRANT_DECLINED;
+    return isGiven ? GRANT_GIVEN : GRANT_DECLINED;
+  }
   if (talking === 1) return KEEP_TALKING;
   return listItems(db, taskId).length > 0 ? REPLAN : null;
 }
@@ -362,20 +417,4 @@ function history(db: AssistantDb, task: TaskRow): McodeWorkspaceModelMessage[] {
   return earlierWords(db, task.thread_id)
     .slice(-MAX_EARLIER)
     .map(({ role, text }) => ({ role, content: clipText(text, MAX_EARLIER_CHARS) }));
-}
-
-function grantBody(document: OpenDocument, accounts: readonly EditingAccount[]): CardBody {
-  const { account } = document.online!;
-  const found = accounts.find(
-    ({ connector, accountId }) =>
-      connector === account.connector && accountId === account.accountId,
-  );
-  if (!found) throw new ConnectorError("not-found");
-  return {
-    kind: "grant",
-    connector: account.connector,
-    accountId: account.accountId,
-    grants: found.comments.grants,
-    reviewing: found.comments.state === "pending-review",
-  };
 }

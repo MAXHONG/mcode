@@ -36,7 +36,7 @@ export function PageStrip({
   onRemoveMention,
 }: {
   page: PageDocument;
-  /** 网页里没有能问的文档时的原因和下一步。 */
+  /** 网页里没有能问的文档时的原因和下一步，或者网页还停在登录页。 */
   notice: PageNotice | null;
   /** 开场已经写着的时候，这里不再说一遍。 */
   noticeClassName: string | undefined;

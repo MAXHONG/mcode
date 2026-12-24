@@ -13,7 +13,7 @@ import type {
 } from "./editing.js";
 import type { ConnectorDocumentRef, EditApplyResult } from "./editingData.js";
 import { failureFields, toConnectorError } from "./failure.js";
-import { editingGrant } from "./grants.js";
+import { editingGrant, readingGrants } from "./grants.js";
 import { isWebUrl } from "./inputSchemas.js";
 import { trustedRetryAt } from "./schedule.js";
 import type { ConnectorsTimings } from "./timings.js";
@@ -183,6 +183,7 @@ export function createDocumentEditing(deps: DocumentEditingDependencies): Docume
               documents: editingGrant(descriptor, row, "documents"),
               edit: editingGrant(descriptor, row, "edit"),
               comments: editingGrant(descriptor, row, "comments"),
+              reading: readingGrants(descriptor, row),
             },
           ];
         });

@@ -10,7 +10,7 @@ import type { ReactNode } from "react";
  * 点文档只打开网页，不改变正在做的任务。
  */
 export interface DocumentRailProps {
-  /** 网页现在停在的地址；登录页、没有打开网页，或读不到时为 null。 */
+  /** 网页里要看的那一篇；没有打开网页，或读不到时为 null。 */
   pageUrl: string | null;
   onOpenDocument(url: string): void;
 }
@@ -20,9 +20,12 @@ export interface DocumentRailProps {
  * 上报状态：要用户决定时 blockingInteractionId 是卡片 id，浮窗因此自动展开。
  */
 export interface DocumentAssistantPaneProps {
+  /** 网页里要看的那一篇，停在登录页、还没有打开好时也要给：对话按它选，不能露出别的文档的旧对话。 */
   pageUrl: string | null;
+  /** 网页停在登录页。AI 不看网页，账号连接好了就照样能问。 */
+  pageSigningIn?: boolean;
   onOpenDocument(url: string): void;
-  /** 沿用网页自己的“留下 / 离开”询问；没有打开网页时为 null。 */
+  /** 沿用网页自己的“留下 / 离开”询问，停在登录页时重新打开要看的那一篇；没有打开网页时为 null。 */
   onReloadPage: (() => void) | null;
   /** 标题栏两头由外框放：前面是图标，后面是“改成浮动”“收成圆按钮”这类换位置的按钮。 */
   headerStart?: ReactNode;
@@ -33,7 +36,7 @@ export interface DocumentAssistantPaneProps {
 export interface DocumentWorkbenchProps {
   onOpenDocument(url: string): void;
   /** 桌面版右侧面板里开着的网页。网页版的文档在旁边的小窗口里，走到哪里读不到，不传就以最后打开的那一篇为准。 */
-  page?: Pick<DocumentAssistantPaneProps, "pageUrl" | "onReloadPage"> | null;
+  page?: Pick<DocumentAssistantPaneProps, "pageUrl" | "pageSigningIn" | "onReloadPage"> | null;
 }
 
 /** 从文档详情里打开一篇时记下来：网页版的文档在旁边的小窗口里，“文档助手”标签靠它知道在看哪一篇。 */

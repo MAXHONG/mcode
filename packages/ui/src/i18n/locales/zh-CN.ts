@@ -9570,6 +9570,8 @@ const zhCN: Record<string, string> = {
   "connections.login.grantDenied": "有的授权你没有同意，这几项没有保存。",
   "connections.login.unverified":
     "平台没有说明这次登录的是谁。请确认用的一直是同一个账号和组织；选错了可以退出登录，再重新连接。",
+  "connections.login.unverifiedGrant":
+    "授权好了。如果还是读不到，可能是选了另一个组织，可以到设置 › 连接里退出登录，再重新连接。",
   "connections.account.unnamed": "{time} 连接的账号",
   "connections.account.fullName": "{name}，{organization}",
   "connections.account.connected": "已连接",
@@ -10380,22 +10382,23 @@ const zhCN: Record<string, string> = {
   "documentAssistant.page.leftOut": "不看网页里的{title}",
   "documentAssistant.page.include": "也看这篇",
   "documentAssistant.page.none": "还没有打开文档，可以从列表里选一篇。",
-  "documentAssistant.page.opening": "文档还没打开。网页要登录的话，先在网页里登录。",
   "documentAssistant.page.recognizing": "正在看这是哪一篇…",
   "documentAssistant.page.failed": "没有问到这是哪一篇文档。",
+  "documentAssistant.page.signingIn":
+    "账号已经连接好了，现在就能问。网页要另外登录一次，才看得到这篇文档。",
   "documentAssistant.page.readOnly": "你对这篇只能查看，AI 可以读，不能改。",
   "documentAssistant.page.choose": "几个账号都能打开这一篇，用哪个？",
   "documentAssistant.page.unknownAccount": "没有名字的账号",
   "documentAssistant.page.openConnections": "去设置连接",
   "documentAssistant.page.reason.not-connected":
-    "AI 用不了网页里的登录。请在{product}的官方页面再同意一次，AI 才能用你的账号读这一篇，以后不用再点。",
+    "AI 用不了网页里的登录。请点“登录”，在{product}的官方页面同意授权，AI 才能用你的账号读文档。",
   "documentAssistant.page.reason.not-a-document": "网页里不是文档，可以从列表里打开一篇。",
   "documentAssistant.page.reason.published":
     "这是对外发布的链接，认不出是哪一篇原文档。请打开原文档再问。没有原文档的权限时，可以自己下载后拖进资料库，在文档列表里对它点“这次也参考它”来问。",
   "documentAssistant.page.reason.unsupported":
     "这一类文档 AI 还读不了，例如脑图、白板、演示文稿。能下载的，可以在网页上下载，再拖进资料库，在文档列表里对它点“这次也参考它”来问。也可以复制文字，粘贴到下面，最多 {limit} 字。",
   "documentAssistant.page.reason.no-access":
-    "你登录的账号没有这一篇的权限。请在网页上申请，通过以后点“重试”。",
+    "连接的账号没有这一篇的权限。请在网页上申请，通过以后点“重试”。如果你有几个组织，也可能是连接时选了另一个，可以到设置 › 连接里退出登录，再重新连接。",
   "documentAssistant.page.reason.blocked-by-admin":
     "公司的管理员没有放行 Mcode 读写这里的文档，请联系管理员。",
   "documentAssistant.page.reason.restricted":
@@ -10459,6 +10462,7 @@ const zhCN: Record<string, string> = {
   "documentAssistant.notice.inUse": "另一个任务正在改{title}，等它结束或停下才能开始。",
   "documentAssistant.notice.openThread": "去看看",
   "documentAssistant.notice.editing": "修改文档",
+  "documentAssistant.notice.ungranted": "{titles}要先授权才能读，这份计划没有用到。",
   "documentAssistant.notice.needsGrant": "还没有授权“{grants}”。授权好会接着开始。",
   "documentAssistant.notice.reviewing":
     "“{grants}”的授权在等企业管理员审核，通过后才能开始。计划会留着。",
@@ -10671,6 +10675,15 @@ const zhCN: Record<string, string> = {
     "“{grants}”的授权在等企业管理员审核。可以先不看评论，接着做别的。",
   "documentAssistant.grant.accept": "去授权",
   "documentAssistant.grant.skip": "不看评论，接着做",
+  "documentAssistant.grant.action": "授权“{grants}”",
+  "documentAssistant.grant.readHint": "授权好会接着读，不用重新问。",
+  "documentAssistant.grant.readNow": "已经授权，接着读",
+  "documentAssistant.grant.continue": "已经授权了，把{titles}也读一下，接着做刚才说的。",
+  "documentAssistant.grant.read.title": "读{titles}要先授权",
+  "documentAssistant.grant.read.description":
+    "要先授权“{grants}”（{account}）。授权好会接着做，不用重新说。",
+  "documentAssistant.grant.read.reviewing": "“{grants}”的授权在等企业管理员审核，通过以后才能读。",
+  "documentAssistant.grant.read.skip": "先不授权",
   "documentAssistant.progress.reading": "正在看文档",
   "documentAssistant.progress.readingDocument": "正在看{title}",
   "documentAssistant.progress.readPieces": "文档比较长，分 {total} 段读，已读 {done} 段",
@@ -10714,19 +10727,23 @@ const zhCN: Record<string, string> = {
   "documentAssistant.coverage.until": "读到“{spot}”，后面的没有读到",
   "documentAssistant.coverage.missing": "没有读：{grids}",
   "documentAssistant.coverage.missingMore": "没有读：{grids}等 {count} 张工作表",
+  "documentAssistant.coverage.pictures": "没能查清{grids}里面有没有图片",
+  "documentAssistant.coverage.picturesMore": "没能查清{grids}等 {count} 张工作表里面有没有图片",
   "documentAssistant.coverage.because": "{what}。原因：{why}",
   "documentAssistant.coverage.reason.too-long": "太长，超过了这个模型一次能读的量",
   "documentAssistant.coverage.reason.row-limit": "每张表最多读 {limit} 行",
   "documentAssistant.coverage.reason.changing": "读的时候一直有人在改",
   "documentAssistant.coverage.reason.restricted": "设置了禁止复制或下载，所以不读",
-  "documentAssistant.coverage.reason.no-access": "你的账号没有权限看",
+  "documentAssistant.coverage.reason.no-access":
+    "你的账号没有权限看。如果你有几个组织，也可能是授权时选了另一个，可以到设置 › 连接里退出登录，再重新连接",
+  "documentAssistant.coverage.reason.not-authorized": "要先授权才能读",
   "documentAssistant.coverage.reason.unsupported": "官方接口不支持",
   "documentAssistant.coverage.reason.removed": "找不到了，可能已经删除或移走",
   "documentAssistant.coverage.reason.too-large": "太大，超过了官方接口能读的量",
   "documentAssistant.coverage.reason.hidden-records":
     "这张表限制了每个人能看到的记录，可能还有你看不到的",
   "documentAssistant.coverage.reason.too-wide": "列太多，后面的列没有读",
-  "documentAssistant.coverage.reason.pictures-unchecked": "文字都读到了，没能查清里面有没有图片",
+  "documentAssistant.coverage.reason.pictures-unchecked": "没能查清里面有没有图片",
   "documentAssistant.coverage.reason.failed": "平台暂时没有给出内容，可以过一会儿再问",
   "documentAssistant.stopped.title": "停住了",
   "documentAssistant.stopped.user": "已经停下",
@@ -10742,6 +10759,11 @@ const zhCN: Record<string, string> = {
   "documentAssistant.stopped.model": "停住了",
   "documentAssistant.stopped.undoing": "退到一半停住了",
   "documentAssistant.stopped.at": "{title}：",
+  "documentAssistant.stopped.needsGrant": "要先授权“{grants}”，授权好会接着做。",
+  "documentAssistant.stopped.settled.signed-in": "已经重新登录好，可以继续了。",
+  "documentAssistant.stopped.settled.granted": "已经授权好，可以继续了。",
+  "documentAssistant.stopped.settled.session-replaced":
+    "账号刚刚更新过授权，这一步断开了，可以继续。",
   "documentAssistant.stopped.thisDocument": "你打开的这篇文档",
   "documentAssistant.stopped.retryAt": "{time} 以后可以接着做",
   "documentAssistant.stopped.remaining": "还剩 {count} 处",

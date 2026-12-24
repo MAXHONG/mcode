@@ -49,6 +49,8 @@ interface Part {
 
 interface Recorded {
   unit: AssistantCoverage["unit"];
+  /** 有几部分是 not-authorized 时，缺的是哪一项。 */
+  grant: string | null;
   parts: Map<string, Part>;
   pieces: AssistantCoverage["pieces"];
   fetched: AssistantCoverage["fetched"];
@@ -93,14 +95,18 @@ export class ReadingRecord {
   private noted: Given[] = [];
   private readonly saved = new Map<number, string>();
 
-  /** 新的一轮从对话里还留着的算起。 */
-  begin(): void {
+  /** 新的一轮从对话里还留着的算起。isHeld 是这一篇缺的那一项现在有没有：补上了的不再写要授权。 */
+  begin(isHeld: (document: number, grant: string) => boolean): void {
     this.giving = [];
     this.noted = [];
-    for (const recorded of this.documents.values()) {
+    for (const [document, recorded] of this.documents) {
       recorded.pieces = null;
       recorded.fetched = null;
       for (const part of recorded.parts.values()) part.seen.clear();
+      if (!recorded.grant || !isHeld(document, recorded.grant)) continue;
+      recorded.grant = null;
+      for (const part of recorded.parts.values())
+        if (part.problem === "not-authorized") part.problem = null;
     }
   }
 
@@ -130,8 +136,15 @@ export class ReadingRecord {
   }
 
   /** 这一篇读不了；已经知道有哪几部分时，记在还没有读到的那几部分上。 */
-  fail(document: number, unit: AssistantCoverage["unit"], reason: AssistantUnreadReason): void {
-    const { parts } = this.of(document, unit);
+  fail(
+    document: number,
+    unit: AssistantCoverage["unit"],
+    reason: AssistantUnreadReason,
+    grant: string | null = null,
+  ): void {
+    const recorded = this.of(document, unit);
+    const { parts } = recorded;
+    recorded.grant = grant;
     if (parts.size === 0) parts.set(WHOLE_PART, newPart(null));
     for (const part of parts.values()) if (!part.loaded) part.problem = reason;
   }
@@ -203,7 +216,7 @@ export class ReadingRecord {
   private of(document: number, unit: AssistantCoverage["unit"]): Recorded {
     const known = this.documents.get(document);
     if (known) return known;
-    const added: Recorded = { unit, parts: new Map(), pieces: null, fetched: null };
+    const added: Recorded = { unit, grant: null, parts: new Map(), pieces: null, fetched: null };
     this.documents.set(document, added);
     return added;
   }
@@ -218,7 +231,7 @@ const newPart = (grid: string | null): Part => ({
 });
 
 function coverageOf(
-  { unit, parts, pieces, fetched }: Recorded,
+  { unit, grant, parts, pieces, fetched }: Recorded,
   given: readonly Given[],
 ): AssistantCoverage {
   const read = [...parts].map(([id, part]) =>
@@ -242,6 +255,7 @@ function coverageOf(
     parts: read,
     pieces,
     fetched,
+    ...(grant && read.some(({ reason }) => reason === "not-authorized") ? { grant } : {}),
   };
 }
 

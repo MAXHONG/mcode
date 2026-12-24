@@ -231,6 +231,10 @@ function documentLine(document: OpenDocument): string {
 export const WAITING_FOR_GRANT = "看评论要先请用户授权，等用户处理。";
 export const GRANT_GIVEN = "用户已经授权看评论了，请接着做。";
 export const GRANT_DECLINED = "用户没有授权看评论。评论不处理，其他的照常做。";
+export const WAITING_FOR_READING = "读这一篇要先请用户授权，等用户处理。";
+export const READING_GRANT_GIVEN = "用户已经授权读那几篇了，请重新读，接着做他要的。";
+export const READING_GRANT_DECLINED =
+  "用户没有授权读那几篇。不要再试；能做的照常做，没有读到的照实说。";
 export const KEEP_TALKING = "刚才中断了。用户点了“接着做”，请接着处理他最后说的那句话。";
 export const REPLAN = "用户点了“接着做”。请重新读一遍，把还没有做的列成新的计划。";
 export const NOT_CHANGED_YET =

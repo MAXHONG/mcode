@@ -70,10 +70,13 @@ export function CompanySiteView({
     onReveal: () => onReveal(tab.id),
   });
   const { url, signingIn, loadedAt, failure } = guest.state;
-  useReportCompanySitePage(tab.id, { url: signingIn || !url ? null : url, loadedAt }, guest.reload);
-  // 登录页的网址是一次性的，在系统浏览器里要从原来的网址重新登录。
-  const openExternal = () =>
-    platform.openExternal(signingIn || !url ? (tab.pageUrl ?? tab.initialUrl) : url);
+  // 登录页的网址是一次性的：在系统浏览器里打开、登录好以后回来看，都从原来的网址开始。
+  const shownUrl = signingIn || !url ? null : url;
+  const wantedUrl = shownUrl ?? tab.pageUrl ?? tab.initialUrl;
+  const openExternal = () => platform.openExternal(wantedUrl);
+  useReportCompanySitePage(tab.id, { url: shownUrl, wantedUrl, signingIn, loadedAt }, () =>
+    signingIn ? guest.open(wantedUrl) : guest.reload(),
+  );
 
   return (
     <div

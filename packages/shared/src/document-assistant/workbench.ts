@@ -120,6 +120,8 @@ export type AssistantPage =
       /** 认得出是哪个产品时有值，用来给登录按钮。 */
       connector: string | null;
       issue: ConnectorIssue | null;
+      /** 登录着、只差读文档的授权时，要补的是哪个账号的哪几项。几个账号都没有授权时不猜，没有这一项。 */
+      needs?: { accountId: string; grants: string[] };
     };
 
 export interface AssistantSendInput {
@@ -141,7 +143,7 @@ export interface AssistantDecision {
   digest: string;
   /**
    * 同意的编号，空数组表示都不做。plan 要列出全部不用单独打勾的项，再加上用户勾了的；extra、no-version、
-   * restore 是勾了的；grant 是授权好的那几项，空数组表示不看评论、接着做。
+   * restore 是勾了的；grant 是授权好的那几项，空数组表示不授权、接着做。
    */
   accepted: string[];
 }

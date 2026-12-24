@@ -37,13 +37,17 @@ export type AssistantCard = { id: string; digest: string } & (
    * 也加进来”等于用 send 说这句话，documents 带上它的 libraryId，任务接着做。没有时为空。
    */
   | { kind: "question"; text: string; addable: Array<{ libraryId: string; title: string }> }
-  /** 要读评论、又没有授权。reviewing 表示在等管理员审核，再授权一次没有用。 */
+  /**
+   * 要读评论，或点名的几篇一篇都读不了，因为没有授权。documents 是读不了的那几篇，没有这一项时是要读评论。
+   * reviewing 表示在等管理员审核，再授权一次没有用。
+   */
   | {
       kind: "grant";
       connector: string;
       accountId: string;
       grants: string[];
       reviewing: boolean;
+      documents?: number[];
     }
 );
 

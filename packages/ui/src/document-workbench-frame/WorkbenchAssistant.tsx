@@ -21,7 +21,8 @@ export function WorkbenchAssistant({
   const openDocument = useOpenWorkbenchDocument();
   return (
     <DocumentAssistantPane
-      pageUrl={page?.url ?? null}
+      pageUrl={page?.wantedUrl ?? null}
+      pageSigningIn={page?.signingIn ?? false}
       onOpenDocument={openDocument}
       onReloadPage={page?.reload ?? null}
       headerStart={

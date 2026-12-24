@@ -26,7 +26,8 @@ import type {
  *   没有修改授权也能出计划，所以 prepare 等只读方法只要文档授权；
  * - 要不要评论授权因文档而异（abilities.comments.needsGrant），由驱动核对：读评论，和 prepare、check 里
  *   要重新读那条评论的，没有时抛 permission-missing，不联网；
- * - 某项授权失效时用 reportGrants 报告后抛 permission-missing，不能抛 signed-out（会让整个账号退出）；
+ * - 某项授权没有或失效时抛 permission-missing，失效的先用 reportGrants 报告；不能抛 signed-out（会让整个账号
+ *   退出）。detail 写缺的那一项（ConnectorGrant.id）：读哪一类文档要哪一项只有驱动知道，请用户补授权全靠它；
  * - 只读方法可以按现有规则重试。apply 最多发出一次平台写请求，不自动重发。只有平台明确说这一次没有做时例外，
  *   每次都要重新比对、重新调用 permitted 之后再发：令牌过期换一次；一时忙、三秒之内就好的最多再发 3 次；
  * - 每次平台请求最多等 30 秒，由驱动计时；写请求到了时间就是 unknown；
@@ -158,10 +159,12 @@ export interface EditingAccount extends EditingAccountRef {
   signedIn: boolean;
   /** 平台有没有说明登录的是谁。为 false 时要写明“没有核对过修改人是谁”。 */
   identified: boolean;
-  /** 能不能读正文。 */
+  /** 能不能读正文。可选的几项（例如在线表格）没有也算能读，缺了它们的文档读的时候才知道。 */
   documents: EditingGrant;
   edit: EditingGrant;
   comments: EditingGrant;
+  /** 和读文档有关的每一项授权各是什么状态，没有要过的写 missing。 */
+  reading: readonly ConnectorGrantState[];
 }
 
 /**

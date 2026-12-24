@@ -16,7 +16,7 @@ import {
   skipReady,
   undoableSteps,
 } from "./ledgerStore.js";
-import { hasAccounts, pageKey, signedInTo } from "./pageAccounts.js";
+import { hasAccounts, pageKey, registeredIn } from "./pageAccounts.js";
 import type { AssistantParts } from "./parts.js";
 import { currentCard, findCard, listItems, voidCards, voidItems } from "./planStore.js";
 import { rememberedAccount } from "./settingsStore.js";
@@ -229,9 +229,8 @@ export class TaskActions {
     return this.parts.database.create(run);
   }
 
-  /** 网址要用哪个账号打开：用户选过的；没选过时，只有一个账号登录着才算知道。 */
   private async namedFrom(documents: AssistantSendInput["documents"]): Promise<Named[]> {
-    const { editing, database } = this.parts;
+    const { editing } = this.parts;
     const named: Named[] = [];
     for (const document of documents) {
       if ("libraryId" in document) {
@@ -243,16 +242,38 @@ export class TaskActions {
       const page = editing.recognize(url);
       if (!page) throw new ConnectorError("invalid-request");
       const { connector, remoteId } = page;
-      const chosen = await database.read(
-        (db) => rememberedAccount(db, connector, pageKey(url, remoteId)),
-        null,
-      );
-      const accounts = chosen ? [] : await signedInTo(editing, connector);
-      const accountId = chosen ?? (accounts.length === 1 ? accounts[0]!.accountId : null);
-      if (!accountId) throw new ConnectorError("invalid-request");
+      const accountId = await this.accountFor(url, connector, remoteId);
       named.push({ url, library_id: null, connector, account_id: accountId, remoteId });
     }
     return named;
+  }
+
+  /**
+   * 网址要用哪个账号打开：用户选过的；没选过时，只有一个账号登录着，或资料库里只登记在一个账号名下，才算知道。
+   * 要和 PageLookup 认得一样，否则网页写着能问、一问又发不出去。都退出登录时仍用唯一的那个：任务以 signed-out
+   * 停住，重新登录后接着做；在这里拒绝的话，问的话就白打了。
+   */
+  private async accountFor(
+    url: string,
+    connector: string,
+    remoteId: string | null,
+  ): Promise<string> {
+    const { editing, database, remoteIndex } = this.parts;
+    const chosen = await database.read(
+      (db) => rememberedAccount(db, connector, pageKey(url, remoteId)),
+      null,
+    );
+    if (chosen) return chosen;
+    const all = (await editing.accounts()).filter((account) => account.connector === connector);
+    const signedIn = all.filter((account) => account.signedIn);
+    const accounts = signedIn.length > 0 ? signedIn : all;
+    const candidates =
+      accounts.length > 1 && remoteId
+        ? await registeredIn(remoteIndex, { connector, remoteId }, accounts)
+        : accounts;
+    const [only, ...others] = candidates;
+    if (only && others.length === 0) return only.accountId;
+    throw new ConnectorError(signedIn.length > 0 ? "invalid-request" : "signed-out");
   }
 
   /** 能整篇退回的几篇，存版本以后有没有别人改过；查不到为 null。 */

@@ -5,7 +5,8 @@ import { DocumentReading } from "./documentReading.js";
 import { listDocuments } from "./documentStore.js";
 import { listChanges } from "./ledgerStore.js";
 import { LibrarySources } from "./librarySources.js";
-import { ReadingTools } from "./readingTools.js";
+import { ReadingGrantNeeded } from "./readingGrant.js";
+import { numberText, ReadingTools } from "./readingTools.js";
 import type { TaskSession } from "./taskSession.js";
 import { ToolInputError } from "./toolInput.js";
 import { parseToolInput, type ToolInput, type ToolName } from "./toolSchemas.js";
@@ -92,6 +93,19 @@ export async function runToolbox(session: TaskSession): Promise<Toolbox> {
       },
     });
   });
+}
+
+/** 开始以后查资料，遇到还没有授权的一篇，不停下来请用户授权，只告诉模型没有读。problem 的参数是哪一篇。 */
+export async function runGranted(
+  run: () => Promise<string>,
+  problem: (what: string) => string,
+): Promise<string> {
+  try {
+    return await run();
+  } catch (error) {
+    if (!(error instanceof ReadingGrantNeeded)) throw error;
+    throw new ToolInputError(problem(numberText(error.document)));
+  }
 }
 
 export function inputOf<Name extends ToolName>(name: Name, value: unknown): ToolInput<Name> {

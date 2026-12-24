@@ -961,6 +961,8 @@ export const TID_ASSISTANT_NEW_THREAD = "assistant-new-thread";
 export const TID_ASSISTANT_INTRO = "assistant-intro";
 export const TID_ASSISTANT_QUESTION = "assistant-question";
 export const TID_ASSISTANT_COVERAGE = "assistant-coverage";
+/** 因为没有授权没读的，旁边的授权按钮。 */
+export const TID_ASSISTANT_GRANT = "assistant-grant";
 export const TID_ASSISTANT_UNFINISHED = "assistant-unfinished";
 export const TID_ASSISTANT_MESSAGE = "assistant-message";
 export const TID_ASSISTANT_ROWS = "assistant-rows";

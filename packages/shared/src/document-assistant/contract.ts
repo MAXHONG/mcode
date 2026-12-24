@@ -21,8 +21,16 @@ export type AssistantTaskState = "reading" | "waiting" | "running" | "stopped" |
 export type AssistantStop =
   /** interrupted：程序退出或电脑休眠；time-limit：到了时间或轮数上限；unsafe-removal：删掉的和预期的对不上。 */
   | { reason: "user" | "interrupted" | "time-limit" | "unsafe-removal" }
-  /** 没登录、断网、限流、次数用完、没有权限。document 是哪一篇的标题；没有打开过、也不知道标题时为 null。 */
-  | { reason: "connector"; issue: ConnectorIssue; document: string | null }
+  /**
+   * 没登录、断网、限流、次数用完、没有授权。document 是哪一篇的标题；没有打开过、也不知道标题时为 null。account
+   * 是还没有打开就停住时用的账号，打开过的看任务里的 documents。
+   */
+  | {
+      reason: "connector";
+      issue: ConnectorIssue;
+      document: string | null;
+      account?: { connector: string; accountId: string };
+    }
   /** 只用 model- 开头的几种和 too-long。 */
   | { reason: "model"; issue: LibraryIssue };
 

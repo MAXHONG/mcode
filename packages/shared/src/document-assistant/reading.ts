@@ -20,6 +20,8 @@ export interface AssistantCoverage {
   pieces: { done: number; total: number } | null;
   /** 从平台取几张工作表时有值：取回了几张，一共几张。只是取回来，AI 还没有看；它回应以后为 null。 */
   fetched: { done: number; total: number } | null;
+  /** 有内容因为没有授权没读时，缺的是哪一项授权（ConnectorGrant.id）；补上以后就能读。 */
+  grant?: string;
 }
 
 export interface AssistantReadPart {
@@ -50,6 +52,8 @@ export type AssistantUnreadReason =
   /** 设置了禁止复制或下载，不读。 */
   | "restricted"
   | "no-access"
+  /** 用户还没有授权 Mcode 读这一类文档，和他自己能不能看无关。缺哪一项见 AssistantCoverage.grant。 */
+  | "not-authorized"
   | "unsupported"
   /** 已经删除，或移走了。 */
   | "removed"

@@ -10189,6 +10189,8 @@ const enUS: Record<string, string> = {
   "connections.login.grantDenied": "Some permissions were declined, so they were not saved.",
   "connections.login.unverified":
     "The product did not say who signed in. Make sure you used the same account and organization throughout. If you picked the wrong one, sign out and connect again.",
+  "connections.login.unverifiedGrant":
+    "Approved. If it still can't be read, you may have picked a different organization. Sign out in Settings › Connections and connect again.",
   "connections.account.unnamed": "Account connected {time}",
   "connections.account.fullName": "{name}, {organization}",
   "connections.account.connected": "Connected",
@@ -11087,10 +11089,10 @@ const enUS: Record<string, string> = {
   "documentAssistant.page.leftOut": "Not using {title} from the page",
   "documentAssistant.page.include": "Use it too",
   "documentAssistant.page.none": "No document is open. Choose one from the list.",
-  "documentAssistant.page.opening":
-    "The document isn't open yet. If the page asks you to sign in, do that first.",
   "documentAssistant.page.recognizing": "Checking which document this is…",
   "documentAssistant.page.failed": "Couldn't find out which document this is.",
+  "documentAssistant.page.signingIn":
+    "Your account is connected, so you can ask now. The web page needs its own sign-in to show this document.",
   "documentAssistant.page.readOnly":
     "You can only view this document, so AI can read it but not change it.",
   "documentAssistant.page.choose":
@@ -11098,7 +11100,7 @@ const enUS: Record<string, string> = {
   "documentAssistant.page.unknownAccount": "Unnamed account",
   "documentAssistant.page.openConnections": "Open Connections",
   "documentAssistant.page.reason.not-connected":
-    "AI can't use the sign-in from the page. Approve it once more on {product}'s official page so AI can read this document with your account. You won't need to do this again.",
+    "AI can't use the sign-in from the page. Sign in and approve access on {product}'s official page so AI can read documents with your account.",
   "documentAssistant.page.reason.not-a-document":
     "This page isn't a document. Open one from the list.",
   "documentAssistant.page.reason.published":
@@ -11106,7 +11108,7 @@ const enUS: Record<string, string> = {
   "documentAssistant.page.reason.unsupported":
     "AI can't read this type of document yet, such as mind maps, whiteboards and slides. If it can be downloaded, download it from the page, drop it into the library, then choose “Use as a reference” for it in the document list. You can also copy text and paste it below, up to {limit} characters.",
   "documentAssistant.page.reason.no-access":
-    "The signed-in account has no access to this document. Request it on the page, then click Retry once it's granted.",
+    "The connected account has no access to this document. Request it on the page, then click Retry once it's granted. If you belong to several organizations, you may have connected with a different one. Sign out in Settings › Connections and connect again.",
   "documentAssistant.page.reason.blocked-by-admin":
     "Your company's administrator hasn't allowed Mcode to read and edit documents here. Please contact them.",
   "documentAssistant.page.reason.restricted":
@@ -11178,6 +11180,8 @@ const enUS: Record<string, string> = {
     "Another task is editing {title}. You can start once it finishes or stops.",
   "documentAssistant.notice.openThread": "Go to it",
   "documentAssistant.notice.editing": "editing documents",
+  "documentAssistant.notice.ungranted":
+    "{titles} can't be read until you allow it, so this plan doesn't use it.",
   "documentAssistant.notice.needsGrant":
     "“{grants}” isn't allowed yet. It starts once you allow it.",
   "documentAssistant.notice.reviewing":
@@ -11423,6 +11427,17 @@ const enUS: Record<string, string> = {
     "“{grants}” is waiting for your company's admin. You can go on without reading comments.",
   "documentAssistant.grant.accept": "Allow",
   "documentAssistant.grant.skip": "Go on without comments",
+  "documentAssistant.grant.action": "Allow “{grants}”",
+  "documentAssistant.grant.readHint": "Reading goes on once you allow it. No need to ask again.",
+  "documentAssistant.grant.readNow": "Allowed. Go on reading",
+  "documentAssistant.grant.continue":
+    "It's allowed now. Read {titles} too, and go on with what I asked.",
+  "documentAssistant.grant.read.title": "Reading {titles} needs permission",
+  "documentAssistant.grant.read.description":
+    "“{grants}” isn't allowed yet ({account}). The assistant goes on once you allow it; no need to ask again.",
+  "documentAssistant.grant.read.reviewing":
+    "“{grants}” is waiting for your company's admin. It can be read once approved.",
+  "documentAssistant.grant.read.skip": "Not now",
   "documentAssistant.progress.reading": "Reading documents",
   "documentAssistant.progress.readingDocument": "Reading {title}",
   "documentAssistant.progress.readPieces": "Long document, read in {total} parts: {done} done",
@@ -11469,13 +11484,18 @@ const enUS: Record<string, string> = {
   "documentAssistant.coverage.until": "Read up to “{spot}”, nothing after that",
   "documentAssistant.coverage.missing": "Not read: {grids}",
   "documentAssistant.coverage.missingMore": "Not read: {count} sheets, including {grids}",
+  "documentAssistant.coverage.pictures": "Couldn't check {grids} for images",
+  "documentAssistant.coverage.picturesMore":
+    "Couldn't check {count} sheets for images, including {grids}",
   "documentAssistant.coverage.because": "{what}. Reason: {why}",
   "documentAssistant.coverage.reason.too-long": "Too long for this model to read at once",
   "documentAssistant.coverage.reason.row-limit": "At most {limit} rows are read per sheet",
   "documentAssistant.coverage.reason.changing": "Someone kept editing it while it was being read",
   "documentAssistant.coverage.reason.restricted":
     "Copying or downloading is turned off, so it isn't read",
-  "documentAssistant.coverage.reason.no-access": "Your account doesn't have access",
+  "documentAssistant.coverage.reason.no-access":
+    "Your account doesn't have access. If you belong to several organizations, you may have allowed a different one. Sign out in Settings › Connections and connect again",
+  "documentAssistant.coverage.reason.not-authorized": "You haven't allowed Mcode to read it yet",
   "documentAssistant.coverage.reason.unsupported": "The official API doesn't support it",
   "documentAssistant.coverage.reason.removed":
     "It can't be found. It may have been deleted or moved",
@@ -11483,8 +11503,7 @@ const enUS: Record<string, string> = {
   "documentAssistant.coverage.reason.hidden-records":
     "This table limits which records each person can see, so there may be more",
   "documentAssistant.coverage.reason.too-wide": "Too many columns, so the later ones weren't read",
-  "documentAssistant.coverage.reason.pictures-unchecked":
-    "All the text was read, but it couldn't be checked for images",
+  "documentAssistant.coverage.reason.pictures-unchecked": "Couldn't check it for images",
   "documentAssistant.coverage.reason.failed":
     "The platform didn't return it for now. Try asking again later",
   "documentAssistant.stopped.title": "Stopped",
@@ -11503,6 +11522,12 @@ const enUS: Record<string, string> = {
   "documentAssistant.stopped.model": "Stopped",
   "documentAssistant.stopped.undoing": "The undo stopped halfway",
   "documentAssistant.stopped.at": "{title}: ",
+  "documentAssistant.stopped.needsGrant":
+    "“{grants}” isn't allowed yet. The assistant goes on once you allow it.",
+  "documentAssistant.stopped.settled.signed-in": "You're signed in again, so it can go on.",
+  "documentAssistant.stopped.settled.granted": "It's allowed now, so it can go on.",
+  "documentAssistant.stopped.settled.session-replaced":
+    "The account's permissions were just updated, which cut this step off. It can go on.",
   "documentAssistant.stopped.thisDocument": "The document you opened",
   "documentAssistant.stopped.retryAt": "You can go on after {time}",
   "documentAssistant.stopped.remaining": "{count} places left",

@@ -4,6 +4,7 @@ import {
   type ConnectorIssueCode,
   LibraryError,
 } from "@mcode/shared";
+import type { EditingAccountRef } from "#src/connectors/editing.js";
 
 /** 停在两步之间，写明原因；已经做好的留着，可以接着做。 */
 export class TaskStop extends Error {
@@ -60,13 +61,19 @@ export function isDocumentIssue(error: unknown): error is ConnectorError {
   return error instanceof ConnectorError && DOCUMENT_ISSUES.has(error.code);
 }
 
-/** document 是出错的那一篇的标题，不知道时为 null。 */
+/** document 是出错的那一篇的标题，不知道时为 null；还没有打开的要带上 account，界面才知道请谁登录、授权。 */
 export function toTaskStop(
   error: ConnectorError | LibraryError,
   document: string | null,
+  account?: EditingAccountRef,
 ): TaskStop {
   if (error instanceof ConnectorError)
-    return new TaskStop({ reason: "connector", issue: error.toIssue(), document });
+    return new TaskStop({
+      reason: "connector",
+      issue: error.toIssue(),
+      document,
+      ...(account ? { account } : {}),
+    });
   const isModelIssue = error.code.startsWith("model-") || error.code === "too-long";
   return new TaskStop({
     reason: "model",

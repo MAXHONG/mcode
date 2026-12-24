@@ -26,7 +26,7 @@ export function AssistantIntro({
   onExample,
   onChangeModel,
 }: {
-  /** 网页里的那一篇；没有能问的时为 null，原因在 notice 里。 */
+  /** 网页里的那一篇；没有能问的时为 null，原因在 notice 里。能问时 notice 说的是网页还停在登录页。 */
   title: string | null;
   notice: PageNotice | null;
   /** 会用到的模型；还没有选或没读到时为 null。 */
@@ -85,6 +85,9 @@ export function AssistantIntro({
               </Button>
               {isFirstTime ? <span className="mt-1.5 block">{text("intro.firstTime")}</span> : null}
             </p>
+          ) : null}
+          {title !== null && notice ? (
+            <p className="text-ui-base break-words text-foreground-subtle">{notice.message}</p>
           ) : null}
         </div>
         {title === null ? null : (

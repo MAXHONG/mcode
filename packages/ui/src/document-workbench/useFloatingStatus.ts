@@ -122,9 +122,10 @@ function replyOf(
 }
 
 function messageAnswer(message: AssistantMessage, { text }: WorkbenchText): Answer | null {
-  // 表格、步骤和退回按钮都在会话里，气泡装不下。
-  if (message.rowsId === null && message.guides.length === 0 && message.undo === null)
-    return message.text ? { text: message.text } : null;
+  // 表格、步骤、退回和授权的按钮都在会话里，气泡装不下。
+  const isUngranted = message.reading?.some(({ coverage }) => coverage.grant) ?? false;
+  const isPlain = message.rowsId === null && message.guides.length === 0 && message.undo === null;
+  if (isPlain && !isUngranted) return message.text ? { text: message.text } : null;
   return {
     text: message.text || text("result.title"),
     details: {

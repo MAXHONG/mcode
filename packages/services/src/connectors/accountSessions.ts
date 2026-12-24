@@ -23,7 +23,7 @@ import type {
 } from "./driver.js";
 import type { ConnectorEditing, EditingAccountRef } from "./editing.js";
 import { driverLogger, failureFields } from "./failure.js";
-import { isChosen, isGranted } from "./grants.js";
+import { editingGrant, isChosen, isGranted } from "./grants.js";
 import type { ConnectorMessages } from "./messages.js";
 import { holdMessages, resumeAuthorizedMessages } from "./messageStore.js";
 import { trustedRetryAt } from "./schedule.js";
@@ -402,7 +402,10 @@ function assertEditable(
   const allowed =
     isChosen(descriptor, row, "documents") &&
     (feature === "documents" || isGranted(descriptor, row, feature));
-  if (!allowed) throw new ConnectorError("permission-missing");
+  if (!allowed)
+    throw new ConnectorError("permission-missing", {
+      detail: editingGrant(descriptor, row, feature).grants[0],
+    });
 }
 
 async function closeSession(session: ConnectorSession, controller: AbortController): Promise<void> {

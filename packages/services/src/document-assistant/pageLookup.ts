@@ -6,8 +6,9 @@ import {
 } from "@mcode/shared";
 import type { EditingAccount, EditingAccountRef } from "#src/connectors/editing.js";
 import type { EditableDocument } from "#src/connectors/editingData.js";
+import { readAgain } from "./abort.js";
 import { lastChangedAt } from "./ledgerStore.js";
-import { pageKey } from "./pageAccounts.js";
+import { isUsable, pageKey, registeredIn } from "./pageAccounts.js";
 import type { AssistantParts } from "./parts.js";
 import { rememberAccount, rememberedAccount } from "./settingsStore.js";
 
@@ -68,7 +69,7 @@ export class PageLookup {
     if (registered) return registered;
 
     const problem = problemOf(accounts);
-    if (problem) return unavailable("failed", connector, problem);
+    if (problem) return { ...unavailable("failed", connector, problem), ...neededBy(accounts) };
     const usable = accounts.filter(isUsable);
     const candidates = usable.filter(({ accountId }) => accountId === chosen);
     const asked = await this.ask(url, candidates.length > 0 ? candidates : usable);
@@ -98,9 +99,7 @@ export class PageLookup {
     chosen: string | null,
   ): Promise<AssistantPage | null> {
     const { editing, remoteIndex } = this.parts;
-    const known = (await remoteIndex.find({ connector, remoteId })).filter(({ accountId }) =>
-      accounts.some((account) => account.accountId === accountId && isUsable(account)),
-    );
+    const known = await registeredIn(remoteIndex, { connector, remoteId }, accounts);
     const matching = chosen ? known.filter(({ accountId }) => accountId === chosen) : known;
     const [first] = matching;
     if (!first) return null;
@@ -162,10 +161,9 @@ export class PageLookup {
   private async locate(url: string, { connector, accountId }: EditingAccount): Promise<Asked> {
     const account = { connector, accountId };
     try {
-      const document = await this.parts.editing.read(
-        account,
-        AbortSignal.timeout(LOCATE_TIMEOUT_MS),
-        (reading, signal) => reading.locate(url, signal),
+      const limit = AbortSignal.timeout(LOCATE_TIMEOUT_MS);
+      const document = await readAgain(limit, () =>
+        this.parts.editing.read(account, limit, (reading, signal) => reading.locate(url, signal)),
       );
       return { account, document };
     } catch (error) {
@@ -175,13 +173,17 @@ export class PageLookup {
   }
 }
 
-const isUsable = ({ signedIn, documents }: EditingAccount) =>
-  signedIn && documents.state === "granted";
-
 /** 有账号，但一个都用不了：没登录，或没有授权读文档。 */
 function problemOf(accounts: readonly EditingAccount[]): ConnectorIssue | null {
   if (accounts.some(isUsable)) return null;
   return { code: accounts.some(({ signedIn }) => signedIn) ? "permission-missing" : "signed-out" };
+}
+
+/** 只有一个登录着的账号时，知道该请用户补它的哪几项；等管理员审核的，再授权一次没有用。 */
+function neededBy(accounts: readonly EditingAccount[]): Pick<Unavailable, "needs"> {
+  const [only, ...others] = accounts.filter(({ signedIn }) => signedIn);
+  if (!only || others.length > 0 || only.documents.state === "pending-review") return {};
+  return { needs: { accountId: only.accountId, grants: only.documents.grants } };
 }
 
 /** 有一个账号没问成时，不能说没有权限。 */

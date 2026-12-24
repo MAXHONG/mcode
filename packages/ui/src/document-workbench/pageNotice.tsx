@@ -48,15 +48,15 @@ export interface PageNotice {
   action: ReactNode;
 }
 
-/** 网页里没有能问的文档时，写明原因和下一步。开场和输入框上面用同一份，不会说得不一样。 */
+/** 网页里没有能问的文档，或者能问、网页却还停在登录页时，写明原因和下一步。开场和输入框上面用同一份，不会说得不一样。 */
 export function usePageNotice({
   page: { status, page, refresh, choosing, chooseAccount },
-  opening,
+  signingIn,
   onSignIn,
 }: {
   page: PageDocument;
-  /** 旁边开着网页，但还没有打开好，或停在登录页。 */
-  opening: boolean;
+  /** 旁边的网页停在登录页。 */
+  signingIn: boolean;
   onSignIn(request: ConnectorSignInRequest): void;
 }): PageNotice | null {
   const { intl } = useMcodeIntl();
@@ -69,17 +69,14 @@ export function usePageNotice({
     </Button>
   );
   const retry = () => button(intl.formatMessage({ id: "common.retry" }), () => void refresh());
-  if (status === "none")
-    return {
-      tone: "neutral",
-      message: text(opening ? "page.opening" : "page.none"),
-      action: null,
-    };
+  if (status === "none") return { tone: "neutral", message: text("page.none"), action: null };
   if (status === "loading")
     return { tone: "loading", message: text("page.recognizing"), action: null };
   if (status === "failed" || page === null)
     return { tone: "warning", message: text("page.failed"), action: retry() };
-  if (page.state === "ready") return null;
+  // 网页和 AI 各用各的登录：不说清楚，看着登录页会以为要先登录才能问。
+  if (page.state === "ready")
+    return signingIn ? { tone: "neutral", message: text("page.signingIn"), action: null } : null;
   if (page.state === "choose-account")
     return {
       tone: "neutral",
@@ -107,7 +104,7 @@ export function usePageNotice({
         </div>
       ),
     };
-  const { reason, connector, issue } = page;
+  const { reason, connector, issue, needs } = page;
   const signIn = (label: string) =>
     connector
       ? button(label, () => onSignIn({ connectorId: connector, accountId: null, grants: null }))
@@ -115,7 +112,11 @@ export function usePageNotice({
   const actions: Record<NextStep, () => ReactNode> = {
     "sign-in": () => signIn(text("signIn.action")),
     "sign-in-again": () => signIn(text("signIn.again")),
-    connections: () => button(text("page.openConnections"), openConnectionsSettings),
+    // 知道缺哪几项时就在这里补，不用去设置里找。
+    connections: () =>
+      connector && needs
+        ? button(text("grant.accept"), () => onSignIn({ connectorId: connector, ...needs }))
+        : button(text("page.openConnections"), openConnectionsSettings),
     retry,
   };
   const step = nextStepOf(page);

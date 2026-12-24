@@ -16,9 +16,15 @@ export function LibraryWorkbenchTab({ tabId, onOpened, onShownChange }: LibraryW
   }, []);
   return (
     <DocumentWorkbench
-      // 面板里开着网页时就是要处理的那一篇；还在登录页时读不到，也不能当成上次打开的那篇。
+      // 面板里开着网页时就是要处理的那一篇，不能当成上次打开的那篇。
       page={
-        tabId === null ? null : { pageUrl: page?.url ?? null, onReloadPage: page?.reload ?? null }
+        tabId === null
+          ? null
+          : {
+              pageUrl: page?.wantedUrl ?? null,
+              pageSigningIn: page?.signingIn ?? false,
+              onReloadPage: page?.reload ?? null,
+            }
       }
       onOpenDocument={(url) => {
         if (openDocument(url)) onOpened();

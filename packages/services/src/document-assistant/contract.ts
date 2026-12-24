@@ -37,7 +37,8 @@ export interface IDocumentAssistantService {
    * 回答或改计划，旧卡片作废，只说“好的”这类话（isApprovalText）时卡片留着，等用户点；stopped 时算补充
    * 要求，先核对没有结果的，再重新出计划。
    * 同一个 requestId 重复调用返回已有结果。没有指定模型时抛 model-not-selected，没有连接过能改文档的
-   * 账号时抛 signed-out，点名的文档不知道该用哪个账号时抛 invalid-request，都是什么都不存；
+   * 账号时抛 signed-out，点名的文档不知道该用哪个账号时抛 invalid-request（一个登录着的都没有时抛
+   * signed-out），都是什么都不存；
    * 正在退回、退到一半停住，或另一个窗口正好也在说话时抛 busy。
    */
   send(input: AssistantSendInput): Promise<AssistantTask>;

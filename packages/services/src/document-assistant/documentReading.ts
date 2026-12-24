@@ -14,6 +14,7 @@ import type {
   GridRow,
   TextBlock,
 } from "#src/connectors/editingData.js";
+import { readAgain } from "./abort.js";
 import {
   type CommentRow,
   gridKey,
@@ -26,6 +27,7 @@ import { latestMark, updateDocument } from "./documentStore.js";
 import { type GridSnapshot, isWholeCount, toSnapshot } from "./gridSnapshot.js";
 import { aroundRows } from "./gridText.js";
 import type { Latest } from "./labels.js";
+import { grantToAsk, ReadingGrantNeeded } from "./readingGrant.js";
 import { sizeOf, WHOLE_PART } from "./readingRecord.js";
 import { clipText, quoteNames } from "./resultText.js";
 import { COMMENTS } from "./stepBooking.js";
@@ -63,6 +65,9 @@ interface Pages<T> {
  * 读在线文档。取回来多少写进任务，决定计划和结尾要不要提醒“没有读全”；交给 AI 看过多少由 ReadingRecord 记。
  */
 export class DocumentReading {
+  /** 因为没有授权读不了的几篇，各缺哪一项。 */
+  readonly ungranted = new Map<number, string>();
+
   constructor(private readonly session: TaskSession) {}
 
   async text(document: OpenDocument): Promise<TextSnapshot> {
@@ -99,7 +104,9 @@ export class DocumentReading {
   async grids(document: OpenDocument): Promise<readonly EditGrid[]> {
     const { grids } = await this.noteFailure(document, () => {
       const online = readable(document);
-      return this.call(online, (reading, signal) => reading.outline(online.ref, signal));
+      return readAgain(this.session.soft, () =>
+        this.call(online, (reading, signal) => reading.outline(online.ref, signal)),
+      );
     });
     this.session.memory.record.outline(document.number, grids);
     return grids;
@@ -250,16 +257,27 @@ export class DocumentReading {
     });
   }
 
-  /** 这一篇读不了时记下原因，界面写明是哪一种。 */
+  /** 这一篇读不了时记下原因，界面写明是哪一种。只差一项授权的抛 ReadingGrantNeeded。 */
   private async noteFailure<T>(document: OpenDocument, run: () => Promise<T>): Promise<T> {
+    const { number, kind, online } = document;
+    const { record } = this.session.memory;
+    const unit = kind === "text" ? "chars" : "rows";
     try {
       return await run();
     } catch (error) {
-      const isRestricted = document.online?.restricted ?? false;
+      const isRestricted = online?.restricted ?? false;
       if (isRestricted || isDocumentIssue(error)) {
         const reason = isRestricted ? "restricted" : unreadReasonOf(connectorErrorCode(error)!);
-        const unit = document.kind === "text" ? "chars" : "rows";
-        this.session.memory.record.fail(document.number, unit, reason);
+        record.fail(number, unit, reason);
+      }
+      if (online && connectorErrorCode(error) === "permission-missing") {
+        const accounts = await this.session.parts.editing.accounts();
+        const grant = grantToAsk(accounts, online.account, error);
+        if (grant) {
+          record.fail(number, unit, "not-authorized", grant);
+          this.ungranted.set(number, grant);
+          throw new ReadingGrantNeeded(document, grant);
+        }
       }
       throw error;
     }

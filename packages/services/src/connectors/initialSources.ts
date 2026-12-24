@@ -1,6 +1,6 @@
 import { ConnectorError, type ConnectorInitialSources } from "@mcode/shared";
 import type { ServiceLogger } from "#src/logger/serviceLogger.js";
-import type { LibraryRemote } from "#src/library/remote.js";
+import type { LibraryRemote, RemoteScope } from "#src/library/remote.js";
 import { eachUntilAborted, untilAborted } from "./abort.js";
 import type { AccountSessions } from "./accountSessions.js";
 import { requestSync, requireSignedIn } from "./accountStore.js";
@@ -32,7 +32,8 @@ const UNREADABLE: ReadonlySet<ConnectorError["code"]> = new Set([
 
 /**
  * unverified 表示几项授权可能不是同一个人或同一个组织的：除了本人的，都先试着列一页，打不开的不选。
- * signal 在退出程序时中止。账号已经有来源，或连接器没有推荐任何来源时返回 null，由用户自己选。
+ * signal 在退出程序时中止。除了“我的文档”这类本人的，账号已经有别的来源，或连接器没有推荐别的来源时返回
+ * null，由用户自己选。
  */
 export type ChooseInitialSources = (
   account: { connector: string; accountId: string },
@@ -41,8 +42,8 @@ export type ChooseInitialSources = (
 ) => Promise<ConnectorInitialSources | null>;
 
 /**
- * 第一次连接成功后自动选来源：驱动推荐的里面，先选本人的，其余按平台给的顺序。没列完、没加成都不算
- * 登录失败，如实写进结果。
+ * 第一次连接成功、或第一次登录停在半路后来做完时，自动选来源：驱动推荐的里面，先选本人的，其余按平台给的顺序。
+ * 没列完、没加成都不算登录失败，如实写进结果。
  */
 export function createInitialSources(deps: InitialSourcesDependencies): ChooseInitialSources {
   const { database, library, sessions, logger } = deps;
@@ -50,19 +51,20 @@ export function createInitialSources(deps: InitialSourcesDependencies): ChooseIn
   return async (account, unverified, closing) => {
     const { accountId } = account;
     const scopes = await library.listScopes();
-    const started = scopes.some(
+    const syncing = scopes.filter(
       (scope) => scope.connector === account.connector && scope.accountId === accountId,
     );
-    if (started) return null;
+    if (syncing.length > 0 && !(await isAllOwn(accountId, syncing))) return null;
 
     const deadline = AbortSignal.timeout(LISTING_TIMEOUT_MS);
     const signal = AbortSignal.any([closing, deadline]);
     const failureOf = (error: unknown, operation: string) =>
       deadline.aborted ? new ConnectorError("offline") : toConnectorError(error, operation, logger);
     const listing = await listSuggested(accountId, signal, failureOf);
-    if (listing.offers.length === 0 && !listing.issue) return null;
-
-    const candidates = listing.offers.map((offer) => toCandidate(offer, scopes, account));
+    const candidates = listing.offers
+      .map((offer) => toCandidate(offer, scopes, account))
+      .filter((candidate) => !candidate.added);
+    if (candidates.length === 0 && !listing.issue) return null;
     const chosen = candidates
       // 另一个账号已经在同步的，再加一次会把里面的文档登记两份。
       .filter((candidate) => candidate.name && candidate.addedByAccountId === null)
@@ -107,6 +109,14 @@ export function createInitialSources(deps: InitialSourcesDependencies): ChooseIn
       issue: issue?.toIssue() ?? null,
     };
   };
+
+  /** 只有不用列就知道的几处，例如“我的文档”：第一次登录停在半路时自动加的，别的还没有选过。 */
+  async function isAllOwn(accountId: string, syncing: readonly RemoteScope[]): Promise<boolean> {
+    const own = await sessions.documents(accountId, async ({ ownSources = [] }) =>
+      ownSources.map(({ remoteId }) => remoteId),
+    );
+    return syncing.every(({ remoteId }) => own.includes(remoteId));
+  }
 
   /** 本人的排在前面，其余按平台给的顺序。列到一半出错时，前面列到的照样给出。 */
   async function listSuggested(

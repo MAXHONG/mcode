@@ -7,6 +7,7 @@ import { listChanges } from "./ledgerStore.js";
 import type { AssistantParts } from "./parts.js";
 import { runPlanStage } from "./planStage.js";
 import { currentCard } from "./planStore.js";
+import { ReadingGrantNeeded } from "./readingGrant.js";
 import { newMemory, type TaskMemory } from "./taskMemory.js";
 import { TaskSession } from "./taskSession.js";
 import { ClaimLost, TaskStop, toTaskStop } from "./taskStop.js";
@@ -156,7 +157,8 @@ export class TaskRunner {
       ...failureFields(cause),
     });
     if (cause instanceof ConnectorError || cause instanceof LibraryError)
-      return toTaskStop(cause, null).stop;
+      return toTaskStop(cause, cause instanceof ReadingGrantNeeded ? cause.document.title : null)
+        .stop;
     return { reason: "interrupted" };
   }
 

@@ -3,14 +3,16 @@ import { shownValue } from "./changeShape.js";
 import { insertComposition, listCompositions } from "./compositionStore.js";
 import type { AssistantDb } from "./database.js";
 import type { OpenDocument } from "./documentBook.js";
+import { ungrantedSource } from "./documentProblem.js";
 import { latestMark, listDocuments, type PlaceMark } from "./documentStore.js";
 import { type ChangeRow, listItemChanges, updateChange } from "./ledgerStore.js";
 import { runToolLoop } from "./modelLoop.js";
 import { type ItemRow, workOf } from "./planStore.js";
 import { WRITE_PROMPT, writeTurn } from "./prompts.js";
+import { isUngranted } from "./readingGrant.js";
 import type { TaskSession } from "./taskSession.js";
 import { userWords } from "./threadStore.js";
-import type { Toolbox } from "./toolbox.js";
+import { runGranted, type Toolbox } from "./toolbox.js";
 import { rowsBatch, textBatch, type WriteBatch } from "./writeBatches.js";
 
 /** 一次给模型这么多行，写完一批再给下一批。 */
@@ -70,9 +72,11 @@ export class Composer {
 
   private async ask(item: ItemRow, batch: WriteBatch): Promise<void> {
     const { session, toolbox } = this;
+    const accounts = await session.parts.editing.accounts();
     const facts = await session.read((db, task) => ({
       words: userWords(db, task.thread_id),
-      documents: listDocuments(db, task.id),
+      // 计划里写明了没有用到的，不列给模型，免得它又去读。
+      documents: listDocuments(db, task.id).filter((row) => !isUngranted(accounts, row)),
       samples: samplesOf(db, item),
     }));
     const work = workOf(item);
@@ -89,7 +93,9 @@ export class Composer {
       thinking: "least",
       run: async (name, input, { maxChars }) => {
         if (name === "read_document" || name === "find_rows")
-          return { text: await toolbox.run(name, input, maxChars) };
+          return {
+            text: await runGranted(() => toolbox.run(name, input, maxChars), ungrantedSource),
+          };
         tries += 1;
         const problems = batch.accept(input);
         const left = batch.missing();

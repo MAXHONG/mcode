@@ -7,6 +7,7 @@ import {
 } from "@mcode/shared";
 import type { EditingAccountRef } from "#src/connectors/editing.js";
 import type { ConnectorDocumentRef, EditableDocument } from "#src/connectors/editingData.js";
+import { readAgain } from "./abort.js";
 import type { OpenDocument } from "./documentBook.js";
 import {
   type DocumentRow,
@@ -58,7 +59,7 @@ export class DocumentAccess {
         const title = await this.titleOf(entry);
         if (isFull) unopened.push({ reason: "too-many", title });
         else if (isDocumentIssue(error)) unopened.push({ reason: error.code, title });
-        else throw toTaskStop(error, title);
+        else throw toTaskStop(error, title, (await this.accountOf(entry)) ?? undefined);
       }
     }
     return unopened;
@@ -149,13 +150,22 @@ export class DocumentAccess {
     return (await remoteIndex.find({ connector, remoteId }))[0]?.document.title ?? null;
   }
 
+  /** 点名的一篇用哪个账号打开；本机文件和不是在线文档的为 null。 */
+  private async accountOf(named: NamedDocument): Promise<EditingAccountRef | null> {
+    const { library_id: id, connector, account_id: accountId } = named;
+    if (id === null) return connector && accountId ? { connector, accountId } : null;
+    const remote = (await this.session.parts.remoteIndex.locate([id])).get(id);
+    return remote ? { connector: remote.connector, accountId: remote.accountId } : null;
+  }
+
   private async openOne(named: NamedDocument): Promise<OpenDocument> {
     const { editing, catalog, remoteIndex } = this.session.parts;
     if (named.library_id === null) {
       const account = { connector: named.connector!, accountId: named.account_id! };
       const url = named.url!;
-      const found = await editing.read(account, this.session.soft, (reading, signal) =>
-        reading.locate(url, signal),
+      const { soft } = this.session;
+      const found = await readAgain(soft, () =>
+        editing.read(account, soft, (reading, signal) => reading.locate(url, signal)),
       );
       return this.addOnline(account, found);
     }
@@ -172,8 +182,9 @@ export class DocumentAccess {
   }
 
   private inspect(account: EditingAccountRef, ref: ConnectorDocumentRef) {
-    return this.session.parts.editing.read(account, this.session.soft, (reading, signal) =>
-      reading.inspect(ref, signal),
+    const { parts, soft } = this.session;
+    return readAgain(soft, () =>
+      parts.editing.read(account, soft, (reading, signal) => reading.inspect(ref, signal)),
     );
   }
 

@@ -1,12 +1,14 @@
 import {
   type AssistantUnreadReason,
   type LibraryDocument,
+  LibraryError,
   libraryErrorCode,
   type LibraryIssueCode,
 } from "@mcode/shared";
 import type { LibraryTableResult } from "#src/library/catalog.js";
 import { untilAborted } from "./abort.js";
 import type { OpenDocument } from "./documentBook.js";
+import { GRANT_BUTTON, ungrantedText } from "./documentProblem.js";
 import { type GridCondition, toFilters } from "./gridSnapshot.js";
 import { sizeOf, WHOLE_PART } from "./readingRecord.js";
 import { clipText, listText, oneLine } from "./resultText.js";
@@ -83,20 +85,29 @@ export class LibrarySources {
       if (document) for (const { text } of passages) addContent(document, text);
     }
     // 用户常用名字提到一篇，内容里不一定有这几个字。
-    for (const document of await this.titled(words))
+    const { documents, unauthorized } = await this.titled(words);
+    for (const document of documents)
       if (!shown.has(document.id)) add(document, "（标题符合，内容还没有看过）");
-    if (lines.length === 0) return "资料库里没有找到。换几个说法再试，或者问用户。";
-    return `${lines.join("\n")}\n要看上下文，用 read_document 打开，document 写方括号里的编号。`;
+    const refused =
+      unauthorized > 0
+        ? `\n另有 ${unauthorized} 份在线文档的标题符合，但用户还没有授权 Mcode 读这一类文档，没有列出来。告诉用户：在网页上打开那一篇再问，就能授权。不要说成没有权限，也不要说没有这份文档。`
+        : "";
+    if (lines.length === 0)
+      return `资料库里没有找到${refused ? "能读的" : ""}。换几个说法再试，或者问用户。${refused}`;
+    return `${lines.join("\n")}\n要看上下文，用 read_document 打开，document 写方括号里的编号。${refused}`;
   }
 
-  private async titled(words: readonly string[]): Promise<LibraryDocument[]> {
+  private async titled(
+    words: readonly string[],
+  ): Promise<{ documents: LibraryDocument[]; unauthorized: number }> {
     const plain = (text: string) => text.normalize("NFKC").toLowerCase();
-    const { items } = await this.run(() =>
+    const { items, unauthorized } = await this.run(() =>
       this.session.parts.catalog.listDocuments({ query: words.join(" "), limit: MAX_LISTED }),
     );
-    return items
+    const documents = items
       .filter(({ title }) => words.some((word) => plain(title).includes(plain(word.trim()))))
       .slice(0, MAX_TITLES);
+    return { documents, unauthorized };
   }
 
   async read(document: OpenDocument, from: string | null, maxChars: number): Promise<string> {
@@ -155,7 +166,8 @@ export class LibrarySources {
       });
       return lines;
     } catch (error) {
-      if (error instanceof SourceUnreadable) record.fail(number, "chars", error.reason);
+      if (error instanceof SourceUnreadable)
+        record.fail(number, "chars", error.reason, error.grant);
       throw error;
     }
   }
@@ -201,6 +213,13 @@ export class LibrarySources {
     } catch (error) {
       signal.throwIfAborted();
       const code = libraryErrorCode(error);
+      const grant = error instanceof LibraryError ? error.detail : undefined;
+      if (code === "source-not-authorized" && grant)
+        throw new SourceUnreadable(
+          ungrantedText("这份资料", GRANT_BUTTON),
+          "not-authorized",
+          grant,
+        );
       if (code)
         throw new SourceUnreadable(FAILURES[code] ?? UNREADABLE, UNREAD_REASONS[code] ?? "failed");
       throw error;
@@ -212,6 +231,7 @@ class SourceUnreadable extends ToolInputError {
   constructor(
     message: string,
     readonly reason: AssistantUnreadReason,
+    readonly grant: string | null = null,
   ) {
     super(message);
   }

@@ -1,10 +1,11 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   DOCUMENT_ASSISTANT_BROADCAST_CHANNEL,
   type IAssistantDocumentsService,
   type IBroadcastService,
 } from "@mcode/services";
 import type { AssistantPage } from "@mcode/shared";
+import { useConnectorAccountName, useHasGrants } from "@/connectors/index.js";
 import {
   createServiceOverviewStore,
   useServiceOverviewState,
@@ -102,6 +103,32 @@ export function usePageDocument(url: string | null): PageDocument {
     chooseAccount,
     choosing,
   };
+}
+
+/** 同步或读写时发现登录失效，账号就记成已退出；这时留着的“能问”是旧的，重新问一次才会写明要重新登录。 */
+export function useRefreshOnSignOut({ ready, refresh }: PageDocument): void {
+  const accountName = useConnectorAccountName();
+  const hasGrants = useHasGrants();
+  const document = ready?.document;
+  const isSignedOut =
+    document !== undefined &&
+    // 还没读到账号的不算。
+    accountName(document.accountId) !== null &&
+    !hasGrants({
+      connectorId: document.connector,
+      accountId: document.accountId,
+      grants: null,
+    });
+  useEffect(() => {
+    if (isSignedOut) void refresh();
+  }, [isSignedOut, refresh]);
+}
+
+/**
+ * 是认得的文档，只差重新登录这个产品；不是时为 null。这时照样可以点名它：任务停在“重新登录”，登录好了接着读。
+ */
+export function signedOutOf({ page }: PageDocument): string | null {
+  return page?.state === "unavailable" && page.issue?.code === "signed-out" ? page.connector : null;
 }
 
 export const useAssistantPageChanged: UseAssistantPageChanged = ({ url, loadedAt }) => {

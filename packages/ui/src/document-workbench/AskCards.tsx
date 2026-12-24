@@ -1,11 +1,15 @@
-import type { AssistantCard } from "@mcode/shared";
+import type { AssistantCard, AssistantDocument } from "@mcode/shared";
 import {
   TID_ASSISTANT_ACCEPT,
   TID_ASSISTANT_ADD_DOCUMENT,
   TID_ASSISTANT_DECLINE,
 } from "@mcode/shared/test-ids";
 import { Button } from "@/components/ui/button.js";
-import { useConnectorAccountName, useConnectorGrantNames } from "@/connectors/index.js";
+import {
+  useConnectorAccountName,
+  useConnectorGrantNames,
+  useHasGrants,
+} from "@/connectors/index.js";
 import { CardShell } from "./CardShell.js";
 import { useWorkbenchText } from "./workbenchText.js";
 
@@ -44,29 +48,35 @@ export function QuestionCard({
   );
 }
 
-/** 要读评论又没有授权。不授权也能接着做，只是不看评论。 */
+/** 要读评论，或点名的几篇都读不了，因为没有授权。不授权也能接着做，只是不看。 */
 export function GrantCard({
   card,
+  documents,
   pending,
   onGrant,
   onSkip,
 }: {
   card: Extract<AssistantCard, { kind: "grant" }>;
+  documents: readonly AssistantDocument[];
   pending: boolean;
   onGrant(): void;
   onSkip(): void;
 }) {
-  const { text } = useWorkbenchText();
+  const { text, list, documentTitle } = useWorkbenchText();
   const accountName = useConnectorAccountName();
   const grantNames = useConnectorGrantNames();
   const values = {
     grants: grantNames(card.connector, card.grants) ?? text("grant.comments"),
     account: accountName(card.accountId)?.full ?? "",
+    titles: list((card.documents ?? []).map((number) => documentTitle(documents, number))),
   };
+  const { connector: connectorId, accountId, grants } = card;
+  const isHeld = useHasGrants()({ connectorId, accountId, grants });
+  const words = (id: string) => text(card.documents ? `grant.read.${id}` : `grant.${id}`, values);
   return (
     <CardShell
       kind="grant"
-      title={text("grant.title")}
+      title={words("title")}
       footer={
         <>
           <Button
@@ -77,7 +87,7 @@ export function GrantCard({
             data-testid={TID_ASSISTANT_DECLINE}
             onClick={onSkip}
           >
-            {text("grant.skip")}
+            {words("skip")}
           </Button>
           {card.reviewing ? null : (
             <Button
@@ -87,14 +97,14 @@ export function GrantCard({
               data-testid={TID_ASSISTANT_ACCEPT}
               onClick={onGrant}
             >
-              {text("grant.accept")}
+              {text(isHeld ? "stopped.resume" : "grant.accept")}
             </Button>
           )}
         </>
       }
     >
       <p className="text-ui-sm break-words text-foreground">
-        {text(card.reviewing ? "grant.reviewing" : "grant.description", values)}
+        {words(card.reviewing ? "reviewing" : "description")}
       </p>
     </CardShell>
   );
