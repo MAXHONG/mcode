@@ -1,16 +1,25 @@
 import { describe, expect, it } from "vitest";
 import type { IChannelServer, IServerChannel } from "@mcode/rpc";
-import { IConnectorsService, ICredentialService, ServiceCollection } from "@mcode/services";
+import {
+  IAssistantDocumentsService,
+  IConnectorsService,
+  ICredentialService,
+  IDocumentAssistantService,
+  ServiceCollection,
+} from "@mcode/services";
 import { exposeWindowHostAttachmentServices } from "../src/host/windowHostAttachmentRpcPolicy.js";
 
 /**
- * 手机远控看不到连接管理，直接调用也被拒绝。规则见
- * docs/connectors/2026-12-23-connectors-spec.md 第 1 节。
+ * 手机远控看不到连接管理和公司文档助手，直接调用也被拒绝。规则见
+ * docs/connectors/2026-12-23-connectors-spec.md 第 1 节、
+ * docs/document-assistant/2026-12-23-document-assistant-spec.md 第 1 节。
  */
 function channelsFor(clientMode: "web-remote-replayable" | "desktop-continuous"): string[] {
   const channels = new Map<string, IServerChannel<string>>();
   const services = new ServiceCollection()
     .register(IConnectorsService, {} as IConnectorsService)
+    .register(IDocumentAssistantService, {} as IDocumentAssistantService)
+    .register(IAssistantDocumentsService, {} as IAssistantDocumentsService)
     .register(ICredentialService, {
       load: async () => null,
       save: async () => {},
@@ -30,8 +39,14 @@ function channelsFor(clientMode: "web-remote-replayable" | "desktop-continuous")
 }
 
 describe("connectors over remote control", () => {
-  it("手机连接时不发布 connectors，本机桌面照常发布", () => {
+  it("手机连接时不发布 connectors 和公司文档助手，本机桌面照常发布", () => {
     expect(channelsFor("web-remote-replayable")).toEqual([ICredentialService.channelName]);
-    expect(channelsFor("desktop-continuous")).toContain(IConnectorsService.channelName);
+    expect(channelsFor("desktop-continuous")).toEqual(
+      expect.arrayContaining([
+        IConnectorsService.channelName,
+        IDocumentAssistantService.channelName,
+        IAssistantDocumentsService.channelName,
+      ]),
+    );
   });
 });

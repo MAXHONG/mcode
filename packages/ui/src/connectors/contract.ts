@@ -42,3 +42,18 @@ export interface ConnectionsSettingsProps {
   /** 离开设置，去收件箱；同样要有打开的工作区。 */
   onOpenInbox?: () => void;
 }
+
+/** 在别的页面里登录或补授权。每次点按钮传一个新的对象，同一个对象只打开一次。 */
+export interface ConnectorSignInRequest {
+  connectorId: string;
+  /** null 表示不知道是哪个账号：只有一个又退出了登录时登录它，否则按第一次连接，先显示说明再选授权。 */
+  accountId: string | null;
+  /** 要补的授权，原样申请；null 表示重新登录，申请原来勾选过的。 */
+  grants: string[] | null;
+}
+
+export interface ConnectorSignInProps {
+  request: ConnectorSignInRequest | null;
+  /** 登录成功时调用一次。用户没等完就关掉弹窗的，登录照常继续，但不再回调。 */
+  onSucceeded(result: { accountId: string; missingGrants: string[] }): void;
+}

@@ -9,6 +9,7 @@ import { BROWSER_LOCAL_PREVIEW_SCHEME, PlatformChannels } from "@mcode/shared";
 import {
   assertCompanySiteNavigation,
   isCompanySiteContents,
+  markCompanySiteSignIn,
   withoutNavigationUrl,
 } from "@desktop/main/company-sites/index.js";
 import type { BrowserLocalPreviewContract } from "@desktop/main/browser-local-preview/contract.js";
@@ -298,7 +299,10 @@ export function installBrowserLocalPreview(
       throw new Error("Browser navigation owner mismatch");
     }
     const isCompanySite = isCompanySiteContents(guest);
-    if (isCompanySite) assertCompanySiteNavigation(guest, payload.url);
+    if (isCompanySite) {
+      assertCompanySiteNavigation(guest, payload.url);
+      if ("signIn" in payload && payload.signIn === true) markCompanySiteSignIn(guest);
+    }
     const protocol = new URL(payload.url).protocol;
     if (
       !["about:", "data:", "file:", "http:", "https:", `${BROWSER_LOCAL_PREVIEW_SCHEME}:`].includes(

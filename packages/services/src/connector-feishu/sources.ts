@@ -7,7 +7,13 @@ import { driveChildren, readRootFolder } from "./driveFolder.js";
 import { isDocumentHost } from "./endpoints.js";
 import { labelsOf, plainName } from "./labels.js";
 import { formatOf } from "./listing.js";
-import { encodeSource, isReadable, type DocumentId, type SourceId } from "./remoteIds.js";
+import {
+  encodeSource,
+  isReadable,
+  type DocumentId,
+  type ListedId,
+  type SourceId,
+} from "./remoteIds.js";
 import { MY_LIBRARY, readWikiNode, readWikiSpaces, wikiChildren } from "./wikiNodes.js";
 
 const WIKI_CURSOR = "wiki:";
@@ -92,6 +98,8 @@ export async function resolveLink(
   scope: CallScope,
 ): Promise<ConnectorSourceOffer> {
   const { kind, token, url } = parseLink(link);
+  if (kind === "doc" || kind === "mindnote" || kind === "slides")
+    throw new ConnectorError("document-unsupported");
   try {
     const source = await resolve(api, kind, token, scope);
     return { ...source, url: source.url ?? url };
@@ -102,7 +110,7 @@ export async function resolveLink(
 
 async function resolve(
   api: FeishuApi,
-  kind: LinkKind,
+  kind: Exclude<LinkKind, UnreadableType>,
   token: string,
   scope: CallScope,
 ): Promise<ConnectorSourceOffer> {
@@ -160,9 +168,11 @@ async function findSpace(
   throw new ConnectorError("document-forbidden");
 }
 
-type LinkKind = "wiki" | "space" | "folder" | DocumentId["type"];
+/** 认得出，但没有读取接口的类型。 */
+type UnreadableType = Exclude<ListedId["type"], DocumentId["type"]>;
+type LinkKind = "wiki" | "space" | "folder" | ListedId["type"];
 
-const LINKS: ReadonlyArray<readonly [RegExp, LinkKind | null]> = [
+const LINKS: ReadonlyArray<readonly [RegExp, LinkKind]> = [
   [/^\/wiki\/(?:space|settings)\/([\w-]+)/u, "space"],
   [/^\/wiki\/([\w-]+)/u, "wiki"],
   [/^\/docx\/([\w-]+)/u, "docx"],
@@ -170,11 +180,13 @@ const LINKS: ReadonlyArray<readonly [RegExp, LinkKind | null]> = [
   [/^\/(?:base|bitable)\/([\w-]+)/u, "bitable"],
   [/^\/drive\/(?:folder|shr)\/([\w-]+)/u, "folder"],
   [/^\/(?:drive\/)?file\/([\w-]+)/u, "file"],
-  // 认得出，但没有读取接口的类型。
-  [/^\/(?:docs|doc|mindnotes|mindnote|slides)\/([\w-]+)/u, null],
+  [/^\/docs?\/([\w-]+)/u, "doc"],
+  [/^\/mindnotes?\/([\w-]+)/u, "mindnote"],
+  [/^\/slides\/([\w-]+)/u, "slides"],
 ];
 
-function parseLink(link: string): { kind: LinkKind; token: string; url: string } {
+/** 不联网；不是飞书、Lark 的网址，或网址里没有编号时抛 link-unsupported。 */
+export function parseLink(link: string): { kind: LinkKind; token: string; url: string } {
   const address = link.trim();
   const url = URL.canParse(address) ? new URL(address) : null;
   if (!url || url.protocol !== "https:" || !isDocumentHost(url.hostname)) {
@@ -183,7 +195,6 @@ function parseLink(link: string): { kind: LinkKind; token: string; url: string }
   for (const [pattern, kind] of LINKS) {
     const token = pattern.exec(url.pathname)?.[1];
     if (!token) continue;
-    if (!kind) throw new ConnectorError("document-unsupported");
     // 链接里的查询参数可能带分享口令之类的内容，不保存。
     return { kind, token, url: url.origin + url.pathname };
   }

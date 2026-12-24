@@ -11,6 +11,8 @@ import type { IConnectorsService } from "./contract.js";
 import { type ConnectorCredentials, CredentialVault } from "./credentialVault.js";
 import { ConnectorsDatabase } from "./database.js";
 import type { ConnectorDriver } from "./driver.js";
+import { createDocumentEditing } from "./documentEditing.js";
+import type { DocumentEditing } from "./editing.js";
 import { failureFields } from "./failure.js";
 import { InboxLink } from "./inboxLink.js";
 import type { ConnectorMessaging } from "./messages.js";
@@ -42,6 +44,8 @@ export interface ConnectorsRuntime {
   service: IConnectorsService;
   /** 给收件箱用。要收消息就在 start 之前 attach。 */
   messaging: ConnectorMessaging;
+  /** 给公司文档助手用。 */
+  editing: DocumentEditing;
   /** 开始后台同步。不等待：没有连接过账号时什么都不做。 */
   start(): void;
   /** 停止登录和同步，交还租约，关闭数据库。 */
@@ -115,6 +119,7 @@ export function createConnectors(deps: ConnectorsDependencies): ConnectorsRuntim
   return {
     service: createConnectorsService({ ...shared, sessions, logins, coordinator }),
     messaging: createConnectorMessaging({ ...shared, sessions, wake: () => coordinator.wake() }),
+    editing: createDocumentEditing({ ...shared, sessions }),
     start: () => coordinator.start(),
     async disposeAllAndWait() {
       for (const release of unbind) release();

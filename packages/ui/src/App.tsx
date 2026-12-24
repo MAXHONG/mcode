@@ -66,6 +66,10 @@ import { useAppChromeState } from "@/app-shell/useAppChromeState.js";
 import { useWorkspaceSessionReload } from "@/app-shell/useWorkspaceSessionReload.js";
 import { useWorkspaceShellLifecycle } from "@/app-shell/useWorkspaceShellLifecycle.js";
 import { useWorkspaceShellMcodeState } from "@/app-shell/useWorkspaceShellMcodeState.js";
+import {
+  AssistantNotifications,
+  useDocumentWorkbenchView,
+} from "@/document-workbench-frame/index.js";
 import { useWorkspaceMainViewSettingsExit } from "@/app-shell/useWorkspaceMainViewSettingsExit.js";
 import {
   useWorkspaceTaskNavigation,
@@ -113,6 +117,8 @@ const EMPTY_REMOTE_WORKSPACE_RECOVERY_BY_WORKSPACE_KEY: NonNullable<
   AppProps["remoteWorkspaceRecoveryByWorkspaceKey"]
 > = {};
 const EMPTY_REMOTE_CONNECTION_LOGS: NonNullable<AppProps["remoteConnectionLogs"]> = [];
+
+const stayInWorkbench = () => {};
 
 export function App({
   services,
@@ -243,7 +249,7 @@ export function App({
     recentClosedSidePaneTabs,
     isSidePaneCollapsed,
     setIsSidePaneCollapsed,
-    isSidebarVisible,
+    isSidebarVisible: isSidebarOpen,
     browserNavigationRequest,
     setBrowserNavigationRequest,
     handleOpenCodeViewer,
@@ -280,7 +286,7 @@ export function App({
     handleOpenWorkflowArtifact,
     handleOpenAttachmentPreview,
     handleToggleTerminal,
-    handleToggleSidebar,
+    handleToggleSidebar: handleToggleSidebarOpen,
     handleToggleSidePaneCollapse,
     handleCloseCodeViewer,
     handleCloseGit,
@@ -603,6 +609,25 @@ export function App({
     // 却得到一个新 Browser 或 Review。现在空内容统一交给 Open tab 空态承接。
     handleToggleSidePaneCollapse();
   }, [handleToggleSidePaneCollapse]);
+  const openSidePane = useCallback(() => setIsSidePaneCollapsed(false), [setIsSidePaneCollapsed]);
+  const {
+    view: documentWorkbench,
+    onOpenLibrary: handleWorkbenchLibraryOpened,
+    isSidebarVisible,
+    onToggleSidebar: handleToggleSidebar,
+  } = useDocumentWorkbenchView({
+    isDesktop: Boolean(isDesktop),
+    isWebRemoteControl: Boolean(webRemoteControlWorkspaceSwitcher),
+    workspacePath: workspaceAbsPath,
+    workspaceIdentity,
+    mainView: workspaceMainView,
+    onMainViewChange: setWorkspaceMainView,
+    isSidePaneOpen,
+    onOpenSidePane: openSidePane,
+    sidePaneState,
+    isSidebarVisible: isSidebarOpen,
+    onToggleSidebar: handleToggleSidebarOpen,
+  });
   // Side Pane 完整视图只在桌面端提供（docs/ui/side-pane-full-view.md）。
   const supportsSidePaneFullView = Boolean(isDesktop) && !webRemoteControlWorkspaceSwitcher;
   const sidePaneFullView = useSidePaneFullView({
@@ -628,6 +653,12 @@ export function App({
     [markSidePaneDraftPromotion, workspaceAbsPath, workspaceIdentity],
   );
   const handleToggleSidePaneFullView = useCallback(() => {
+    if (showsOnlyCompanySites(workspaceMainView)) {
+      // 资料库和收件箱里能放大的只有公司网址。
+      if (documentWorkbench.isActive) documentWorkbench.close();
+      else if (pickCompanySiteTabId(sidePaneState) !== null) documentWorkbench.open();
+      return;
+    }
     // 面板关闭时快捷键先打开面板再进入完整视图；记录先写入，面板展开后即生效。
     if (!sidePaneFullView.fullView && !isSidePaneOpen) {
       handleToggleSidePaneCollapse();
@@ -635,7 +666,14 @@ export function App({
       return;
     }
     sidePaneFullView.toggle();
-  }, [handleToggleSidePaneCollapse, isSidePaneOpen, sidePaneFullView]);
+  }, [
+    documentWorkbench,
+    handleToggleSidePaneCollapse,
+    isSidePaneOpen,
+    sidePaneFullView,
+    sidePaneState,
+    workspaceMainView,
+  ]);
   const runVisibleWorkspaceCommand = useCallback(
     (run: () => void) => {
       runWorkspaceVisibleCommand({
@@ -953,16 +991,21 @@ export function App({
   );
   const [libraryTarget, setLibraryTarget] = useState<LibraryNavigationTarget | null>(null);
   const libraryTargetSeqRef = useRef(0);
-  const handleOpenLibrary = useCallback<OpenLibrary>((target) => {
-    libraryTargetSeqRef.current += 1;
-    setLibraryTarget(target ? { ...target, key: String(libraryTargetSeqRef.current) } : null);
-    setWorkspaceMainView("library");
-  }, []);
+  const handleOpenLibrary = useCallback<OpenLibrary>(
+    (target) => {
+      libraryTargetSeqRef.current += 1;
+      setLibraryTarget(target ? { ...target, key: String(libraryTargetSeqRef.current) } : null);
+      handleWorkbenchLibraryOpened(Boolean(target));
+      setWorkspaceMainView("library");
+    },
+    [handleWorkbenchLibraryOpened],
+  );
   const handleOpenInbox = useCallback(() => setWorkspaceMainView("inbox"), []);
   const { preserveNextSettingsExit } = useWorkspaceMainViewSettingsExit({
     isWorkspaceVisible,
     workspaceMainView,
-    onExitSettings: handleNavigateToTaskMain,
+    // 从工作台去设置里连接账号、换模型，回来接着做。
+    onExitSettings: documentWorkbench.isActive ? stayInWorkbench : handleNavigateToTaskMain,
   });
   const handleNavigateToAutomationsMain = useCallback((target: AutomationsNavigationTarget) => {
     setOpenAutomationId(target.automationId ?? null);
@@ -1063,6 +1106,24 @@ export function App({
     enabled: Boolean(isDesktop && notificationEnabled),
     onOpen: handleOpenInboxFromNotification,
   });
+  const [isLibraryAssistantShown, setIsLibraryAssistantShown] = useState(false);
+  const canReturnToWorkbench =
+    documentWorkbench.canEnlarge && pickCompanySiteTabId(sidePaneState) !== null;
+  const handleOpenAssistant = useCallback(
+    () =>
+      runVisibleWorkspaceCommand(() => {
+        preserveNextSettingsExit();
+        if (canReturnToWorkbench) documentWorkbench.open();
+        else handleOpenLibrary({ tab: "workbench" });
+      }),
+    [
+      canReturnToWorkbench,
+      documentWorkbench,
+      handleOpenLibrary,
+      preserveNextSettingsExit,
+      runVisibleWorkspaceCommand,
+    ],
+  );
   // 设置页里的公司网址：退出设置后回到对话，在右侧面板打开。
   useEffect(() => addCompanySitePaneListener(handleOpenCompanySite), [handleOpenCompanySite]);
   const handleSelectAdjacentConversation = useCallback(
@@ -1116,9 +1177,11 @@ export function App({
     workspaceMainView === "favorites" ||
     workspaceMainView === "library" ||
     workspaceMainView === "inbox";
-  const handlePrimaryNavigationBack = isOutsideTaskHistory
-    ? handleNavigateToTaskMain
-    : handleTaskNavBack;
+  const handlePrimaryNavigationBack = documentWorkbench.isActive
+    ? documentWorkbench.close
+    : isOutsideTaskHistory
+      ? handleNavigateToTaskMain
+      : handleTaskNavBack;
   const canPrimaryNavigationBack = isOutsideTaskHistory || canTaskNavBack;
   const shellPanelIds = useMemo(() => ["sidebar", "content"], []);
 
@@ -1364,6 +1427,16 @@ export function App({
       {/* Bugfix: 反馈是应用级能力，必须固定走本机 base host；SSH session 连接中或断开时，
           workspace-scoped services 会切成断连代理，不能让反馈提交跟随远程 session 失效。 */}
       <FeedbackHost feedbackService={baseFeedbackService} platform={platform} />
+      {documentWorkbench.isAvailable ? (
+        <AssistantNotifications
+          platform={platform}
+          notificationEnabled={notificationEnabled}
+          isAssistantShown={
+            isWorkspaceVisible && (documentWorkbench.isActive || isLibraryAssistantShown)
+          }
+          onOpen={handleOpenAssistant}
+        />
+      ) : null}
       <PluginUiWorkspaceProvider onOpenSidePane={handleOpenPluginUi}>
         {/* 扩展视图标签的打开入口：启动页条目与能力 views.open（docs/plugins/extension-host.md §8）。 */}
         <ExtensionViewsProvider
@@ -1448,6 +1521,8 @@ export function App({
             isGitOpen={isGitOpen}
             isSidePaneOpen={isSidePaneOpen}
             sidePaneFullView={supportsSidePaneFullView ? sidePaneFullView : undefined}
+            documentWorkbench={documentWorkbench}
+            onLibraryAssistantShownChange={setIsLibraryAssistantShown}
             sidePaneState={sidePaneState}
             recentClosedSidePaneTabs={recentClosedSidePaneTabs}
             shellPanelIds={shellPanelIds}

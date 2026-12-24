@@ -1,6 +1,6 @@
 import { ConnectorError } from "@mcode/shared";
 import { FeishuApiError } from "./apiErrors.js";
-import { requestData, type ApiRequest, type ApiTarget } from "./apiRequest.js";
+import { requestData, type ApiTarget, type HttpRequest } from "./apiRequest.js";
 import type { Fields } from "./payload.js";
 
 const RETRY_MS = 1_000;
@@ -22,27 +22,28 @@ const NEVER_CONNECTED: ReadonlySet<unknown> = new Set([
  */
 export async function deliver(
   target: ApiTarget,
-  request: ApiRequest,
+  request: HttpRequest,
   signal: AbortSignal,
   wait: (ms: number, signal: AbortSignal) => Promise<void>,
 ): Promise<Fields | null> {
   signal.throwIfAborted();
   try {
-    return await attempt(target, request, signal);
+    return await requestOnce(target, request, signal);
   } catch (error) {
     if (!isDoubtful(error)) throw error;
   }
   try {
     await wait(RETRY_MS, signal);
-    return await attempt(target, request, signal);
+    return await requestOnce(target, request, signal);
   } catch {
     return null;
   }
 }
 
-async function attempt(
+/** 只发一次。连接都没有建立时抛 NotSent，其余失败要由调用方判断平台有没有收到。 */
+export async function requestOnce(
   target: ApiTarget,
-  request: ApiRequest,
+  request: HttpRequest,
   signal: AbortSignal,
 ): Promise<Fields> {
   let unsent = false;
@@ -61,7 +62,7 @@ async function attempt(
   }
 }
 
-class NotSent extends ConnectorError {
+export class NotSent extends ConnectorError {
   constructor() {
     super("offline");
   }

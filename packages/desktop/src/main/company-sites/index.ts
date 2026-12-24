@@ -5,7 +5,7 @@ export type {
 } from "./contract.js";
 export { companySitesSession, isCompanySiteContents, loggableContentsUrl } from "./contents.js";
 export { assertCompanySiteNavigation, withoutNavigationUrl } from "./navigation.js";
-export { companySitePopupHost } from "./popups.js";
+export { companySitePopupHost, markCompanySiteSignIn } from "./popups.js";
 export { clearCompanySites, installCompanySitesSession } from "./session.js";
 export { isSettingsArchivePath, settingsForLogArchive } from "./settingsArchive.js";
 export { keepCompanySitesOutOfTelemetry } from "./telemetry.js";

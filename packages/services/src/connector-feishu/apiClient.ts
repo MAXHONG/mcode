@@ -6,10 +6,10 @@ import { requestData, requestFile, type ApiRequest, type ApiTarget } from "./api
 import type { FeishuDriverOptions } from "./contract.js";
 import { deliver } from "./delivery.js";
 import { originsOf, type FeishuBrand } from "./endpoints.js";
+import type { GrantWatch } from "./grantWatch.js";
 import type { Fields } from "./payload.js";
 import { createRoutePacers, grantOfRoute, type FeishuRoute } from "./routes.js";
-import { grantState } from "./scopes.js";
-import type { UserTokenSource } from "./userTokens.js";
+import type { SignedIn, UserTokenSource } from "./userTokens.js";
 
 /** 一次操作里的所有请求共用：用户在等的优先，取消时一起停。 */
 export interface CallScope {
@@ -35,25 +35,14 @@ const PATIENCE = {
 const BACKOFF_MS = 1_000;
 const RATE_LIMIT_RETRY_MS = 60_000;
 
-/** 应用还没开通这项权限，可能在等管理员审核；登录时已经记下，不能改成“没有授权”。 */
-const APP_LACKS_SCOPE = 99991672;
-
 export function createFeishuApi(
   context: ConnectorSessionContext,
   options: FeishuDriverOptions,
   tokens: UserTokenSource,
+  grants: GrantWatch,
   wait: (ms: number, signal: AbortSignal) => Promise<void>,
 ): FeishuApi {
   const pacers = createRoutePacers();
-  /** 平台说没有权限的接口；同一项授权的全部恢复之后，才报告它正常。 */
-  const refused = new Set<FeishuRoute>();
-
-  const noteRecovered = (route: FeishuRoute) => {
-    if (!refused.delete(route)) return;
-    const grant = grantOfRoute(route);
-    const recovered = ![...refused].some((other) => grantOfRoute(other) === grant);
-    if (grant && recovered) context.reportGrants([grantState(grant, "granted")]);
-  };
 
   const call = async <T>(
     request: ApiRequest,
@@ -64,22 +53,17 @@ export function createFeishuApi(
     const nextPause = retryPlan(priority, () => context.now());
     let rejected: string | undefined;
     for (;;) {
-      const { app, tokens: user } = await tokens.current(signal, rejected);
-      const target: ApiTarget = {
-        fetch: context.fetch,
-        now: () => context.now(),
-        open: originsOf(app.brand, options).open,
-        accessToken: user.accessToken,
-      };
+      const user = await tokens.current(signal, rejected);
+      const target = targetOf(context, options, user);
       try {
         const result = await pacers.run(route, priority, signal, () => send(target));
-        noteRecovered(route);
+        grants.recovered(route);
         return result;
       } catch (error) {
         if (signal.aborted || !(error instanceof ConnectorError)) throw error;
         // 只换一次：新令牌也被拒绝，就不是过期的问题了。
         if (error.code === "signed-out" && rejected === undefined) {
-          rejected = user.accessToken;
+          rejected = user.tokens.accessToken;
           continue;
         }
         const pause = nextPause(error);
@@ -96,14 +80,7 @@ export function createFeishuApi(
       ...(error instanceof FeishuApiError ? { platformCode: error.platformCode } : {}),
       ...(error.traceId ? { traceId: error.traceId } : {}),
     });
-    const grant = grantOfRoute(route);
-    const userRefused =
-      error.code === "permission-missing" &&
-      !(error instanceof FeishuApiError && error.platformCode === APP_LACKS_SCOPE);
-    if (grant && userRefused) {
-      refused.add(route);
-      context.reportGrants([grantState(grant, "missing")]);
-    }
+    grants.refused(route, grantOfRoute(route), error);
     if (error.code === "rate-limited" && error.retryAt === undefined) {
       const retryAt = context.now() + RATE_LIMIT_RETRY_MS;
       return new ConnectorError("rate-limited", { traceId: error.traceId, retryAt });
@@ -124,6 +101,19 @@ export function createFeishuApi(
       const { app, tokens: user } = await tokens.current(signal);
       return { brand: app.brand, scopes: user.scopes };
     },
+  };
+}
+
+export function targetOf(
+  context: Pick<ConnectorSessionContext, "fetch" | "now">,
+  options: FeishuDriverOptions,
+  { app, tokens: user }: SignedIn,
+): ApiTarget {
+  return {
+    fetch: context.fetch,
+    now: () => context.now(),
+    open: originsOf(app.brand, options).open,
+    accessToken: user.accessToken,
   };
 }
 

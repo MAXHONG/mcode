@@ -5,9 +5,17 @@ import { createEmbeddedBrowserSitePermissionStore } from "@desktop/main/embedded
 import { createEmbeddedBrowserSitePermissions } from "@desktop/main/embeddedBrowserSitePermissions.js";
 import { companySitesSession, isCompanySiteContents } from "./contents.js";
 import type { CompanySiteLogger, CompanySitesSessionOptions } from "./contract.js";
+import { keepUrlsOutOfLoadWarnings } from "./loadWarnings.js";
 import { isWebUrl } from "./navigation.js";
-import { closeCompanySitePopups, promptOnOwnerTab } from "./popups.js";
+import { closeCompanySitePopups, isCompanySiteSignIn, promptOnOwnerTab } from "./popups.js";
 import { withoutOrigin } from "./privateLogger.js";
+
+/** 官方登录页旁边写着现在是哪个网站，全屏会把它盖住；登录也用不到锁住鼠标和键盘。 */
+const FORBIDDEN_WHILE_SIGNING_IN: ReadonlySet<string> = new Set([
+  "fullscreen",
+  "pointerLock",
+  "keyboardLock",
+]);
 
 /** 权限规则装好以后才有值。 */
 let clearPermissionAnswers: (() => Promise<void>) | undefined;
@@ -21,6 +29,7 @@ export function isCompanySitesSessionReady(): boolean {
 export async function installCompanySitesSession(
   options: CompanySitesSessionOptions,
 ): Promise<void> {
+  keepUrlsOutOfLoadWarnings();
   const target = companySitesSession();
   target.protocol.handle("file", () => Response.error());
   const logger = {
@@ -34,6 +43,8 @@ export async function installCompanySitesSession(
   const policy = await applyEmbeddedBrowserPermissionPolicy(target, {
     logger,
     sitePermissions,
+    isForbidden: (contents, permission) =>
+      FORBIDDEN_WHILE_SIGNING_IN.has(permission) && isCompanySiteSignIn(contents),
     prompt: (request, contents) =>
       promptOnOwnerTab(request, contents, options.permissionUi.promptPermission),
     devicePicker: options.permissionUi.devicePicker,

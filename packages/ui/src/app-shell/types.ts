@@ -48,6 +48,7 @@ import type { ComposerMentionPrefill } from "@/store/mcodeSessionStoreTypes.js";
 import type { TaskFindDialogProps } from "@/quickpick/TaskFindDialog.js";
 import type { AutomationsNavigationTab, OpenAutomationsMain } from "@/lib/taskNavigationHistory.js";
 import type { SidePaneFullViewController } from "@/side-pane-full-view/contract.js";
+import type { DocumentWorkbenchView } from "@/document-workbench-frame/contract.js";
 import type { LibraryNavigationTarget } from "@/library/contract.js";
 import type { OpenLibrary } from "@/v4/composer/V4ComposerModeControls.js";
 
@@ -269,6 +270,10 @@ export interface WorkspaceShellLayoutProps extends Omit<AppProps, "baseFeedbackS
   isSidePaneOpen: boolean;
   /** Side Pane 完整视图控制器（仅桌面；spec：docs/ui/side-pane-full-view.md）。 */
   sidePaneFullView?: SidePaneFullViewController;
+  /** 公司文档助手的工作台；状态归 App，快捷键和后退也要用。 */
+  documentWorkbench: DocumentWorkbenchView;
+  /** 资料库的“文档助手”标签是不是正显示着。 */
+  onLibraryAssistantShownChange: (shown: boolean) => void;
   sidePaneState: WorkspaceSidePaneState | null;
   recentClosedSidePaneTabs: RecentClosedSidePaneTab[];
   shellPanelIds: string[];

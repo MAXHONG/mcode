@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CompanySite, IPlatformService } from "@mcode/shared";
+import { isSameCompanySiteDocument, type CompanySite, type IPlatformService } from "@mcode/shared";
 import { isCertificateBrowserLoadErrorCode, safeWebviewCall } from "@/embeddedBrowserHelpers.js";
 import { logger } from "@/logger.js";
 import { isSignInPage } from "./companySitePage.js";
@@ -13,13 +13,17 @@ export type CompanySiteFailure =
   | { kind: "load" | "certificate"; detail: string }
   /** 网站没有返回可以显示的页面，如 204。 */
   | { kind: "empty" }
-  | { kind: "crashed" };
+  | { kind: "crashed" }
+  /** 网页调用 window.close()。浏览器会忽略，这里页面真的没有了。 */
+  | { kind: "closed" };
 
 interface CompanySiteGuestState {
   /** 现在的网址；还没打开任何页面时是空字符串。 */
   url: string;
   /** 现在停在登录页上。 */
   signingIn: boolean;
+  /** 现在这一页是什么时候打开的。 */
+  loadedAt: number | null;
   loading: boolean;
   canGoBack: boolean;
   canGoForward: boolean;
@@ -30,6 +34,7 @@ interface CompanySiteGuestState {
 const INITIAL_STATE: CompanySiteGuestState = {
   url: "",
   signingIn: false,
+  loadedAt: null,
   loading: true,
   canGoBack: false,
   canGoForward: false,
@@ -46,13 +51,16 @@ export function useCompanySiteGuest({
   savedSites,
   onPageChange,
   onDownloadOnly,
+  signIn = false,
 }: {
-  tab: CompanySiteSidePaneTab;
+  tab: Pick<CompanySiteSidePaneTab, "id" | "initialUrl" | "pageUrl" | "landedUrl">;
   platform: IPlatformService;
   savedSites: readonly CompanySite[];
   onPageChange: (change: CompanySitePageChange) => void;
   /** 还没打开过任何页面，内容就直接变成了下载。 */
   onDownloadOnly: () => void;
+  /** 登录窗口里的官方登录页，见 browserViewLoadUrl。 */
+  signIn?: boolean;
 }) {
   const [webview, setWebview] = useState<ElectronWebviewTag | null>(null);
   const [generation, setGeneration] = useState(0);
@@ -63,7 +71,7 @@ export function useCompanySiteGuest({
   const resumeUrlRef = useRef(tab.pageUrl?.startsWith("https:") ? tab.pageUrl : tab.initialUrl);
   const landedRef = useRef(tab.landedUrl !== undefined);
   const reportedUrlRef = useRef(tab.pageUrl);
-  // 每个页面节点只由我们打开一次，之后的 dom-ready 都是页面自己的跳转。
+  // 每个页面节点只由我们打开一次，之后都是页面自己的跳转。
   const startedRef = useRef<ElectronWebviewTag | null>(null);
   // 真正显示过页面的节点；空白页和打不开时的错误页不算。
   const openedRef = useRef<ElectronWebviewTag | null>(null);
@@ -74,7 +82,11 @@ export function useCompanySiteGuest({
     async (target: ElectronWebviewTag, url: string) => {
       abortedRef.current = false;
       try {
-        await platform.browserViewLoadUrl?.({ webContentsId: target.getWebContentsId(), url });
+        await platform.browserViewLoadUrl?.({
+          webContentsId: target.getWebContentsId(),
+          url,
+          signIn,
+        });
       } catch (error) {
         const detail = /ERR_[A-Z_]+/.exec(String(error))?.[0] ?? "";
         // 页面自己跳走、变成下载或没有返回内容时，加载以“中止”结束。显示过页面的，原来的页面还在；
@@ -89,7 +101,7 @@ export function useCompanySiteGuest({
         }));
       }
     },
-    [platform],
+    [platform, signIn],
   );
 
   useEffect(() => {
@@ -97,7 +109,7 @@ export function useCompanySiteGuest({
     const downloads = new Set<string>();
     const webContentsId = () => safeWebviewCall(() => webview.getWebContentsId(), -1);
 
-    const sync = () => {
+    const sync = ({ replaced = false } = {}) => {
       const url = safeWebviewCall(() => webview.getURL(), "");
       const navigation = {
         canGoBack: safeWebviewCall(() => webview.canGoBack(), false),
@@ -114,7 +126,15 @@ export function useCompanySiteGuest({
         landed: landedRef.current,
         savedSites: latestRef.current.savedSites,
       });
-      setState((current) => ({ ...current, ...navigation, url, signingIn }));
+      // 网页自己在页面里换到另一篇，不会触发整页加载；只换了锚点的还是同一页。
+      setState((current) => ({
+        ...current,
+        ...navigation,
+        url,
+        signingIn,
+        loadedAt:
+          replaced || !isSameCompanySiteDocument(current.url, url) ? Date.now() : current.loadedAt,
+      }));
       if (signingIn || reportedUrlRef.current === url) return;
       reportedUrlRef.current = url;
       latestRef.current.onPageChange({
@@ -124,19 +144,25 @@ export function useCompanySiteGuest({
     };
     const handleNavigate = (event: ElectronWebviewNavigationEvent) => {
       if (event.url !== BLANK_URL) openedRef.current = webview;
-      sync();
+      sync({ replaced: true });
     };
+    const handleNavigateInPage = () => sync();
     const handleDomReady = () => {
       if (startedRef.current === webview) return;
-      startedRef.current = webview;
       setState((current) => ({ ...current, webContentsId: webContentsId() }));
-      void load(webview, resumeUrlRef.current);
     };
     const handleStartLoading = () => {
       downloads.clear();
       setState((current) => ({ ...current, loading: true, failure: null }));
     };
     const handleStopLoading = () => {
+      // 等空白页完全停下来再打开。早一点的话，空白页的“加载完成”会被当成这次加载的结果，
+      // 网站没有返回内容时就一直转圈。
+      if (startedRef.current !== webview) {
+        startedRef.current = webview;
+        void load(webview, resumeUrlRef.current);
+        return;
+      }
       const empty = abortedRef.current && openedRef.current !== webview;
       setState((current) => ({
         ...current,
@@ -172,6 +198,8 @@ export function useCompanySiteGuest({
       });
       setState((current) => ({ ...current, loading: false, failure: { kind: "crashed" } }));
     };
+    const handleClose = () =>
+      setState((current) => ({ ...current, loading: false, failure: { kind: "closed" } }));
     const stopDownloads = platform.onBrowserViewDownloadStarted?.((payload) => {
       if (payload.webContentsId !== webContentsId()) return;
       if (openedRef.current !== webview) {
@@ -185,20 +213,22 @@ export function useCompanySiteGuest({
     webview.addEventListener("did-start-loading", handleStartLoading);
     webview.addEventListener("did-stop-loading", handleStopLoading);
     webview.addEventListener("did-navigate", handleNavigate);
-    webview.addEventListener("did-navigate-in-page", sync);
+    webview.addEventListener("did-navigate-in-page", handleNavigateInPage);
     webview.addEventListener("page-title-updated", handleTitle);
     webview.addEventListener("did-fail-load", handleFailLoad);
     webview.addEventListener("render-process-gone", handleGone);
+    webview.addEventListener("close", handleClose);
     return () => {
       stopDownloads?.();
       webview.removeEventListener("dom-ready", handleDomReady);
       webview.removeEventListener("did-start-loading", handleStartLoading);
       webview.removeEventListener("did-stop-loading", handleStopLoading);
       webview.removeEventListener("did-navigate", handleNavigate);
-      webview.removeEventListener("did-navigate-in-page", sync);
+      webview.removeEventListener("did-navigate-in-page", handleNavigateInPage);
       webview.removeEventListener("page-title-updated", handleTitle);
       webview.removeEventListener("did-fail-load", handleFailLoad);
       webview.removeEventListener("render-process-gone", handleGone);
+      webview.removeEventListener("close", handleClose);
     };
   }, [load, platform, tab.id, tab.initialUrl, webview]);
 
@@ -206,11 +236,12 @@ export function useCompanySiteGuest({
     if (webview) safeWebviewCall(() => action(webview), undefined);
   };
   const retry = () => {
-    if (state.failure?.kind !== "crashed" && webview) {
+    const gone = state.failure?.kind === "crashed" || state.failure?.kind === "closed";
+    if (!gone && webview) {
       void load(webview, resumeUrlRef.current);
       return;
     }
-    // 进程已经没了，只能换一个新的页面节点。
+    // 页面已经没了，只能换一个新的页面节点。
     setState(INITIAL_STATE);
     setGeneration((current) => current + 1);
   };
@@ -221,7 +252,7 @@ export function useCompanySiteGuest({
     webviewRef: setWebview,
     goBack: run((target) => target.goBack()),
     goForward: run((target) => target.goForward()),
-    reload: run((target) => target.reload()),
+    reload: state.failure?.kind === "closed" ? retry : run((target) => target.reload()),
     retry,
   };
 }

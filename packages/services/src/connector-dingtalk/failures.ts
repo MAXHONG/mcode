@@ -3,6 +3,7 @@ import { ConnectorError, type ConnectorIssueCode } from "@mcode/shared";
 /**
  * 一次失败接下来怎么办：
  * - throttled：整个账号一起放慢；
+ * - busy：平台一时忙不过来，隔一两秒就好；
  * - held：前面的请求刚被限流，这一次还没发出去，等到允许时再发；
  * - unauthorized：令牌不被接受，换新后再试一次；
  * - not-ready、transient：稍等再试；
@@ -10,6 +11,7 @@ import { ConnectorError, type ConnectorIssueCode } from "@mcode/shared";
  */
 export type FailureKind =
   | "throttled"
+  | "busy"
   | "held"
   | "unauthorized"
   | "not-ready"
@@ -49,6 +51,11 @@ const RATE_LIMITED = new Set([
   "RATE_LIMIT_ERROR",
   "RATE_LIMIT_EXCEEDED",
 ]);
+/**
+ * 在线表格请求密集时返回 THREADPOOL_BUSY：没有排上队，这一次没有做。官方命令行也是隔不到一秒再发，码写在
+ * 哪个字段没有说明，所以码和文案都看。
+ */
+const BUSY = /THREADPOOL|(?<![a-z])BUSY(?![a-z])|TOO[\s_]MANY[\s_]REQUESTS|繁忙/iu;
 const TOKEN_REJECTED = new Set([
   "TOKEN_VERIFIED_FAILED",
   "USER_TOKEN_ILLEGAL",
@@ -61,6 +68,10 @@ const FORBIDDEN = new Set(["NO_PERMISSION", "FORBIDDEN"]);
 /** 各服务说“没有权限”时用的码不一样，有的只在文案里说。 */
 const FORBIDDEN_MESSAGE =
   /无权限|没有(?:访问|查看|阅读)?权限|权限不足|需要您具备|及以上角色|no permission|permission denied/iu;
+/** 后一个是 AI 表格还在用旧的评论服务，接口读不了也写不了。 */
+const UNSUPPORTED = new Set(["invalidRequest.document.typeIllegal", "COMMENT_LEGACY_UNSUPPORTED"]);
+/** 不在了的只是其中一条记录、一列、一个视图，不能当成整篇文档已删除。 */
+const PART_MISSING = /(?:record|field|option|view)[._]?not[._]?found$/iu;
 /** 分页期间数据变了：已经取到的都作废，要从第一页重新读，原样重试没有用。 */
 const STALE_CURSOR = new Set([
   "INVALID_CURSOR",
@@ -87,6 +98,7 @@ export function classifyFailure(failure: PlatformFailure, targeted: boolean): To
   if (RATE_LIMITED.has(code) || message.includes("频率超限")) {
     return as("rate-limited", "throttled");
   }
+  if (BUSY.test(code) || BUSY.test(message)) return as("rate-limited", "busy");
   if (code === "forbidden.document.sizeOverLimit") return as("document-too-large");
   if (TOKEN_REJECTED.has(code)) return as("signed-out", "unauthorized");
   if (SERVICE_GONE.has(code) || /MCP\s*不存在|未找到指定工具/u.test(message)) {
@@ -98,7 +110,8 @@ export function classifyFailure(failure: PlatformFailure, targeted: boolean): To
     return as(targeted ? "document-forbidden" : "blocked-by-admin");
   }
   if (message.includes("尚未就绪")) return as("platform-failed", "not-ready");
-  if (code === "invalidRequest.document.typeIllegal") return as("document-unsupported");
+  if (UNSUPPORTED.has(code)) return as("document-unsupported");
+  if (PART_MISSING.test(code)) return as("not-found");
   if (isMissing(code, message)) return as("document-removed");
   if (INVALID_ARGUMENTS.has(code)) return as("platform-changed");
   if (STALE_CURSOR.has(code)) return as("platform-failed");

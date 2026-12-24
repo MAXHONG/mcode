@@ -10,15 +10,21 @@ export function SidePaneFullViewToggleButton({
   active,
   onToggle,
   shortcutLabel,
+  exitLabel,
 }: {
   active: boolean;
   onToggle: () => void;
   shortcutLabel?: string;
+  /** 工作台里叫“退出放大”，和进入时的“放大编辑”对得上。 */
+  exitLabel?: string;
 }) {
   const { intl } = useMcodeIntl();
-  const label = intl.formatMessage({
-    id: active ? "sidePane.fullView.exit" : "sidePane.fullView.enter",
-  });
+  const label =
+    active && exitLabel
+      ? exitLabel
+      : intl.formatMessage({
+          id: active ? "sidePane.fullView.exit" : "sidePane.fullView.enter",
+        });
   const Icon = active ? PanelFullViewExit : PanelFullViewEnter;
   return (
     <ControlHintTooltip title={label} side="bottom" align="end" shortcut={shortcutLabel}>

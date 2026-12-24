@@ -20,6 +20,7 @@ import {
   verifyRuntimeHostPe,
   windowsUpdateSignatureFilename,
 } from "../../scripts/build-windows-runtime-host.mjs";
+import { assertPrivateQuerySources } from "../../scripts/assert-private-query-sources.mjs";
 import { loadBuiltinProviderConfig } from "../../scripts/builtin-provider-config.mjs";
 import { noticesFileName, stageElectronNotices } from "../../scripts/third-party-notices.mjs";
 import { resolveNativeSearchReleasePlan } from "../../scripts/native-search-tools-config.mjs";
@@ -899,6 +900,10 @@ export default {
     );
     runTimedSync("afterPack:assertPackagedNodePtyPrebuild", () =>
       assertPackagedNodePtyPrebuild(context),
+    );
+    // --skip-prepare 会沿用上一次放好的命令行程序，所以在最后的包里再查一次。
+    await runTimedAsync("afterPack:assertPrivateQuerySources", () =>
+      assertPrivateQuerySources(join(resolvePackagedResourcesDir(context), "glm", "mcode.cjs")),
     );
     runTimedSync("afterPack:assertPackagedCuaSharp", () => assertPackagedCuaSharp(context));
     runTimedSync("afterPack:assertPackagedCuaKoffi", () => assertPackagedCuaKoffi(context));

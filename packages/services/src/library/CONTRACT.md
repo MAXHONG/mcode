@@ -32,4 +32,4 @@
 - 用户移除的在线文档写进 `remote_exclusions`，以后同步不再加回来，直到用户恢复；
 - 4.4.0 不认识在线文档，会把排队中的标成“找不到文件”。打开数据库时把这些行改回来。
 
-交集：`library-answers` 只经 `catalog.ts` 的 `LibraryCatalog` 和 `LibraryModelGateway` 使用资料库，不打开数据库；连接器只经 `remote.ts`，关闭时先停连接器，再关资料库。
+交集：`library-answers` 只经 `catalog.ts` 的 `LibraryCatalog` 和 `LibraryModelGateway` 使用资料库，不打开数据库；公司文档助手也是，另外用 `LibraryRemoteIndex` 对照文档编号，用 `tableQuery.ts` 按条件找行，保证数出来和问答一致；连接器只经 `remote.ts`，关闭时先停连接器，再关资料库。

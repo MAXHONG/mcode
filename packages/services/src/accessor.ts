@@ -57,6 +57,8 @@ import type { ICommandsService } from "./commands/commands.js";
 import type { IHooksService } from "./hooks/hooks.js";
 import type { IMemoryService } from "./memory/memory.js";
 import type { IFavoritesService } from "./favorites/contract.js";
+import type { IDocumentAssistantService } from "./document-assistant/contract.js";
+import type { IAssistantDocumentsService } from "./document-assistant/documentsContract.js";
 import type { ILibraryService } from "./library/contract.js";
 import type { IConnectorsService } from "./connectors/contract.js";
 import type { IInboxAgentsService } from "./inbox/agentsContract.js";
@@ -158,6 +160,9 @@ export interface IServiceAccessor {
   /** 资料库只在本机 Host 或 Linux 服务端上存在，手机远控没有。 */
   readonly libraryService?: ILibraryService;
   readonly libraryAnswerService?: ILibraryAnswerService;
+  /** 公司文档助手，和资料库在同一处；手机远控没有。 */
+  readonly documentAssistantService?: IDocumentAssistantService;
+  readonly assistantDocumentsService?: IAssistantDocumentsService;
   /** 连接管理与资料库在同一处；手机远控没有。 */
   readonly connectorsService?: IConnectorsService;
   /** 收件箱；手机远控只开放其中一部分方法。 */

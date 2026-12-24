@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { chmod, cp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { assertPrivateQuerySources } from "./assert-private-query-sources.mjs";
 import {
   copyRuntimeNodeModules,
   patchNodePtyPrebuilds,
@@ -186,6 +187,7 @@ async function stageMcodePackage({ packageRoot, version }) {
   await assertDirectory(serverDist, "server dist");
   await assertFile(resolve(serverDist, "entry-http.js"), "server HTTP entry");
   await assertFile(agentBundle, "agent app-server bundle");
+  await assertPrivateQuerySources(agentBundle);
   await assertFile(resolve(agentProvider, "mcode-builtin.json"), "Agent provider config");
 
   await rm(packageRoot, {

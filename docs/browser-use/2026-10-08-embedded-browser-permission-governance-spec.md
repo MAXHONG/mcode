@@ -52,7 +52,7 @@ guest 页面发起请求
 
 弹窗时序：request handler 挂起 callback → main 经 IPC 通知主窗口 renderer → 内置浏览器面板内渲染弹窗（同 origin+权限去重单弹，复用 pluginSandbox 的 inflight 模式）→ 用户操作或 20s 超时 → renderer 回传 main → callback → 页面拿到结果。面板不可见时弹窗无法交互，20s 超时自然拒绝——agent 后台跑的页面天然被拒，无需特殊分支。
 
-2026-12-23 起，同一套策略也装在[公司网址标签页](./2026-12-23-company-sites-spec.md)的分区上。那边的审计日志不带 origin；从公司网址弹出的小窗口发起的请求，显示在它所属的主窗口和标签页上：主窗口切到前面，标签页自动激活，答完再回到小窗口。
+2026-12-23 起，同一套策略也装在[公司网址标签页](./2026-12-23-company-sites-spec.md)的分区上。那边的审计日志不带 origin；从公司网址弹出的小窗口发起的请求，显示在它所属的主窗口和标签页上：主窗口切到前面，标签页自动激活，答完再回到小窗口。连接账号的登录页和它的小窗口例外：`fullscreen`、`pointerLock`、`keyboardLock` 直接拒绝（`isForbidden`），不看白名单和同意记录。
 
 ## 权限分级表
 

@@ -85,7 +85,9 @@ export function ConfirmDialogHost() {
   }>({ request: undefined, checked: false });
   // 勾选只属于本次请求，关闭后再次打开不能沿用上次的风险确认。
   const checkboxChecked =
-    checkboxSelection.request === displayedRequest && checkboxSelection.checked;
+    checkboxSelection.request === displayedRequest
+      ? checkboxSelection.checked
+      : displayedRequest?.checkbox?.defaultChecked === true;
   const open = Boolean(pendingRequest);
   const isAutomationConfirmation = displayedRequest?.presentation === "automation-confirmation";
   const isSourceServerBoundary = displayedRequest?.presentation === "source-server-boundary";

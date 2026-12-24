@@ -68,7 +68,9 @@ export class ModelClient {
       failure: (code) => {
         if (code === "too-long") return new ContentTooLong();
         // 不带工具，不会出现；对用户来说都是这个模型用不了。
-        return new InboxError(code === "model-no-tools" ? "model-unavailable" : code);
+        if (code === "model-no-tools") return new InboxError("model-unavailable");
+        // 收件箱没有单独的说明，和别的模型问题一样隔一会儿再试。
+        return new InboxError(code === "model-no-balance" ? "model-failed" : code);
       },
       logger: deps.logger,
     });

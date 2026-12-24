@@ -62,11 +62,19 @@ export const TID_SIDE_PANE_FULL_VIEW_MINIMIZE = "side-pane-full-view-floating-mi
 export const TID_SIDE_PANE_FULL_VIEW_HANDLE = "side-pane-full-view-floating-handle";
 export const TID_SIDE_PANE_FULL_VIEW_BUBBLE = "side-pane-full-view-floating-bubble";
 export const TID_SIDE_PANE_FULL_VIEW_ANSWER_BUBBLE = "side-pane-full-view-answer-bubble";
+export const TID_SIDE_PANE_FULL_VIEW_ANSWER_OPEN = "side-pane-full-view-answer-open";
+export const TID_SIDE_PANE_FULL_VIEW_ANSWER_ACTION = "side-pane-full-view-answer-action";
 export const TID_SIDE_PANE_FULL_VIEW_ANSWER_BUBBLE_CLOSE =
   "side-pane-full-view-answer-bubble-close";
 export const TID_SIDE_PANE_FULL_VIEW_MENU_OPEN_CONVERSATION =
   "side-pane-full-view-menu-open-conversation";
 export const TID_SIDE_PANE_FULL_VIEW_MENU_MINIMIZE = "side-pane-full-view-menu-minimize";
+/** 公司文档助手的工作台：停靠和浮动互换、收成圆按钮、窄屏的列表抽屉 */
+export const TID_SIDE_PANE_FULL_VIEW_MENU_DOCK = "side-pane-full-view-menu-dock";
+export const TID_WORKBENCH_UNDOCK = "workbench-undock";
+export const TID_WORKBENCH_MINIMIZE = "workbench-minimize";
+export const TID_WORKBENCH_LIST_OPEN = "workbench-list-open";
+export const TID_WORKBENCH_LIST_DRAWER = "workbench-list-drawer";
 /** 终端面板关闭按钮 */
 export const TID_TERMINAL_CLOSE_BUTTON = "terminal-close-button";
 /** 浏览器显隐切换按钮 */
@@ -941,6 +949,54 @@ export const TID_LIBRARY_RULE_DIALOG = "library-rule-dialog";
 export const TID_LIBRARY_RULE_TEXT = "library-rule-text";
 export const TID_LIBRARY_RULE_SAVE = "library-rule-save";
 
+// 公司文档助手
+/** 会话，`data-thread-id` 是当前对话 */
+export const TID_ASSISTANT_PANE = "assistant-pane";
+export const TID_ASSISTANT_HISTORY = "assistant-history";
+/** 一段对话，动态后缀为对话 id */
+export const TID_ASSISTANT_THREAD = "assistant-thread";
+export const TID_ASSISTANT_NEW_THREAD = "assistant-new-thread";
+export const TID_ASSISTANT_MESSAGE = "assistant-message";
+export const TID_ASSISTANT_ROWS = "assistant-rows";
+/** 底部一块：等用户处理的卡片、进度和输入框 */
+export const TID_ASSISTANT_DOCK = "assistant-dock";
+export const TID_ASSISTANT_PAGE = "assistant-page";
+export const TID_ASSISTANT_INPUT = "assistant-input";
+export const TID_ASSISTANT_SEND = "assistant-send";
+/** 等用户处理的卡片，`data-kind` 是哪一种 */
+export const TID_ASSISTANT_CARD = "assistant-card";
+/** 单独打勾的一项，动态后缀为编号 */
+export const TID_ASSISTANT_CHOICE = "assistant-choice";
+export const TID_ASSISTANT_ACCEPT = "assistant-accept";
+export const TID_ASSISTANT_DECLINE = "assistant-decline";
+export const TID_ASSISTANT_PROGRESS = "assistant-progress";
+export const TID_ASSISTANT_STOP = "assistant-stop";
+export const TID_ASSISTANT_STOPPED = "assistant-stopped";
+export const TID_ASSISTANT_RESUME = "assistant-resume";
+export const TID_ASSISTANT_RESULT = "assistant-result";
+export const TID_ASSISTANT_FINISH = "assistant-finish";
+export const TID_ASSISTANT_UNDO = "assistant-undo";
+export const TID_ASSISTANT_UNDO_VERSION = "assistant-undo-version";
+export const TID_ASSISTANT_RELOAD = "assistant-reload";
+export const TID_ASSISTANT_UNSURE = "assistant-unsure";
+export const TID_ASSISTANT_CHANGES_OPEN = "assistant-changes-open";
+export const TID_ASSISTANT_CHANGES = "assistant-changes";
+export const TID_ASSISTANT_UNDO_CHOSEN = "assistant-undo-chosen";
+export const TID_ASSISTANT_PLAN_ALL = "assistant-plan-all";
+export const TID_ASSISTANT_PLAN_CHANGES = "assistant-plan-changes";
+export const TID_ASSISTANT_CHANGES_SEARCH = "assistant-changes-search";
+export const TID_ASSISTANT_AGREED_PLAN = "assistant-agreed-plan";
+export const TID_ASSISTANT_SUGGESTED_UNDO = "assistant-suggested-undo";
+export const TID_ASSISTANT_ADD_DOCUMENT = "assistant-add-document";
+export const TID_ASSISTANT_RAIL = "assistant-rail";
+export const TID_ASSISTANT_RAIL_SEARCH = "assistant-rail-search";
+/** 列表里的一组，动态后缀为 used / related / starred / recent / others */
+export const TID_ASSISTANT_RAIL_GROUP = "assistant-rail-group";
+/** 列表里的一篇，动态后缀为资料库 id */
+export const TID_ASSISTANT_RAIL_ITEM = "assistant-rail-item";
+export const TID_ASSISTANT_ORGANIZE = "assistant-organize";
+export const TID_ASSISTANT_ADD_TO_LIBRARY = "assistant-add-to-library";
+
 // 收件箱
 export const TID_INBOX_OPEN = "inbox-sidebar-open";
 /** 收件箱页面根容器 */
@@ -1057,6 +1113,9 @@ export const TID_COMPANY_SITE_WEBVIEW = "company-site-webview";
 export const TID_COMPANY_SITE_ADDRESS = "company-site-address";
 export const TID_COMPANY_SITE_HIDDEN_FROM_AI = "company-site-hidden-from-ai";
 export const TID_COMPANY_SITE_OPEN_EXTERNAL = "company-site-open-external";
+/** 进工作台的“放大编辑”；AI 改过以后的“刷新页面” */
+export const TID_COMPANY_SITE_OPEN_WORKBENCH = "company-site-open-workbench";
+export const TID_COMPANY_SITE_CHANGED = "company-site-changed";
 export const TID_COMPANY_SITE_NARROW_HINT = "company-site-narrow-hint";
 export const TID_COMPANY_SITE_FAILURE = "company-site-failure";
 /** 新标签页里的一组和设置里的一块；添加、修改共用一个表单 */
@@ -1064,6 +1123,10 @@ export const TID_NEW_TAB_COMPANY_SITES = "new-tab-company-sites";
 export const TID_COMPANY_SITES_SETTINGS = "company-sites-settings";
 export const TID_COMPANY_SITES_SIGN_OUT = "company-sites-sign-out";
 export const TID_COMPANY_SITE_FORM = "company-site-form";
+/** 连接账号时显示的官方登录页：webview、顶上的主机名、停在别的网站时的提醒 */
+export const TID_OFFICIAL_SIGN_IN_WEBVIEW = "official-sign-in-webview";
+export const TID_OFFICIAL_SIGN_IN_HOST = "official-sign-in-host";
+export const TID_OFFICIAL_SIGN_IN_AWAY = "official-sign-in-away";
 
 // 设置 › 连接
 export const TID_CONNECTIONS_PAGE = "connections-page";
@@ -1075,6 +1138,7 @@ export const TID_CONNECTIONS_ACCOUNT = "connections-account";
 export const TID_CONNECTIONS_ACCOUNT_SYNC = "connections-account-sync";
 export const TID_CONNECTIONS_ACCOUNT_MENU = "connections-account-menu";
 export const TID_CONNECTIONS_ADD_SOURCE = "connections-add-source";
+export const TID_CONNECTIONS_ACCOUNT_EDITING = "connections-account-editing";
 export const TID_CONNECTIONS_ACCOUNT_MESSAGES = "connections-account-messages";
 export const TID_CONNECTIONS_OPEN_INBOX = "connections-open-inbox";
 /** 正在同步的来源，动态后缀为来源 id */
@@ -1082,7 +1146,7 @@ export const TID_CONNECTIONS_SOURCE = "connections-source";
 export const TID_CONNECTIONS_SOURCE_MENU = "connections-source-menu";
 /** 说明、登录、选择来源等共用的弹窗，`data-kind` 是当前内容 */
 export const TID_CONNECTIONS_DIALOG = "connections-dialog";
-/** 登录前的说明；GRANT 的动态后缀为授权 id，GRANT_FEATURE 的为 documents、messages 或 send */
+/** 登录前的说明；GRANT 的动态后缀为授权 id，GRANT_FEATURE 的为功能名，例如 documents */
 export const TID_CONNECTIONS_GRANT = "connections-grant";
 export const TID_CONNECTIONS_GRANT_FEATURE = "connections-grant-feature";
 export const TID_CONNECTIONS_LOGIN_BEGIN = "connections-login-begin";
@@ -1096,6 +1160,12 @@ export const TID_CONNECTIONS_LOGIN_FIELD = "connections-login-field";
 export const TID_CONNECTIONS_LOGIN_SUBMIT = "connections-login-submit";
 export const TID_CONNECTIONS_LOGIN_CANCEL = "connections-login-cancel";
 export const TID_CONNECTIONS_LOGIN_RETRY = "connections-login-retry";
+/** 登录窗口里的官方页面；ELSEWHERE 换成系统浏览器或二维码，IN_APP 换回来，LARGER 放大页面和显示说明，SWITCH 换个账号登录 */
+export const TID_CONNECTIONS_LOGIN_PAGE = "connections-login-page";
+export const TID_CONNECTIONS_LOGIN_ELSEWHERE = "connections-login-elsewhere";
+export const TID_CONNECTIONS_LOGIN_IN_APP = "connections-login-in-app";
+export const TID_CONNECTIONS_LOGIN_LARGER = "connections-login-larger";
+export const TID_CONNECTIONS_LOGIN_SWITCH = "connections-login-switch";
 /** 登录弹窗关掉后留在卡片上的提示 */
 export const TID_CONNECTIONS_LOGIN_NOTICE = "connections-login-notice";
 export const TID_CONNECTIONS_LOGIN_RESUME = "connections-login-resume";
@@ -1109,6 +1179,8 @@ export const TID_CONNECTIONS_PICKER_SUBMIT = "connections-picker-submit";
 /** 停止同步、移除账号；CHOICE 的动态后缀为 remove 或 keep */
 export const TID_CONNECTIONS_REMOVAL_CHOICE = "connections-removal-choice";
 export const TID_CONNECTIONS_REMOVAL_CONFIRM = "connections-removal-confirm";
+/** 移除账号时一起退出 Mcode 里的网页登录 */
+export const TID_CONNECTIONS_REMOVAL_SITES = "connections-removal-sites";
 /** 同步设置和恢复移除过的文档 */
 export const TID_CONNECTIONS_SETTINGS_SEARCH = "connections-settings-search";
 export const TID_CONNECTIONS_SETTINGS_BUDGET = "connections-settings-budget";

@@ -140,8 +140,17 @@ async function ensureNodeBinary(repoRoot: string, target: ServerTarget): Promise
 async function ensureAgentBundle(repoRoot: string, skipBuild: boolean): Promise<string> {
   const bundlePath = join(repoRoot, "apps/mcode-cli/packages/cli/dist/mcode.cjs");
   if (skipBuild) {
-    if (await pathExists(bundlePath)) return bundlePath;
-    throw new Error(`Agent bundle missing: ${bundlePath} (remove --skip-agent-build to build it)`);
+    if (!(await pathExists(bundlePath)))
+      throw new Error(
+        `Agent bundle missing: ${bundlePath} (remove --skip-agent-build to build it)`,
+      );
+    // 沿用的可能是上一代，不认识新的私有用途时会把公司内容写进诊断目录。
+    await runCommand(
+      process.execPath,
+      [join(repoRoot, "scripts/assert-private-query-sources.mjs"), bundlePath],
+      repoRoot,
+    );
+    return bundlePath;
   }
   // Bug 原因：第一目标过去只按 bundle 是否存在决定构建，bootstrap 会把上一代 dist
   // 复制进所有平台 archive。只有本轮第一目标真实构建后，后续目标才允许 skipBuild 复用。

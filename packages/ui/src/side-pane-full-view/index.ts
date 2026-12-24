@@ -6,6 +6,11 @@ export {
   SidePaneFullViewConversationTab,
 } from "@/side-pane-full-view/ConversationTab.js";
 export { SidePaneFullViewToggleButton } from "@/side-pane-full-view/ToggleButton.js";
+export {
+  resolveSidePaneFullViewPlacement,
+  resolveSidePaneFullViewTier,
+  WORKBENCH_FULL_VIEW_ENTER_STATE,
+} from "@/side-pane-full-view/model.js";
 export { useSidePaneFullView } from "@/side-pane-full-view/useSidePaneFullView.js";
 export {
   readFloatingAnchorPreference,

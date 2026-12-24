@@ -174,6 +174,7 @@ function AccountStatus({
           <InboxIssueText issue={{ code: "connector", connector: account.issue }} />
         </p>
       ) : null}
+      {account.issue && remote ? <Fact>{text("receiving.remoteFix")}</Fact> : null}
       {account.skipped.map((range) => (
         <Fact key={range.from}>
           {text("receiving.skipped", {

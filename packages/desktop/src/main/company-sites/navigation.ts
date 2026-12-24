@@ -17,10 +17,17 @@ export function isBlankPage(value: string): boolean {
   return value === "" || value === "about:blank";
 }
 
-/** 显示给用户看的真实主机名；空白页没有主机名。 */
-export function pageHostname(contents: Pick<WebContents, "getURL">): string {
+/**
+ * 显示给用户看的真实主机名。空白页的网址里没有，但打开它的网站能往里面写任何内容，
+ * 所以写那个网站：空白页沿用它的来源。
+ */
+export function pageHostname(contents: Pick<WebContents, "getURL" | "mainFrame">): string {
+  return hostnameOf(contents.getURL()) || hostnameOf(contents.mainFrame.origin);
+}
+
+function hostnameOf(value: string): string {
   try {
-    return new URL(contents.getURL()).hostname;
+    return new URL(value).hostname;
   } catch {
     return "";
   }

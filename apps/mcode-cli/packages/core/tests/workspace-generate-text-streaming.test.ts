@@ -346,6 +346,38 @@ describe("workspace generateText streaming aggregation", () => {
       });
     });
 
+    // 名字写死在这里：漏登记一个，公司内容就会写进诊断记录。
+    it.each([
+      "library_document_read",
+      "library_answer",
+      "inbox_triage",
+      "inbox_draft",
+      "inbox_digest",
+      "document_assistant",
+    ])("marks %s requests as not recordable", async (querySource) => {
+      let context: ModelInvocationContext | undefined;
+      const model = createStreamingModel({
+        onRequest: () => {
+          context = getCurrentModelInvocationContext();
+        },
+        streamEvents: (async function* () {
+          yield { type: "text_delta", text: "{}" };
+          yield { type: "finish", finishReason: "stop", usage };
+        })(),
+      });
+      await createRuntimeWithModel(model).generateWorkspaceText({
+        selection,
+        prompt: "星河科技运营部周报",
+        querySource,
+        maxOutputTokens: 2_000,
+      });
+      expect(context?.metadata).toMatchObject({
+        querySource,
+        skipTranscript: true,
+        withholdErrorText: true,
+      });
+    });
+
     it("does not return reasoning when the request has no tools", async () => {
       const model = createStreamingModel({
         streamEvents: (async function* () {

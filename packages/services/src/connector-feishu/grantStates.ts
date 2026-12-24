@@ -64,7 +64,7 @@ async function appLacks(target: ApiTarget, scope: string, signal: AbortSignal): 
 const APP_LACKS_SCOPE = 99991672;
 
 /**
- * 只用来看权限错误；平台先核对权限再找内容，所以 id 随便写一个。发送的权限没有不带副作用的
+ * 只用来看权限错误；平台先核对权限再找内容，所以 id 随便写一个。发送和修改的权限多半没有不带副作用的
  * 办法去试，按会话类型区分的两项消息权限也问不出来，它们只看平台的说明。
  */
 const PROBES: Readonly<Record<string, ApiRequest>> = {
@@ -83,6 +83,14 @@ const PROBES: Readonly<Record<string, ApiRequest>> = {
     path: "/sheets/v3/spreadsheets/probe/sheets/query",
   },
   "bitable:app:readonly": { route: "bitable-app", path: "/bitable/v1/apps/probe" },
+  "sheets:spreadsheet": {
+    route: "sheet-dropdowns",
+    path: "/sheets/v2/spreadsheets/probe/dataValidation?range=probe!A1:A1&dataValidationType=list",
+  },
+  "docs:document.comment:read": {
+    route: "comment-replies",
+    path: "/drive/v1/files/probe/comments/0/replies?file_type=docx",
+  },
   "im:chat:read": { route: "chat-list", path: "/im/v1/chats?page_size=1" },
   "im:message:readonly": { route: "message-get", path: "/im/v1/messages/probe" },
   "search:message": {

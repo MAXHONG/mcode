@@ -590,6 +590,9 @@ import { createLibrary } from "./library/index.js";
 import { ILibraryService } from "./library/contract.js";
 import { createConnectors } from "./connectors/index.js";
 import { IConnectorsService } from "./connectors/contract.js";
+import { IDocumentAssistantService } from "./document-assistant/contract.js";
+import { IAssistantDocumentsService } from "./document-assistant/documentsContract.js";
+import { createDocumentAssistant } from "./document-assistant/index.js";
 import { createDingtalkDriver } from "./connector-dingtalk/index.js";
 import { createFeishuDriver } from "./connector-feishu/index.js";
 import { IInboxAgentsService } from "./inbox/agentsContract.js";
@@ -793,7 +796,11 @@ const providerProvisioningTriggerDisposers = new WeakMap<
 >();
 // 自动归档定时扫描器不是 IPC 服务，随 services 释放时停掉定时器与设置监听。
 const taskAutoArchiveDisposers = new WeakMap<ServiceCollection, () => void>();
-/** 连接器、收件箱和资料库一共只有 1 秒收尾，前两个最多各用这么多。 */
+/**
+ * 公司文档助手、连接器、收件箱和资料库一共只有 1 秒收尾，前面几个最多用这么多。文档助手和连接器合用一份：
+ * 前者在等手上这一次写请求的结果，等不到的留在账本里，下次先核对。
+ */
+const ASSISTANT_STOP_MS = 300;
 const CONNECTORS_STOP_MS = 600;
 const INBOX_STOP_MS = 200;
 // 释放动作不能挂在服务对象上：RPC 会把服务的方法原样暴露给页面。
@@ -3522,8 +3529,17 @@ export function createLocalServices(options: {
           broadcast: (channel) => void broadcastService.send({ channel, payload: {} }),
         })
       : null;
-    if (connectors && inbox) {
+    const assistant = connectors
+      ? createDocumentAssistant({
+          editing: connectors.editing,
+          library,
+          broadcast: (channel) => void broadcastService.send({ channel, payload: {} }),
+        })
+      : null;
+    if (connectors && inbox && assistant) {
       services
+        .register(IDocumentAssistantService, assistant.service)
+        .register(IAssistantDocumentsService, assistant.documents)
         .register(IConnectorsService, connectors.service)
         .register(IInboxService, inbox.service)
         .register(IInboxSettingsService, inbox.settings)
@@ -3533,15 +3549,17 @@ export function createLocalServices(options: {
       inbox.start();
     }
     libraryDisposers.set(services, async () => {
-      // 连接器往资料库和收件箱里写，最先停；收件箱起草时会查资料，排在问答之前。
-      // 两者可能在等平台回应，不能因此耽误资料库交还认领。
+      // 文档助手手上的写请求要靠连接器才有结果，最先停。连接器往资料库和收件箱里写，排在它们之前；
+      // 收件箱起草时会查资料，排在问答之前。它们可能在等平台回应，不能因此耽误资料库交还认领。
       const stop = (runtime: { disposeAllAndWait(): Promise<void> } | null, ms: number) =>
         runtime &&
         Promise.race([
           runtime.disposeAllAndWait().catch(() => {}),
           delay(ms, undefined, { ref: false }),
         ]);
-      await stop(connectors, CONNECTORS_STOP_MS);
+      const connectorsUntil = Date.now() + CONNECTORS_STOP_MS;
+      await stop(assistant, ASSISTANT_STOP_MS);
+      await stop(connectors, connectorsUntil - Date.now());
       await stop(inbox, INBOX_STOP_MS);
       // 先停问答再停整理：两者共用资料库的数据库和解析线程。
       await answers.disposeAllAndWait();

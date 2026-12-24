@@ -10,7 +10,8 @@ type ElectronWebviewSimpleEventName =
   | "did-attach"
   | "dom-ready"
   | "did-start-loading"
-  | "did-stop-loading";
+  | "did-stop-loading"
+  | "close";
 type ElectronWebviewNavigationEventName =
   | "did-navigate"
   | "did-navigate-in-page"

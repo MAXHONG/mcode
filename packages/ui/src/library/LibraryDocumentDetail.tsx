@@ -12,6 +12,7 @@ import { cn } from "@/components/lib/utils.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PanelEmpty, PanelIconButton } from "@/panel-kit/index.js";
+import type { LibraryPageProps } from "./contract.js";
 import { LibraryDocumentActions } from "./LibraryDocumentActions.js";
 import { LibraryDocumentCard } from "./LibraryDocumentCard.js";
 import { LibraryDocumentNotice } from "./LibraryDocumentNotice.js";
@@ -35,6 +36,7 @@ export function LibraryDocumentDetail({
   onBack,
   onOpenModels,
   onOpenOriginal,
+  renderAiChanges,
 }: {
   documentId: string;
   overview: LibraryOverview;
@@ -43,6 +45,7 @@ export function LibraryDocumentDetail({
   onBack: () => void;
   onOpenModels: () => void;
   onOpenOriginal: (target: LibraryOriginalTarget) => void;
+  renderAiChanges: LibraryPageProps["renderAiChanges"];
 }) {
   const { intl } = useMcodeIntl();
   const productName = useLibraryProductName();
@@ -201,6 +204,7 @@ export function LibraryDocumentDetail({
                 : (anchor) => onOpenOriginal({ documentId, anchor })
             }
           />
+          {renderAiChanges?.(documentId)}
         </div>
       </div>
     </>,

@@ -1,0 +1,192 @@
+import {
+  type AssistantPage,
+  ConnectorError,
+  type ConnectorIssue,
+  type ConnectorIssueCode,
+} from "@mcode/shared";
+import type { EditingAccount, EditingAccountRef } from "#src/connectors/editing.js";
+import type { EditableDocument } from "#src/connectors/editingData.js";
+import { lastChangedAt } from "./ledgerStore.js";
+import { pageKey } from "./pageAccounts.js";
+import type { AssistantParts } from "./parts.js";
+import { rememberAccount, rememberedAccount } from "./settingsStore.js";
+
+/** 同一个网址多久之内用上次问到的结果。 */
+const KEPT_MS = 10 * 60_000;
+const MAX_KEPT = 200;
+const LOCATE_TIMEOUT_MS = 15_000;
+
+type Unavailable = Extract<AssistantPage, { state: "unavailable" }>;
+type Reason = Unavailable["reason"];
+type Ready = Extract<AssistantPage, { state: "ready" }>["document"];
+
+/** 没有列出来的是登录过期、断网、限流这些，过一会儿可能就好。 */
+const REASONS: Partial<Record<ConnectorIssueCode, Reason>> = {
+  "link-unsupported": "not-a-document",
+  "document-unsupported": "unsupported",
+  "document-forbidden": "no-access",
+  "document-restricted": "restricted",
+  "document-removed": "unrecognized",
+  "source-not-found": "unrecognized",
+  "not-found": "unrecognized",
+};
+
+/** 一个账号去问平台的结果。 */
+type Asked =
+  | { account: EditingAccountRef; document: EditableDocument }
+  | { account: EditingAccountRef; reason: Reason; issue: ConnectorIssue };
+
+/** 网页停在的地址是哪篇文档。只按平台给的编号对，不按网址相似去猜。 */
+export class PageLookup {
+  private readonly kept = new Map<string, { at: number; asked: Promise<Asked[]> }>();
+
+  constructor(private readonly parts: AssistantParts) {}
+
+  async resolve(url: string, wanted: string | null): Promise<AssistantPage> {
+    const { database, editing } = this.parts;
+    const found = editing.recognize(url);
+    if (!found) return unavailable("not-a-document", null);
+    const { connector, remoteId } = found;
+    const accounts = (await editing.accounts()).filter(
+      (account) => account.connector === connector,
+    );
+    if (accounts.length === 0) return unavailable("not-connected", connector);
+    const key = pageKey(url, remoteId);
+    const chosen =
+      wanted ?? (await database.read((db) => rememberedAccount(db, connector, key), null));
+    const registered = remoteId
+      ? await this.registered(connector, remoteId, accounts, chosen)
+      : null;
+    if (registered) return registered;
+
+    const problem = problemOf(accounts);
+    if (problem) return unavailable("failed", connector, problem);
+    const usable = accounts.filter(isUsable);
+    const candidates = usable.filter(({ accountId }) => accountId === chosen);
+    const asked = await this.ask(url, candidates.length > 0 ? candidates : usable);
+    const opened = asked.flatMap((result) => ("document" in result ? [result] : []));
+    const [only] = opened;
+    if (opened.length > 1)
+      return {
+        state: "choose-account",
+        connector,
+        accountIds: opened.map(({ account }) => account.accountId),
+      };
+    if (!only) return failureOf(asked, connector);
+    const { account, document } = only;
+    if (document.restricted) return unavailable("restricted", connector);
+    if (account.accountId !== chosen || wanted)
+      await database.create((db) => rememberAccount(db, account, key, Date.now()));
+    const libraryId = await this.libraryIdOf(account, document.remoteId);
+    const { kind, title, url: address } = document;
+    return this.ready({ ...account, kind, title, url: address, libraryId }, document);
+  }
+
+  /** 资料库里登记过的不联网。返回 null 是没有登记过，或用户选的账号没有登记。 */
+  private async registered(
+    connector: string,
+    remoteId: string,
+    accounts: readonly EditingAccount[],
+    chosen: string | null,
+  ): Promise<AssistantPage | null> {
+    const { editing, remoteIndex } = this.parts;
+    const known = (await remoteIndex.find({ connector, remoteId })).filter(({ accountId }) =>
+      accounts.some((account) => account.accountId === accountId && isUsable(account)),
+    );
+    const matching = chosen ? known.filter(({ accountId }) => accountId === chosen) : known;
+    const [first] = matching;
+    if (!first) return null;
+    if (matching.length > 1)
+      return {
+        state: "choose-account",
+        connector,
+        accountIds: matching.map(({ accountId }) => accountId),
+      };
+    const { accountId, document } = first;
+    const ref = (await remoteIndex.locate([document.id])).get(document.id);
+    const kind = ref ? editing.kindOf(connector, ref) : null;
+    if (!ref || !kind || !document.sourceUrl) return unavailable("unsupported", connector);
+    const { title, sourceUrl: url, id: libraryId } = document;
+    return this.ready({ connector, accountId, kind, title, url, libraryId }, ref);
+  }
+
+  private async ready(
+    document: Ready,
+    known: Pick<EditableDocument, "remoteId"> & Partial<Pick<EditableDocument, "canEdit">>,
+  ): Promise<AssistantPage> {
+    const changedAt = await this.parts.database.read(
+      (db) => lastChangedAt(db, document.connector, known.remoteId),
+      null,
+    );
+    return { state: "ready", document, canEdit: known.canEdit ?? "unknown", changedAt };
+  }
+
+  private async libraryIdOf(account: EditingAccountRef, remoteId: string): Promise<string | null> {
+    const { connector, accountId } = account;
+    const found = await this.parts.remoteIndex.find({ connector, remoteId });
+    return found.find((entry) => entry.accountId === accountId)?.document.id ?? null;
+  }
+
+  /** 几个账号各问一次。问到一半又来问同一个网址的，等同一次的结果；没问成的不留。 */
+  private ask(url: string, accounts: readonly EditingAccount[]): Promise<Asked[]> {
+    const now = Date.now();
+    const key = [url, ...accounts.map(({ accountId }) => accountId)].join(" ");
+    const known = this.kept.get(key);
+    if (known && Math.abs(now - known.at) <= KEPT_MS) return known.asked;
+    const asked = Promise.all(accounts.map((account) => this.locate(url, account)));
+    this.kept.delete(key);
+    this.kept.set(key, { at: now, asked });
+    for (const oldest of this.kept.keys()) {
+      if (this.kept.size <= MAX_KEPT) break;
+      this.kept.delete(oldest);
+    }
+    const forget = () => {
+      if (this.kept.get(key)?.asked === asked) this.kept.delete(key);
+    };
+    asked.then((results) => {
+      if (results.some((result) => "reason" in result && result.reason === "failed")) forget();
+    }, forget);
+    return asked;
+  }
+
+  private async locate(url: string, { connector, accountId }: EditingAccount): Promise<Asked> {
+    const account = { connector, accountId };
+    try {
+      const document = await this.parts.editing.read(
+        account,
+        AbortSignal.timeout(LOCATE_TIMEOUT_MS),
+        (reading, signal) => reading.locate(url, signal),
+      );
+      return { account, document };
+    } catch (error) {
+      const known = error instanceof ConnectorError ? error : new ConnectorError("offline");
+      return { account, reason: REASONS[known.code] ?? "failed", issue: known.toIssue() };
+    }
+  }
+}
+
+const isUsable = ({ signedIn, documents }: EditingAccount) =>
+  signedIn && documents.state === "granted";
+
+/** 有账号，但一个都用不了：没登录，或没有授权读文档。 */
+function problemOf(accounts: readonly EditingAccount[]): ConnectorIssue | null {
+  if (accounts.some(isUsable)) return null;
+  return { code: accounts.some(({ signedIn }) => signedIn) ? "permission-missing" : "signed-out" };
+}
+
+/** 有一个账号没问成时，不能说没有权限。 */
+function failureOf(asked: readonly Asked[], connector: string): Unavailable {
+  const failures = asked.flatMap((result) => ("reason" in result ? [result] : []));
+  const order: readonly Reason[] = ["failed", "no-access", "restricted", "unsupported"];
+  const worst =
+    order.flatMap((reason) => failures.find((failure) => failure.reason === reason) ?? [])[0] ??
+    failures[0];
+  if (!worst) return unavailable("unrecognized", connector);
+  return unavailable(worst.reason, connector, worst.reason === "failed" ? worst.issue : null);
+}
+
+const unavailable = (
+  reason: Reason,
+  connector: string | null,
+  issue: ConnectorIssue | null = null,
+): Unavailable => ({ state: "unavailable", reason, connector, issue });

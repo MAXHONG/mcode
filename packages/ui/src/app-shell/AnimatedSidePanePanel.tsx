@@ -29,11 +29,14 @@ import { composerScopeKey, resolveComposerScope } from "@/v4/composer/composerDr
 import { SidePaneTerminalPane } from "@/SidePaneTerminalPane.js";
 import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
 import { WorkspaceSidePaneToggleButton } from "@/WorkspaceSidePaneToggleButton.js";
+import { isCompanySiteTab, type CompanySitePageChange } from "@/company-sites/index.js";
 import {
-  CompanySiteView,
-  isCompanySiteTab,
-  type CompanySitePageChange,
-} from "@/company-sites/index.js";
+  WORKBENCH_ASSISTANT_ICON,
+  WorkbenchCompanySite,
+  WorkbenchDocumentDrawer,
+  WorkbenchPaneBody,
+  type WorkbenchPaneLayout,
+} from "@/document-workbench-frame/index.js";
 import {
   SIDE_PANE_FULL_VIEW_CONVERSATION_TAB_VALUE,
   SidePaneFullViewConversationTab,
@@ -388,6 +391,8 @@ export function AnimatedSidePanePanel({
   onCloseSidePane,
   toggleSidePaneShortcutLabel,
   fullViewToggle,
+  onOpenWorkbench,
+  workbench = null,
   fullView = null,
   fullViewSlotRef,
   mobileOverlay = false,
@@ -400,7 +405,12 @@ export function AnimatedSidePanePanel({
   onCloseSidePane?: () => void;
   toggleSidePaneShortcutLabel?: string;
   /** 桌面端「进入 / 退出完整视图」按钮；缺省不渲染（Web、手机远控）。 */
-  fullViewToggle?: { active: boolean; onToggle: () => void; shortcutLabel?: string };
+  fullViewToggle?: {
+    active: boolean;
+    onToggle: () => void;
+    shortcutLabel?: string;
+    exitLabel?: string;
+  };
   /** 完整视图生效时的 tab 栏状态（spec：docs/ui/side-pane-full-view.md）。 */
   fullView?: {
     surface: SidePaneFullViewSurface;
@@ -423,6 +433,10 @@ export function AnimatedSidePanePanel({
   onRevealCompanySite: (tabId: string) => void;
   /** 把面板展开到能放下登录框；已经展开时不传。 */
   onExpandCompanySite?: () => void;
+  /** 公司网址的“放大编辑”；没有文档助手或已经在工作台里时不传。 */
+  onOpenWorkbench?: () => void;
+  /** 公司文档助手的工作台：网页左边加文档列表，停靠时右边留一栏给会话。 */
+  workbench?: WorkbenchPaneLayout | null;
   recentClosedSidePaneTabs: RecentClosedSidePaneTab[];
   isBrowserOpen: boolean;
   supportsEmbeddedBrowser?: boolean;
@@ -587,6 +601,7 @@ export function AnimatedSidePanePanel({
     }
   }, [visibleTabs]);
   const hasVisibleTabs = visibleTabs.length > 0;
+  const [bodyElement, setBodyElement] = useState<HTMLDivElement | null>(null);
   const tabsScrollViewportRef = useRef<HTMLDivElement | null>(null);
   const tabsScrollContentRef = useRef<HTMLDivElement | null>(null);
   const shouldMountContent = shouldMountSidePaneContent(isVisible, tabs);
@@ -876,6 +891,7 @@ export function AnimatedSidePanePanel({
             active={fullViewToggle.active}
             onToggle={fullViewToggle.onToggle}
             shortcutLabel={fullViewToggle.shortcutLabel}
+            exitLabel={fullViewToggle.exitLabel}
           />
         ) : null}
         {/* 完整视图只保留退出入口，避免面板开关与退出按钮并列造成歧义。 */}
@@ -1098,6 +1114,12 @@ export function AnimatedSidePanePanel({
                   <div className="flex items-center justify-start flex-1 min-w-0">
                     {/* 左侧与 WorkspaceHeader 对齐，右侧缩为 4px，让总览按钮靠近标签。 */}
                     <div className="flex h-full shrink-0 items-center py-2 pl-2 pr-1">
+                      {workbench?.tier === "narrow" ? (
+                        <WorkbenchDocumentDrawer
+                          tabId={visibleActiveTabId || null}
+                          bodyElement={bodyElement}
+                        />
+                      ) : null}
                       {sidePaneTabOverview}
                     </div>
                     {fullView ? (
@@ -1105,6 +1127,7 @@ export function AnimatedSidePanePanel({
                         <SidePaneFullViewConversationTab
                           title={fullView.conversationTitle}
                           isActive={fullView.surface === "conversation"}
+                          icon={workbench ? WORKBENCH_ASSISTANT_ICON : undefined}
                         />
                       </div>
                     ) : null}
@@ -1207,440 +1230,454 @@ export function AnimatedSidePanePanel({
                 */}
                 </TabsList>
 
-                <div
-                  ref={mobileOverlay ? undefined : fullViewSlotRef}
-                  data-side-pane-content-slot=""
-                  className={cn("relative min-h-0 flex-1 isolate", mobileOverlay && "min-w-0")}
+                <WorkbenchPaneBody
+                  layout={workbench}
+                  tabId={visibleActiveTabId || null}
+                  bodyRef={setBodyElement}
                 >
-                  {fullView && !hasVisibleTabs ? (
-                    <div className="absolute inset-0 z-10">{openTabLauncher}</div>
-                  ) : null}
-                  {companySiteTabs.map((tab) => (
-                    <TabsContent
-                      key={tab.id}
-                      value={tab.id}
-                      forceMount
-                      className="relative z-10 h-full min-h-0 bg-background data-[state=inactive]:hidden"
-                    >
-                      <CompanySiteView
-                        tab={tab}
-                        isVisible={isVisible && tab.id === contentActiveTabId}
-                        onPageChange={onCompanySitePageChange}
-                        onDownloadOnly={onCompanySiteDownloadOnly}
-                        onReveal={onRevealCompanySite}
-                        onExpand={onExpandCompanySite}
-                      />
-                    </TabsContent>
-                  ))}
-                  {tabs.map((tab) => {
-                    if (tab.type === "company-site") return null;
-                    if (
-                      (tab.type === "browser" || tab.type === "browser-use") &&
-                      !shouldMountBrowserTabGuest(tab)
-                    ) {
-                      return <SuspendedBrowserSidePaneContent key={tab.id} tab={tab} />;
-                    }
-                    if (tab.type === "browser-use") {
-                      return (
-                        <BrowserUseSidePaneContent
-                          key={tab.id}
-                          tab={tab}
-                          onOpenPermissionSettings={onOpenBrowserPermissionSettings}
-                          onOpenLocalFile={openBrowserLocalFile}
-                          isPanelVisible={isVisible}
-                          isSelected={tab.id === contentActiveTabId}
-                          isCurrentTask={currentTaskTabIds.has(tab.id)}
-                          screenshotSurfaceRequest={
-                            screenshotSurfaceTab?.id === tab.id ? screenshotSurfaceRequest : null
-                          }
-                          // restoring guest 的完整 history 由 main 在 did-attach 后写入；
-                          // renderer 同时消费 initialUrl 会抢先提交导航，使 Chromium 拒绝 restore。
-                          automaticRestoreUrl={
-                            tab.residency === "restoring"
-                              ? (browserRestoreUrls[tab.id] ?? tab.restoreUrl ?? undefined)
-                              : undefined
-                          }
-                          initialUrl={
-                            tab.residency === "restoring" ? undefined : browserRestoreUrls[tab.id]
-                          }
-                          workspacePath={workspaceAbsPath}
-                          workspaceIdentity={workspaceIdentity}
-                          residencyGeneration={tab.residencyGeneration}
-                          onUrlChange={(url) => onBrowserUrlChange(tab.id, url)}
-                          onPageMetadataChange={(metadata) =>
-                            onBrowserPageMetadataChange(tab.id, metadata)
-                          }
-                        />
-                      );
-                    }
-                    return (
+                  <div
+                    ref={mobileOverlay ? undefined : fullViewSlotRef}
+                    data-side-pane-content-slot=""
+                    className={cn(
+                      "relative min-h-0 min-w-0 flex-1 isolate",
+                      mobileOverlay && "min-w-0",
+                    )}
+                  >
+                    {fullView && !hasVisibleTabs ? (
+                      <div className="absolute inset-0 z-10">{openTabLauncher}</div>
+                    ) : null}
+                    {companySiteTabs.map((tab) => (
                       <TabsContent
                         key={tab.id}
                         value={tab.id}
                         forceMount
-                        className={cn(
-                          "relative z-10 h-full min-h-0 bg-background data-[state=inactive]:hidden",
-                          mobileOverlay && "min-w-0",
-                        )}
+                        className="relative z-10 h-full min-h-0 bg-background data-[state=inactive]:hidden"
                       >
-                        {tab.type === "bash-output" ? (
-                          <BackgroundBashOutputSidePane
+                        <WorkbenchCompanySite
+                          tab={tab}
+                          isVisible={isVisible && tab.id === contentActiveTabId}
+                          onPageChange={onCompanySitePageChange}
+                          onDownloadOnly={onCompanySiteDownloadOnly}
+                          onReveal={onRevealCompanySite}
+                          onExpand={onExpandCompanySite}
+                          onOpenWorkbench={onOpenWorkbench}
+                        />
+                      </TabsContent>
+                    ))}
+                    {tabs.map((tab) => {
+                      if (tab.type === "company-site") return null;
+                      if (
+                        (tab.type === "browser" || tab.type === "browser-use") &&
+                        !shouldMountBrowserTabGuest(tab)
+                      ) {
+                        return <SuspendedBrowserSidePaneContent key={tab.id} tab={tab} />;
+                      }
+                      if (tab.type === "browser-use") {
+                        return (
+                          <BrowserUseSidePaneContent
+                            key={tab.id}
                             tab={tab}
-                            visible={isVisible && tab.id === contentActiveTabId}
-                            onOpenCodeViewer={onOpenCodeViewer}
-                          />
-                        ) : tab.type === "subagent-session" ? (
-                          <SubagentSessionSidePane
-                            tab={tab}
-                            focused={isVisible && tab.id === contentActiveTabId}
-                            compactForRemoteControl={mobileOverlay}
-                            onOpenBrowserUrl={onOpenBrowserUrl}
-                            onOpenCodeViewer={onOpenCodeViewer}
-                            onOpenFileLink={onOpenFileLink}
-                            onOpenSubagentSession={onOpenSubagentSession}
-                            onOpenBackgroundBash={onOpenBackgroundBash}
-                          />
-                        ) : tab.type === "subagent-directory" ? (
-                          <SubagentDirectorySidePane
-                            tab={tab}
-                            onOpenSubagentSession={onOpenSubagentSession}
-                          />
-                        ) : tab.type === "selection-side-chat" ? (
-                          <SelectionSideChatPane
-                            tab={tab}
-                            focused={isVisible && tab.id === contentActiveTabId}
-                            onOpenBrowserUrl={onOpenBrowserUrl}
-                            onOpenCodeViewer={onOpenCodeViewer}
-                            onOpenFileLink={onOpenFileLink}
-                            onUnavailable={onCloseTab}
-                          />
-                        ) : tab.type === "plugin-ui" ? (
-                          <PluginUiSidePane
-                            tab={tab}
-                            visible={isVisible && tab.id === contentActiveTabId}
-                            onOpenBrowserUrl={onOpenBrowserUrl}
-                            onCloseTab={onCloseTab}
-                          />
-                        ) : tab.type === "extension-view" ? (
-                          // 实例作用域跟随侧栏当前目标（焦点窗格的会话，草稿为预热会话）。
-                          <ExtensionViewPane
-                            tab={tab}
-                            visible={isVisible && tab.id === contentActiveTabId}
-                            target={pluginUiTarget}
-                            onOpenExternal={onOpenBrowserUrl}
-                          />
-                        ) : tab.type === "extension-logs" ? (
-                          <ExtensionLogsPane visible={isVisible && tab.id === contentActiveTabId} />
-                        ) : tab.type === "plan-detail" ? (
-                          <PlanDetailSidePane
-                            tab={tab}
-                            onOpenBrowserUrl={onOpenBrowserUrl}
-                            onOpenCodeViewer={onOpenCodeViewer}
-                            onOpenFileLink={onOpenFileLink}
-                          />
-                        ) : tab.type === "workflow-run" ? (
-                          <WorkflowRunSidePane
-                            tab={tab}
-                            {...(onOpenWorkflowActorSession === undefined
-                              ? {}
-                              : { onOpenWorkflowActorSession })}
-                            {...(onOpenWorkflowArtifact === undefined
-                              ? {}
-                              : { onOpenWorkflowArtifact })}
-                            {...(onOpenWorkflowRun === undefined ? {} : { onOpenWorkflowRun })}
-                            {...(onOpenWorkflowWorkspace === undefined
-                              ? {}
-                              : { onOpenWorkflowWorkspace })}
-                          />
-                        ) : tab.type === "workflow-directory" ? (
-                          // 类型分支必须先收窄，回调缺席在**分支内部**处理：把
-                          // `&& onOpenWorkflowRun` 写进条件会让这个 tab 类型继续留在后面
-                          // 那些分支的联合里（browser 分支于是拿它去读 residency）。
-                          onOpenWorkflowRun ? (
-                            <WorkflowRunDirectorySidePane
-                              tab={tab}
-                              onOpenWorkflowRun={onOpenWorkflowRun}
-                            />
-                          ) : null
-                        ) : tab.type === "workflow-actor-session" ? (
-                          <WorkflowActorSessionSidePane
-                            tab={tab}
-                            focused={isVisible && tab.id === contentActiveTabId}
-                            onOpenBrowserUrl={onOpenBrowserUrl}
-                            onOpenCodeViewer={onOpenCodeViewer}
-                            onOpenFileLink={onOpenFileLink}
-                          />
-                        ) : tab.type === "workflow-workspace" ? (
-                          <WorkflowWorkspaceSidePane
-                            tab={tab}
-                            focused={isVisible && tab.id === contentActiveTabId}
-                            onOpenCodeViewer={onOpenCodeViewer}
-                          />
-                        ) : tab.type === "workflow-artifact" ? (
-                          // 「在工作区显示」复用 Git 面板那条文件树 reveal（同一个宿主回调），
-                          // 不新造第二条定位路径。
-                          <WorkflowArtifactSidePane
-                            tab={tab}
-                            onOpenBrowserUrl={onOpenBrowserUrl}
-                            {...(onRevealGitFileInTree === undefined
-                              ? {}
-                              : { onRevealFileInTree: onRevealGitFileInTree })}
-                          />
-                        ) : tab.type === "attachment-preview" ? (
-                          // 附件预览复用文件预览组件，重内容裁剪规则与文件 tab 相同。
-                          <AttachmentPreviewSidePane
-                            tab={tab}
-                            onOpenBrowserUrl={onOpenBrowserUrl}
-                            renderHeavyContent={shouldRenderPreviewPaneHeavyContent({
-                              isActiveTab: tab.id === contentActiveTabId,
-                              isMediaPreview: tab.mediaType.startsWith("video/"),
-                              isMobileOverlay: mobileOverlay,
-                              isResizeSettling: isWindowResizeSettling,
-                              isSidePaneVisible: isVisible,
-                              visibleInlineSizePx: sidePaneVisibleInlineSizePx,
-                            })}
-                          />
-                        ) : tab.type === "code-viewer" || tab.type === "file-manager" ? (
-                          <FileManagerPane
-                            markdownSelectionTarget={{
-                              sessionId: activeTaskId,
-                              workspaceKey,
-                              draftScopeKey,
-                            }}
-                            source={tab.source}
-                            target={
-                              tab.type === "file-manager"
-                                ? tab.target
-                                : {
-                                    workspacePath: tab.source.workspacePath ?? workspaceAbsPath,
-                                    workspaceIdentity: tab.source.workspacePath
-                                      ? tab.source.workspaceIdentity
-                                      : workspaceIdentity,
-                                    workspaceRemoteSessionId: tab.source.workspacePath
-                                      ? tab.source.workspaceRemoteSessionId
-                                      : workspaceRemoteSessionId,
-                                  }
-                            }
-                            mobileOverlay={mobileOverlay}
-                            canOpenLocalFileManager={Boolean(isDesktop)}
-                            onNavigate={(source) => onNavigateFileManager(tab.id, source)}
-                            // 文件链接定位只执行一次：已执行的请求记在 code-viewer tab 上，预览据此不再滚动。
-                            {...(tab.type === "code-viewer"
-                              ? {
-                                  appliedFocusRequestId: tab.appliedFocusRequestId,
-                                  onFocusRequestApplied: (requestId: string) =>
-                                    onCodeViewerFocusRequestApplied(tab.id, requestId),
-                                }
-                              : {})}
-                            onClose={() => onCloseTab(tab.id)}
-                            workspacePath={taskCwd ?? workspaceAbsPath}
-                            onOpenBrowserUrl={onOpenBrowserUrl}
-                            onOpenCodeViewer={onOpenCodeViewer}
-                            // inactive/窄条/resize 中的 code preview 不应继续让
-                            // @pierre/diffs 的千行 Shadow DOM 参与布局；这里只裁剪 body，保留 tab/source/file state。
-                            renderHeavyContent={shouldRenderPreviewPaneHeavyContent({
-                              isActiveTab: tab.id === contentActiveTabId,
-                              // video/audio 原生全屏会触发 resize，resize settling
-                              // 期间必须保持当前媒体节点挂载，否则浏览器会立即退出全屏。
-                              isMediaPreview:
-                                tab.source?.type === "media" ||
-                                (tab.source?.type === "file" &&
-                                  inferMediaPreview(tab.source.path) !== null),
-                              isMobileOverlay: mobileOverlay,
-                              isResizeSettling: isWindowResizeSettling,
-                              isSidePaneVisible: isVisible,
-                              visibleInlineSizePx: sidePaneVisibleInlineSizePx,
-                            })}
-                          />
-                        ) : tab.type === "git" && tab.repositorySource ? (
-                          <GitRepositoryReviewPane
-                            // 再次点击 Changes 是新的 branch 审阅意图，不能沿用上次手动选的 unstaged 来源。
-                            key={tab.openedAt}
-                            source={tab.repositorySource}
-                            sessionId={tab.ownerTaskId ?? activeTaskId}
-                            conversationScope={{
-                              workspacePath: workspaceAbsPath,
-                              workspaceIdentity,
-                              remoteSessionId: workspaceRemoteSessionId,
-                            }}
-                            isDesktop={isDesktop}
-                            fileChangeFindActiveIndex={fileChangeFindActiveIndex}
-                            fileChangeFindNavigationRequestId={fileChangeFindNavigationRequestId}
-                            fileChangeFindQuery={fileChangeFindQuery}
-                            onFileChangeFindMatchCountChange={onFileChangeFindMatchCountChange}
-                            onClose={onCloseGit}
-                          />
-                        ) : tab.type === "git" ? (
-                          <GitSessionReviewPane
-                            // 普通 Git 标签跨会话保留；创建时 owner 不能成为 Last turn 的读取目标，
-                            // 否则切到 B 仍显示 A 的 patch。只有显式 Review 才固定会话来源。
-                            sessionId={tab.reviewSource?.sessionId ?? activeTaskId}
-                            conversationScope={{
-                              workspacePath: tab.reviewSource?.workspacePath ?? workspaceAbsPath,
-                              workspaceIdentity: tab.reviewSource
-                                ? tab.reviewSource.workspaceIdentity
-                                : workspaceIdentity,
-                              remoteSessionId: tab.reviewSource
-                                ? tab.reviewSource.workspaceRemoteSessionId
-                                : workspaceRemoteSessionId,
-                            }}
-                            reviewSource={tab.reviewSource}
-                            workspacePath={
-                              tab.reviewSource?.workspacePath ?? taskCwd ?? workspaceAbsPath
-                            }
-                            workspaceIdentity={
-                              tab.reviewSource
-                                ? tab.reviewSource.workspaceIdentity
-                                : workspaceIdentity
-                            }
-                            workspaceRemoteSessionId={
-                              tab.reviewSource
-                                ? tab.reviewSource.workspaceRemoteSessionId
-                                : workspaceRemoteSessionId
-                            }
-                            gitState={gitState}
-                            isDesktop={isDesktop}
-                            selectedSourceId={activeGitSourceId}
-                            fileChangeFindActiveIndex={fileChangeFindActiveIndex}
-                            fileChangeFindNavigationRequestId={fileChangeFindNavigationRequestId}
-                            fileChangeFindQuery={fileChangeFindQuery}
-                            onFileChangeFindMatchCountChange={onFileChangeFindMatchCountChange}
-                            onSelectSource={onSelectGitSource}
-                            onClose={onCloseGit}
-                            onRefresh={onRefreshGit}
-                            onRevealFileInTree={onRevealGitFileInTree}
-                          />
-                        ) : tab.type === "treemapping" ? (
-                          <TreemappingPane
-                            activeTaskId={activeTaskId}
-                            workspacePath={workspaceAbsPath}
-                            workspaceIdentity={workspaceIdentity}
-                            source={tab.source ?? { kind: "current" }}
-                          />
-                        ) : tab.type === "whiteboard" ? (
-                          <WhiteboardPane
-                            workspacePath={workspaceAbsPath}
-                            workspaceIdentity={workspaceIdentity}
-                            boardId={tab.boardId}
-                          />
-                        ) : tab.type === "model-trajectory" ? (
-                          <ModelTrajectoryPane
-                            taskId={tab.taskId}
-                            title={tab.title}
-                            workspacePath={workspaceAbsPath}
-                            workspaceIdentity={workspaceIdentity}
-                            onClose={() => onCloseTab(tab.id)}
-                          />
-                        ) : tab.type === "new-tab" ? (
-                          openTabLauncher
-                        ) : tab.type === "plugin-market" ? (
-                          <ServiceProvider services={services}>
-                            <div className="h-full min-w-0 overflow-y-auto p-4">
-                              <PluginStorePage
-                                onBack={
-                                  marketReturnTarget?.workspaceKey === workspaceKey &&
-                                  marketReturnTarget.ownerId === (sidePaneOwnerId ?? null)
-                                    ? () => {
-                                        const targetId = marketReturnTarget.tabId;
-                                        setMarketReturnTarget(null);
-                                        onCloseTab(tab.id);
-                                        if (visibleTabs.some((item) => item.id === targetId)) {
-                                          onActivateTab(targetId);
-                                        } else {
-                                          onOpenNewTab();
-                                        }
-                                      }
-                                    : undefined
-                                }
-                                embedded
-                                onCreateTask={onCreateTask}
-                                workspacePath={pluginUiTarget.workspacePath}
-                                workspaceIdentity={pluginUiTarget.workspaceIdentity}
-                                remoteSessionId={pluginUiTarget.remoteSessionId ?? undefined}
-                                sessionId={pluginUiTarget.sessionId}
-                                paneId={pluginUiTarget.paneId}
-                                isDesktop={isDesktop}
-                                isWindowsDesktop={isWindowsDesktop}
-                                isMacDesktop={isMacDesktop}
-                                isWebRemoteControl={mobileOverlay}
-                              />
-                            </div>
-                          </ServiceProvider>
-                        ) : tab.type === "developer-tools" ? (
-                          <ServiceProvider services={services}>
-                            <DeveloperToolsPane
-                              workspacePath={workspaceAbsPath}
-                              workspaceIdentity={workspaceIdentity}
-                              taskId={activeTaskId}
-                              enabled={isVisible && tab.id === contentActiveTabId}
-                            />
-                          </ServiceProvider>
-                        ) : tab.type === "terminal" ? (
-                          <SidePaneTerminalPane
-                            services={services}
-                            sessionId={tab.id}
-                            workspaceKey={workspaceKey}
-                            cwd={tab.cwd ?? taskCwd ?? workspaceAbsPath}
-                            isVisible={isVisible && tab.id === contentActiveTabId}
-                            isWindowsDesktop={isWindowsDesktop}
-                            onOpenBrowserUrl={onOpenBrowserUrl}
-                          />
-                        ) : tab.type === "browser-permissions" ? (
-                          <BrowserSitePermissionsPage
-                            origin={tab.origin}
-                            isVisible={isVisible && tab.id === contentActiveTabId}
-                          />
-                        ) : (
-                          <HumanBrowserView
-                            browserKey={tab.id}
                             onOpenPermissionSettings={onOpenBrowserPermissionSettings}
                             onOpenLocalFile={openBrowserLocalFile}
-                            agentOpened={tab.agentOpened}
-                            deferEmptyGuest
-                            isResidencyRestore={tab.residency === "restoring"}
-                            isVisible={isVisible && isBrowserOpen && tab.id === contentActiveTabId}
+                            isPanelVisible={isVisible}
                             isSelected={tab.id === contentActiveTabId}
                             isCurrentTask={currentTaskTabIds.has(tab.id)}
-                            // restoring 只挂载不会提交 document 的 bootstrap URL，
-                            // 由 main 独占 pageState/URL 恢复事务。
+                            screenshotSurfaceRequest={
+                              screenshotSurfaceTab?.id === tab.id ? screenshotSurfaceRequest : null
+                            }
+                            // restoring guest 的完整 history 由 main 在 did-attach 后写入；
+                            // renderer 同时消费 initialUrl 会抢先提交导航，使 Chromium 拒绝 restore。
                             automaticRestoreUrl={
                               tab.residency === "restoring"
-                                ? (browserRestoreUrls[tab.id] ?? tab.initialUrl)
+                                ? (browserRestoreUrls[tab.id] ?? tab.restoreUrl ?? undefined)
                                 : undefined
                             }
                             initialUrl={
-                              tab.residency === "restoring"
-                                ? undefined
-                                : (browserRestoreUrls[tab.id] ?? tab.initialUrl)
+                              tab.residency === "restoring" ? undefined : browserRestoreUrls[tab.id]
                             }
-                            faviconUrl={tab.faviconUrl}
                             workspacePath={workspaceAbsPath}
                             workspaceIdentity={workspaceIdentity}
-                            // 切换 workspace 的那次 commit 里 props 已是新 workspace，tabs 仍是旧的；
-                            // 读当前 workspace 会以错误 scope attach，触发 workspace-mismatch。
-                            workspaceKey={tab.workspaceKey ?? workspaceKey}
-                            remoteSessionId={tab.remoteSessionId ?? workspaceRemoteSessionId}
                             residencyGeneration={tab.residencyGeneration}
-                            sessionId={tab.ownerTaskId ?? "unscoped"}
                             onUrlChange={(url) => onBrowserUrlChange(tab.id, url)}
                             onPageMetadataChange={(metadata) =>
                               onBrowserPageMetadataChange(tab.id, metadata)
                             }
-                            navigationRequest={
-                              browserNavigationRequest?.targetTabId === tab.id
-                                ? {
-                                    id: browserNavigationRequest.id,
-                                    url: browserNavigationRequest.url,
-                                  }
-                                : null
-                            }
-                            onNavigationRequestHandled={onBrowserNavigationRequestHandled}
                           />
-                        )}
-                      </TabsContent>
-                    );
-                  })}
-                </div>
+                        );
+                      }
+                      return (
+                        <TabsContent
+                          key={tab.id}
+                          value={tab.id}
+                          forceMount
+                          className={cn(
+                            "relative z-10 h-full min-h-0 bg-background data-[state=inactive]:hidden",
+                            mobileOverlay && "min-w-0",
+                          )}
+                        >
+                          {tab.type === "bash-output" ? (
+                            <BackgroundBashOutputSidePane
+                              tab={tab}
+                              visible={isVisible && tab.id === contentActiveTabId}
+                              onOpenCodeViewer={onOpenCodeViewer}
+                            />
+                          ) : tab.type === "subagent-session" ? (
+                            <SubagentSessionSidePane
+                              tab={tab}
+                              focused={isVisible && tab.id === contentActiveTabId}
+                              compactForRemoteControl={mobileOverlay}
+                              onOpenBrowserUrl={onOpenBrowserUrl}
+                              onOpenCodeViewer={onOpenCodeViewer}
+                              onOpenFileLink={onOpenFileLink}
+                              onOpenSubagentSession={onOpenSubagentSession}
+                              onOpenBackgroundBash={onOpenBackgroundBash}
+                            />
+                          ) : tab.type === "subagent-directory" ? (
+                            <SubagentDirectorySidePane
+                              tab={tab}
+                              onOpenSubagentSession={onOpenSubagentSession}
+                            />
+                          ) : tab.type === "selection-side-chat" ? (
+                            <SelectionSideChatPane
+                              tab={tab}
+                              focused={isVisible && tab.id === contentActiveTabId}
+                              onOpenBrowserUrl={onOpenBrowserUrl}
+                              onOpenCodeViewer={onOpenCodeViewer}
+                              onOpenFileLink={onOpenFileLink}
+                              onUnavailable={onCloseTab}
+                            />
+                          ) : tab.type === "plugin-ui" ? (
+                            <PluginUiSidePane
+                              tab={tab}
+                              visible={isVisible && tab.id === contentActiveTabId}
+                              onOpenBrowserUrl={onOpenBrowserUrl}
+                              onCloseTab={onCloseTab}
+                            />
+                          ) : tab.type === "extension-view" ? (
+                            // 实例作用域跟随侧栏当前目标（焦点窗格的会话，草稿为预热会话）。
+                            <ExtensionViewPane
+                              tab={tab}
+                              visible={isVisible && tab.id === contentActiveTabId}
+                              target={pluginUiTarget}
+                              onOpenExternal={onOpenBrowserUrl}
+                            />
+                          ) : tab.type === "extension-logs" ? (
+                            <ExtensionLogsPane
+                              visible={isVisible && tab.id === contentActiveTabId}
+                            />
+                          ) : tab.type === "plan-detail" ? (
+                            <PlanDetailSidePane
+                              tab={tab}
+                              onOpenBrowserUrl={onOpenBrowserUrl}
+                              onOpenCodeViewer={onOpenCodeViewer}
+                              onOpenFileLink={onOpenFileLink}
+                            />
+                          ) : tab.type === "workflow-run" ? (
+                            <WorkflowRunSidePane
+                              tab={tab}
+                              {...(onOpenWorkflowActorSession === undefined
+                                ? {}
+                                : { onOpenWorkflowActorSession })}
+                              {...(onOpenWorkflowArtifact === undefined
+                                ? {}
+                                : { onOpenWorkflowArtifact })}
+                              {...(onOpenWorkflowRun === undefined ? {} : { onOpenWorkflowRun })}
+                              {...(onOpenWorkflowWorkspace === undefined
+                                ? {}
+                                : { onOpenWorkflowWorkspace })}
+                            />
+                          ) : tab.type === "workflow-directory" ? (
+                            // 类型分支必须先收窄，回调缺席在**分支内部**处理：把
+                            // `&& onOpenWorkflowRun` 写进条件会让这个 tab 类型继续留在后面
+                            // 那些分支的联合里（browser 分支于是拿它去读 residency）。
+                            onOpenWorkflowRun ? (
+                              <WorkflowRunDirectorySidePane
+                                tab={tab}
+                                onOpenWorkflowRun={onOpenWorkflowRun}
+                              />
+                            ) : null
+                          ) : tab.type === "workflow-actor-session" ? (
+                            <WorkflowActorSessionSidePane
+                              tab={tab}
+                              focused={isVisible && tab.id === contentActiveTabId}
+                              onOpenBrowserUrl={onOpenBrowserUrl}
+                              onOpenCodeViewer={onOpenCodeViewer}
+                              onOpenFileLink={onOpenFileLink}
+                            />
+                          ) : tab.type === "workflow-workspace" ? (
+                            <WorkflowWorkspaceSidePane
+                              tab={tab}
+                              focused={isVisible && tab.id === contentActiveTabId}
+                              onOpenCodeViewer={onOpenCodeViewer}
+                            />
+                          ) : tab.type === "workflow-artifact" ? (
+                            // 「在工作区显示」复用 Git 面板那条文件树 reveal（同一个宿主回调），
+                            // 不新造第二条定位路径。
+                            <WorkflowArtifactSidePane
+                              tab={tab}
+                              onOpenBrowserUrl={onOpenBrowserUrl}
+                              {...(onRevealGitFileInTree === undefined
+                                ? {}
+                                : { onRevealFileInTree: onRevealGitFileInTree })}
+                            />
+                          ) : tab.type === "attachment-preview" ? (
+                            // 附件预览复用文件预览组件，重内容裁剪规则与文件 tab 相同。
+                            <AttachmentPreviewSidePane
+                              tab={tab}
+                              onOpenBrowserUrl={onOpenBrowserUrl}
+                              renderHeavyContent={shouldRenderPreviewPaneHeavyContent({
+                                isActiveTab: tab.id === contentActiveTabId,
+                                isMediaPreview: tab.mediaType.startsWith("video/"),
+                                isMobileOverlay: mobileOverlay,
+                                isResizeSettling: isWindowResizeSettling,
+                                isSidePaneVisible: isVisible,
+                                visibleInlineSizePx: sidePaneVisibleInlineSizePx,
+                              })}
+                            />
+                          ) : tab.type === "code-viewer" || tab.type === "file-manager" ? (
+                            <FileManagerPane
+                              markdownSelectionTarget={{
+                                sessionId: activeTaskId,
+                                workspaceKey,
+                                draftScopeKey,
+                              }}
+                              source={tab.source}
+                              target={
+                                tab.type === "file-manager"
+                                  ? tab.target
+                                  : {
+                                      workspacePath: tab.source.workspacePath ?? workspaceAbsPath,
+                                      workspaceIdentity: tab.source.workspacePath
+                                        ? tab.source.workspaceIdentity
+                                        : workspaceIdentity,
+                                      workspaceRemoteSessionId: tab.source.workspacePath
+                                        ? tab.source.workspaceRemoteSessionId
+                                        : workspaceRemoteSessionId,
+                                    }
+                              }
+                              mobileOverlay={mobileOverlay}
+                              canOpenLocalFileManager={Boolean(isDesktop)}
+                              onNavigate={(source) => onNavigateFileManager(tab.id, source)}
+                              // 文件链接定位只执行一次：已执行的请求记在 code-viewer tab 上，预览据此不再滚动。
+                              {...(tab.type === "code-viewer"
+                                ? {
+                                    appliedFocusRequestId: tab.appliedFocusRequestId,
+                                    onFocusRequestApplied: (requestId: string) =>
+                                      onCodeViewerFocusRequestApplied(tab.id, requestId),
+                                  }
+                                : {})}
+                              onClose={() => onCloseTab(tab.id)}
+                              workspacePath={taskCwd ?? workspaceAbsPath}
+                              onOpenBrowserUrl={onOpenBrowserUrl}
+                              onOpenCodeViewer={onOpenCodeViewer}
+                              // inactive/窄条/resize 中的 code preview 不应继续让
+                              // @pierre/diffs 的千行 Shadow DOM 参与布局；这里只裁剪 body，保留 tab/source/file state。
+                              renderHeavyContent={shouldRenderPreviewPaneHeavyContent({
+                                isActiveTab: tab.id === contentActiveTabId,
+                                // video/audio 原生全屏会触发 resize，resize settling
+                                // 期间必须保持当前媒体节点挂载，否则浏览器会立即退出全屏。
+                                isMediaPreview:
+                                  tab.source?.type === "media" ||
+                                  (tab.source?.type === "file" &&
+                                    inferMediaPreview(tab.source.path) !== null),
+                                isMobileOverlay: mobileOverlay,
+                                isResizeSettling: isWindowResizeSettling,
+                                isSidePaneVisible: isVisible,
+                                visibleInlineSizePx: sidePaneVisibleInlineSizePx,
+                              })}
+                            />
+                          ) : tab.type === "git" && tab.repositorySource ? (
+                            <GitRepositoryReviewPane
+                              // 再次点击 Changes 是新的 branch 审阅意图，不能沿用上次手动选的 unstaged 来源。
+                              key={tab.openedAt}
+                              source={tab.repositorySource}
+                              sessionId={tab.ownerTaskId ?? activeTaskId}
+                              conversationScope={{
+                                workspacePath: workspaceAbsPath,
+                                workspaceIdentity,
+                                remoteSessionId: workspaceRemoteSessionId,
+                              }}
+                              isDesktop={isDesktop}
+                              fileChangeFindActiveIndex={fileChangeFindActiveIndex}
+                              fileChangeFindNavigationRequestId={fileChangeFindNavigationRequestId}
+                              fileChangeFindQuery={fileChangeFindQuery}
+                              onFileChangeFindMatchCountChange={onFileChangeFindMatchCountChange}
+                              onClose={onCloseGit}
+                            />
+                          ) : tab.type === "git" ? (
+                            <GitSessionReviewPane
+                              // 普通 Git 标签跨会话保留；创建时 owner 不能成为 Last turn 的读取目标，
+                              // 否则切到 B 仍显示 A 的 patch。只有显式 Review 才固定会话来源。
+                              sessionId={tab.reviewSource?.sessionId ?? activeTaskId}
+                              conversationScope={{
+                                workspacePath: tab.reviewSource?.workspacePath ?? workspaceAbsPath,
+                                workspaceIdentity: tab.reviewSource
+                                  ? tab.reviewSource.workspaceIdentity
+                                  : workspaceIdentity,
+                                remoteSessionId: tab.reviewSource
+                                  ? tab.reviewSource.workspaceRemoteSessionId
+                                  : workspaceRemoteSessionId,
+                              }}
+                              reviewSource={tab.reviewSource}
+                              workspacePath={
+                                tab.reviewSource?.workspacePath ?? taskCwd ?? workspaceAbsPath
+                              }
+                              workspaceIdentity={
+                                tab.reviewSource
+                                  ? tab.reviewSource.workspaceIdentity
+                                  : workspaceIdentity
+                              }
+                              workspaceRemoteSessionId={
+                                tab.reviewSource
+                                  ? tab.reviewSource.workspaceRemoteSessionId
+                                  : workspaceRemoteSessionId
+                              }
+                              gitState={gitState}
+                              isDesktop={isDesktop}
+                              selectedSourceId={activeGitSourceId}
+                              fileChangeFindActiveIndex={fileChangeFindActiveIndex}
+                              fileChangeFindNavigationRequestId={fileChangeFindNavigationRequestId}
+                              fileChangeFindQuery={fileChangeFindQuery}
+                              onFileChangeFindMatchCountChange={onFileChangeFindMatchCountChange}
+                              onSelectSource={onSelectGitSource}
+                              onClose={onCloseGit}
+                              onRefresh={onRefreshGit}
+                              onRevealFileInTree={onRevealGitFileInTree}
+                            />
+                          ) : tab.type === "treemapping" ? (
+                            <TreemappingPane
+                              activeTaskId={activeTaskId}
+                              workspacePath={workspaceAbsPath}
+                              workspaceIdentity={workspaceIdentity}
+                              source={tab.source ?? { kind: "current" }}
+                            />
+                          ) : tab.type === "whiteboard" ? (
+                            <WhiteboardPane
+                              workspacePath={workspaceAbsPath}
+                              workspaceIdentity={workspaceIdentity}
+                              boardId={tab.boardId}
+                            />
+                          ) : tab.type === "model-trajectory" ? (
+                            <ModelTrajectoryPane
+                              taskId={tab.taskId}
+                              title={tab.title}
+                              workspacePath={workspaceAbsPath}
+                              workspaceIdentity={workspaceIdentity}
+                              onClose={() => onCloseTab(tab.id)}
+                            />
+                          ) : tab.type === "new-tab" ? (
+                            openTabLauncher
+                          ) : tab.type === "plugin-market" ? (
+                            <ServiceProvider services={services}>
+                              <div className="h-full min-w-0 overflow-y-auto p-4">
+                                <PluginStorePage
+                                  onBack={
+                                    marketReturnTarget?.workspaceKey === workspaceKey &&
+                                    marketReturnTarget.ownerId === (sidePaneOwnerId ?? null)
+                                      ? () => {
+                                          const targetId = marketReturnTarget.tabId;
+                                          setMarketReturnTarget(null);
+                                          onCloseTab(tab.id);
+                                          if (visibleTabs.some((item) => item.id === targetId)) {
+                                            onActivateTab(targetId);
+                                          } else {
+                                            onOpenNewTab();
+                                          }
+                                        }
+                                      : undefined
+                                  }
+                                  embedded
+                                  onCreateTask={onCreateTask}
+                                  workspacePath={pluginUiTarget.workspacePath}
+                                  workspaceIdentity={pluginUiTarget.workspaceIdentity}
+                                  remoteSessionId={pluginUiTarget.remoteSessionId ?? undefined}
+                                  sessionId={pluginUiTarget.sessionId}
+                                  paneId={pluginUiTarget.paneId}
+                                  isDesktop={isDesktop}
+                                  isWindowsDesktop={isWindowsDesktop}
+                                  isMacDesktop={isMacDesktop}
+                                  isWebRemoteControl={mobileOverlay}
+                                />
+                              </div>
+                            </ServiceProvider>
+                          ) : tab.type === "developer-tools" ? (
+                            <ServiceProvider services={services}>
+                              <DeveloperToolsPane
+                                workspacePath={workspaceAbsPath}
+                                workspaceIdentity={workspaceIdentity}
+                                taskId={activeTaskId}
+                                enabled={isVisible && tab.id === contentActiveTabId}
+                              />
+                            </ServiceProvider>
+                          ) : tab.type === "terminal" ? (
+                            <SidePaneTerminalPane
+                              services={services}
+                              sessionId={tab.id}
+                              workspaceKey={workspaceKey}
+                              cwd={tab.cwd ?? taskCwd ?? workspaceAbsPath}
+                              isVisible={isVisible && tab.id === contentActiveTabId}
+                              isWindowsDesktop={isWindowsDesktop}
+                              onOpenBrowserUrl={onOpenBrowserUrl}
+                            />
+                          ) : tab.type === "browser-permissions" ? (
+                            <BrowserSitePermissionsPage
+                              origin={tab.origin}
+                              isVisible={isVisible && tab.id === contentActiveTabId}
+                            />
+                          ) : (
+                            <HumanBrowserView
+                              browserKey={tab.id}
+                              onOpenPermissionSettings={onOpenBrowserPermissionSettings}
+                              onOpenLocalFile={openBrowserLocalFile}
+                              agentOpened={tab.agentOpened}
+                              deferEmptyGuest
+                              isResidencyRestore={tab.residency === "restoring"}
+                              isVisible={
+                                isVisible && isBrowserOpen && tab.id === contentActiveTabId
+                              }
+                              isSelected={tab.id === contentActiveTabId}
+                              isCurrentTask={currentTaskTabIds.has(tab.id)}
+                              // restoring 只挂载不会提交 document 的 bootstrap URL，
+                              // 由 main 独占 pageState/URL 恢复事务。
+                              automaticRestoreUrl={
+                                tab.residency === "restoring"
+                                  ? (browserRestoreUrls[tab.id] ?? tab.initialUrl)
+                                  : undefined
+                              }
+                              initialUrl={
+                                tab.residency === "restoring"
+                                  ? undefined
+                                  : (browserRestoreUrls[tab.id] ?? tab.initialUrl)
+                              }
+                              faviconUrl={tab.faviconUrl}
+                              workspacePath={workspaceAbsPath}
+                              workspaceIdentity={workspaceIdentity}
+                              // 切换 workspace 的那次 commit 里 props 已是新 workspace，tabs 仍是旧的；
+                              // 读当前 workspace 会以错误 scope attach，触发 workspace-mismatch。
+                              workspaceKey={tab.workspaceKey ?? workspaceKey}
+                              remoteSessionId={tab.remoteSessionId ?? workspaceRemoteSessionId}
+                              residencyGeneration={tab.residencyGeneration}
+                              sessionId={tab.ownerTaskId ?? "unscoped"}
+                              onUrlChange={(url) => onBrowserUrlChange(tab.id, url)}
+                              onPageMetadataChange={(metadata) =>
+                                onBrowserPageMetadataChange(tab.id, metadata)
+                              }
+                              navigationRequest={
+                                browserNavigationRequest?.targetTabId === tab.id
+                                  ? {
+                                      id: browserNavigationRequest.id,
+                                      url: browserNavigationRequest.url,
+                                    }
+                                  : null
+                              }
+                              onNavigationRequestHandled={onBrowserNavigationRequestHandled}
+                            />
+                          )}
+                        </TabsContent>
+                      );
+                    })}
+                  </div>
+                </WorkbenchPaneBody>
               </Tabs>
             </div>
           </>

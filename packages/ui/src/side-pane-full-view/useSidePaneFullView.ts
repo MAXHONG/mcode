@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   SidePaneFullViewController,
-  SidePaneFullViewFloating,
+  SidePaneFullViewPlacement,
   SidePaneFullViewState,
   SidePaneFullViewSurface,
+  SidePaneFullViewTier,
 } from "@/side-pane-full-view/contract.js";
-import { SIDE_PANE_FULL_VIEW_ENTER_STATE } from "@/side-pane-full-view/model.js";
+import {
+  resolveSidePaneFullViewPlacement,
+  SIDE_PANE_FULL_VIEW_ENTER_STATE,
+  withSidePaneFullViewPlacement,
+} from "@/side-pane-full-view/model.js";
 import {
   buildTaskSidePaneMemoryKey,
   peekTaskSidePaneFullView,
@@ -23,12 +28,15 @@ export function useSidePaneFullView({
   ownerId,
   isSidePaneOpen,
   enabled,
+  enterState = SIDE_PANE_FULL_VIEW_ENTER_STATE,
 }: {
   workspacePath: string;
   workspaceIdentity?: string;
   ownerId: string | null;
   isSidePaneOpen: boolean;
   enabled: boolean;
+  /** 进入时的样子；传常量，每次渲染都换对象会让 controller 跟着变。 */
+  enterState?: SidePaneFullViewState;
 }): SidePaneFullViewController {
   const memoryKey = buildTaskSidePaneMemoryKey({
     workspacePath,
@@ -69,10 +77,12 @@ export function useSidePaneFullView({
   const activeRef = useRef(active);
   activeRef.current = active;
 
+  // 修复原因：这里曾要求面板已经打开，而“先打开面板再进入”时面板还没提交，记录写不进去，
+  // 面板关着按快捷键只会打开面板。记录先写入，面板展开后即生效。
   const enter = useCallback(() => {
-    if (!activeRef.current || latestRef.current.stored) return;
-    write(SIDE_PANE_FULL_VIEW_ENTER_STATE);
-  }, [write]);
+    if (!enabled || latestRef.current.stored) return;
+    write(enterState);
+  }, [enabled, enterState, write]);
   const exit = useCallback(() => {
     if (latestRef.current.stored) write(null);
   }, [write]);
@@ -80,9 +90,9 @@ export function useSidePaneFullView({
     if (latestRef.current.stored) {
       write(null);
     } else if (activeRef.current) {
-      write(SIDE_PANE_FULL_VIEW_ENTER_STATE);
+      write(enterState);
     }
-  }, [write]);
+  }, [enterState, write]);
   const setSurface = useCallback(
     (surface: SidePaneFullViewSurface) => {
       const current = latestRef.current.stored;
@@ -90,10 +100,11 @@ export function useSidePaneFullView({
     },
     [write],
   );
-  const setFloating = useCallback(
-    (floating: SidePaneFullViewFloating) => {
+  const setPlacement = useCallback(
+    (placement: SidePaneFullViewPlacement, tier: SidePaneFullViewTier | null = null) => {
       const current = latestRef.current.stored;
-      if (current && current.floating !== floating) write({ ...current, floating });
+      if (!current || resolveSidePaneFullViewPlacement(current, tier) === placement) return;
+      write(withSidePaneFullViewPlacement(current, placement, tier));
     },
     [write],
   );
@@ -101,7 +112,7 @@ export function useSidePaneFullView({
   // 修复原因：controller 会作为 prop 进入 memo 的 WorkspaceShellLayout；每次渲染返回新对象会让
   // memo 失效，暴露出壳层内「effect 回写 App 状态」的链路，切换会话时触发 Maximum update depth。
   return useMemo(
-    () => ({ fullView, enter, exit, toggle, setSurface, setFloating }),
-    [enter, exit, fullView, setFloating, setSurface, toggle],
+    () => ({ fullView, enter, exit, toggle, setSurface, setPlacement }),
+    [enter, exit, fullView, setPlacement, setSurface, toggle],
   );
 }

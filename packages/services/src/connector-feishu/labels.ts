@@ -15,6 +15,8 @@ export interface FeishuLabels {
   unknownPerson: string;
   objective: string;
   keyResult: string;
+  resolved: string;
+  unresolved: string;
 }
 
 const LABELS: Record<FeishuBrand, FeishuLabels> = {
@@ -32,6 +34,8 @@ const LABELS: Record<FeishuBrand, FeishuLabels> = {
     unknownPerson: "@（未知人员）",
     objective: "目标：",
     keyResult: "关键结果：",
+    resolved: "已解决",
+    unresolved: "未解决",
   },
   lark: {
     untitled: "Untitled",
@@ -47,6 +51,8 @@ const LABELS: Record<FeishuBrand, FeishuLabels> = {
     unknownPerson: "@(unknown)",
     objective: "Objective: ",
     keyResult: "Key result: ",
+    resolved: "Resolved",
+    unresolved: "Unresolved",
   },
 };
 

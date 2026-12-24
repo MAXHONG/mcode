@@ -39,7 +39,10 @@ import {
   IMemoryService,
   IFavoritesService,
   CONNECTORS_BROADCAST_CHANNEL,
+  DOCUMENT_ASSISTANT_BROADCAST_CHANNEL,
+  IAssistantDocumentsService,
   IConnectorsService,
+  IDocumentAssistantService,
   IInboxAgentsService,
   IInboxService,
   IInboxSettingsService,
@@ -123,6 +126,8 @@ const conversationShareLog = createServiceLogger("conversation-share");
 const LOCAL_ONLY_SERVICES: readonly ServiceDescriptor<unknown>[] = [
   ILibraryService,
   ILibraryAnswerService,
+  IDocumentAssistantService,
+  IAssistantDocumentsService,
   IConnectorsService,
   IInboxService,
   IInboxSettingsService,
@@ -134,6 +139,7 @@ const CONTROLLER_BROADCAST_CHANNELS: ReadonlySet<string> = new Set([
   "state:task-groups",
   LIBRARY_BROADCAST_CHANNEL,
   LIBRARY_ANSWERS_BROADCAST_CHANNEL,
+  DOCUMENT_ASSISTANT_BROADCAST_CHANNEL,
   CONNECTORS_BROADCAST_CHANNEL,
   INBOX_BROADCAST_CHANNEL,
 ]);

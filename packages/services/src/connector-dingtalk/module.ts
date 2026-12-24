@@ -6,6 +6,7 @@ export const connectorDingtalkModule = {
   id: "connector-dingtalk",
   requires: [
     "connectors-shared",
+    "document-assistant-shared",
     "connectors-service",
     "library-shared",
     "library-service",

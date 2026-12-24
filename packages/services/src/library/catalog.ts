@@ -12,6 +12,7 @@ import type {
   McodeWorkspaceModelMessage,
   McodeWorkspaceModelTool,
 } from "@mcode/shared";
+import type { RemoteDocumentRef } from "./remote.js";
 
 /** 按条件筛选的公共部分；日期为 YYYY-MM-DD 闭区间，部门按包含关系匹配。 */
 export interface LibraryScope {
@@ -107,9 +108,21 @@ export interface LibrarySectionText {
 
 export interface LibraryTableFilter {
   column: string;
-  op: "equals" | "contains" | "not-equals" | "date-range" | "at-least" | "at-most" | "not-empty";
+  op:
+    | "equals"
+    | "one-of"
+    | "contains"
+    | "not-equals"
+    | "not-contains"
+    | "date-range"
+    | "at-least"
+    | "at-most"
+    | "empty"
+    | "not-empty";
   /** date-range 时为开始日期。 */
   value?: string;
+  /** 只用于 one-of：等于其中一个就算。 */
+  values?: readonly string[];
   /** date-range 的结束日期。 */
   to?: string;
 }
@@ -207,6 +220,16 @@ export interface LibraryCatalog {
   requestReading(documentIds: readonly string[]): Promise<void>;
 }
 
+/** 在线文档的编号对照，给公司文档助手用：两边存的是同一篇时，只认连接器和 remoteId。只读，不联网。 */
+export interface LibraryRemoteIndex {
+  /** 不是在线文档、已经移除或停止同步的不返回。 */
+  locate(documentIds: readonly string[]): Promise<Map<string, RemoteDocumentRef>>;
+  /** 几个账号各自登记过同一篇时，每个账号一份；没有登记过时为空。 */
+  find(
+    document: Pick<RemoteDocumentRef, "connector" | "remoteId">,
+  ): Promise<Array<{ accountId: string; document: LibraryDocument }>>;
+}
+
 export interface LibraryModelInfo {
   ref: LibraryModelRef;
   contextWindow: number;
@@ -215,12 +238,15 @@ export interface LibraryModelInfo {
 }
 
 export interface LibraryModelRequest {
-  purpose: "read" | "answer";
+  /** assist：公司文档助手，和 answer 用同一个模型，单独记来源。 */
+  purpose: "read" | "answer" | "assist";
   messages: McodeWorkspaceModelMessage[];
   tools?: McodeWorkspaceModelTool[];
   maxOutputTokens: number;
   timeoutMs: number;
   signal: AbortSignal;
+  /** 见 private-model；不给就用最低档。 */
+  thinking?: "least" | "middle";
 }
 
 /** toolCalls 和 reasoning 要原样放进下一次请求的 assistant 消息，部分思考模型缺了会拒绝请求。 */

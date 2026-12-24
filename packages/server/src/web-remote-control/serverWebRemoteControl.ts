@@ -17,8 +17,10 @@ import {
   type MessagePortPayload,
 } from "@mcode/rpc";
 import {
+  IAssistantDocumentsService,
   IConnectorsService,
   ICredentialService,
+  IDocumentAssistantService,
   IInboxAgentsService,
   IInboxService,
   IInboxSettingsService,
@@ -141,13 +143,15 @@ function toTaskTarget(task: McodeTaskMeta, workspaceLabel: string): WebRemoteCon
 }
 
 /**
- * 手机远控里要换掉的服务，其余和普通浏览器一样。资料库里是公司文档，连接里是公司账号，都不开放；
- * 收件箱只能看、改草稿和确认发送。界面不显示入口，这里再拒绝直接调用。
+ * 手机远控里要换掉的服务，其余和普通浏览器一样。资料库里是公司文档，文档助手还能修改它们，连接里是公司账号，
+ * 都不开放；收件箱只能看、改草稿和确认发送。界面不显示入口，这里再拒绝直接调用。
  */
 export function phoneServiceOverrides(services: ServiceCollection): Map<string, unknown> {
   const closed = [
     ILibraryService,
     ILibraryAnswerService,
+    IDocumentAssistantService,
+    IAssistantDocumentsService,
     IConnectorsService,
     IInboxSettingsService,
     IInboxAgentsService,

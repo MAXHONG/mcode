@@ -1,6 +1,6 @@
 import { ConnectorError } from "@mcode/shared";
 import type { RemoteSheet } from "../library/remote.js";
-import { columnIndex, formatArea, parseArea, parseCsv, type SheetArea } from "./csvPage.js";
+import { formatArea, parseArea, readCsvPage, type SheetArea } from "./csvPage.js";
 import {
   isObject,
   type JsonObject,
@@ -133,26 +133,13 @@ class SheetReader {
 
   /** 登记这一页，返回最后一行的行号；没有内容时为 null。 */
   private append(page: JsonObject, top: number): number | null {
-    const text = requireText(page, "csv");
-    const numbers = requireList(page, "rowIndices");
-    const columns = requireList(page, "colIndices").map(columnIndex);
-    const records = numbers.length === 0 && text === "" ? [] : parseCsv(text);
-    // 结尾多一个换行时会多出一条空记录。
-    if (records.length === numbers.length + 1 && isBlank(records.at(-1)!)) records.pop();
-    if (records.length !== numbers.length) throw new ConnectorError("platform-changed");
-    let previous = top - 1;
-    for (const [index, record] of records.entries()) {
-      const number = numbers[index];
-      if (typeof number !== "number" || !Number.isInteger(number) || number <= previous) {
-        throw new ConnectorError("platform-changed");
-      }
-      previous = number;
-      const row = placeCells(record, columns);
-      this.cellCount += row.length;
-      this.rows.push(row);
+    const records = readCsvPage(page, top);
+    for (const { number, cells } of records) {
+      this.cellCount += cells.length;
+      this.rows.push(cells);
       this.rowNumbers.push(number);
     }
-    return records.length > 0 ? previous : null;
+    return records.at(-1)?.number ?? null;
   }
 
   private merges(info: JsonObject): NonNullable<RemoteSheet["merges"]> {
@@ -216,17 +203,6 @@ function usedArea(info: JsonObject): SheetArea | null {
   if (!isObject(nonEmptyRange) || !nonEmptyRange.range) return null;
   return parseArea(nonEmptyRange.range);
 }
-
-function placeCells(record: readonly string[], columns: readonly number[]): string[] {
-  if (record.length !== columns.length && !isBlank(record)) {
-    throw new ConnectorError("platform-changed");
-  }
-  const row: string[] = [];
-  for (const [index, column] of columns.entries()) row[column] = record[index] ?? "";
-  return Array.from(row, (cell) => cell ?? "");
-}
-
-const isBlank = (record: readonly string[]) => record.length === 1 && record[0] === "";
 
 function optionalList(source: JsonObject, key: string): unknown[] {
   return source[key] === undefined || source[key] === null ? [] : requireList(source, key);

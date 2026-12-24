@@ -5,9 +5,14 @@ import type {
   ConnectorIssue,
   ConnectorSourceCandidate,
   ConnectorText,
+  EditableKind,
 } from "@mcode/shared";
 import type { RemoteContent, RemoteItem, RemoteOpenOptions } from "#src/library/remote.js";
+import type { ConnectorEditing } from "./editing.js";
+import type { ConnectorDocumentRef } from "./editingData.js";
 import type { ConnectorMessages } from "./messages.js";
+
+export type { ConnectorDocumentRef };
 
 /**
  * 连接器格式。钉钉、飞书和以后接入的产品都实现同一个 ConnectorDriver；账号、凭证存放、
@@ -26,6 +31,13 @@ export interface ConnectorDriver {
     prompter: ConnectorPrompter,
     context: ConnectorContext,
   ): Promise<ConnectorSignInResult>;
+  /**
+   * 是不是自己产品的网址，不联网、不用登录。remoteId 从网址里取，写法和 RemoteItem.remoteId 相同；
+   * 网址里没有文档编号时为 null，不是自己的返回 null。有 editing 的连接器必须实现。
+   */
+  recognizeDocument?(url: string): { remoteId: string | null } | null;
+  /** 登记过的一篇是哪一种，不联网；editing 处理不了的（普通文件、脑图等）为 null。有 editing 的必须实现。 */
+  editableKind?(document: ConnectorDocumentRef): EditableKind | null;
   /** 只建立对象，不联网；第一次调用能力时才连接。 */
   open(context: ConnectorSessionContext): ConnectorSession;
 }
@@ -101,7 +113,10 @@ export interface ConnectorSignInResult {
   note: string | null;
   /** 登录成了、但有一项授权没成时的原因；整次都没成就直接抛错。 */
   issue?: ConnectorIssue;
-  /** 分几步授权、又没有办法核对是不是同一个人时写上，提醒用户自己确认。 */
+  /**
+   * 分几步授权、又没有办法核对是不是同一个人时为 true，提醒用户自己确认；这次没有换人的可能时为 false。
+   * 没有写时，给原有的账号登录又问不出是谁的，按 true 算。
+   */
   unverified?: boolean;
 }
 
@@ -142,14 +157,11 @@ export interface ConnectorSession {
   readonly documents: ConnectorDocuments | null;
   /** 没有消息能力时不提供。没有授权消息时也要提供，用到时抛 permission-missing。 */
   readonly messages?: ConnectorMessages;
+  /** 能用在公司文档助手里的提供，说明卡的 capabilities 也要写 documents.editing。 */
+  readonly editing?: ConnectorEditing;
   /** 在平台撤销授权。平台不支持时返回 false。能不能撤销要写进说明卡，界面不会当场再提醒。 */
   revoke(): Promise<boolean>;
   close(): Promise<void>;
-}
-
-export interface ConnectorDocumentRef {
-  remoteId: string;
-  remoteType: string;
 }
 
 export interface ConnectorDocumentCheck {

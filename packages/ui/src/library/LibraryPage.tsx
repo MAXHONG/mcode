@@ -48,7 +48,12 @@ const TABS: readonly LibraryTab[] = ["documents", "answers", "rules"];
  * 资料库主视图。文档、对话和设置都归服务所有，这里只持有当前标签、筛选、选中项和弹窗。
  * 布局按容器宽度切换：48rem 以上列表与详情并排，64rem 以上原文侧栏也并排。
  */
-export function LibraryPage({ isDesktop = false, target = null }: LibraryPageProps) {
+export function LibraryPage({
+  isDesktop = false,
+  target = null,
+  workbench = null,
+  renderAiChanges,
+}: LibraryPageProps) {
   const { intl } = useMcodeIntl();
   const { state, refresh, accept } = useLibraryOverview();
 
@@ -58,6 +63,8 @@ export function LibraryPage({ isDesktop = false, target = null }: LibraryPagePro
         overview={state.overview}
         isDesktop={isDesktop}
         target={target}
+        workbench={workbench}
+        renderAiChanges={renderAiChanges}
         onOverviewChange={accept}
       />
     );
@@ -97,11 +104,14 @@ function LibraryWorkspace({
   overview,
   isDesktop,
   target,
+  workbench,
+  renderAiChanges,
   onOverviewChange,
-}: Required<Pick<LibraryPageProps, "isDesktop" | "target">> & {
-  overview: LibraryOverview;
-  onOverviewChange: (overview: LibraryOverview) => void;
-}) {
+}: Required<Pick<LibraryPageProps, "isDesktop" | "target" | "workbench">> &
+  Pick<LibraryPageProps, "renderAiChanges"> & {
+    overview: LibraryOverview;
+    onOverviewChange: (overview: LibraryOverview) => void;
+  }) {
   const { intl } = useMcodeIntl();
   const { answers } = useLibraryServices();
   const imports = useLibraryImport();
@@ -110,7 +120,9 @@ function LibraryWorkspace({
     "handled-target",
     null,
   );
-  const [tab, setTab] = useRememberedState<LibraryTab>("tab", "documents");
+  const [rememberedTab, setTab] = useRememberedState<LibraryTab>("tab", "documents");
+  const tabs = workbench ? [...TABS, "workbench" as const] : TABS;
+  const tab = tabs.includes(rememberedTab) ? rememberedTab : "documents";
   const [filters, setFilters] = useState<LibraryDocumentFilters>(NO_LIBRARY_FILTERS);
   const [documentId, setDocumentId] = useRememberedState<string | null>("document", null);
   const [conversationId, setConversationId] = useRememberedState<string | null>(
@@ -213,7 +225,7 @@ function LibraryWorkspace({
             className="h-8 gap-1 p-0"
             aria-label={intl.formatMessage({ id: "library.page.title" })}
           >
-            {TABS.map((value) => (
+            {tabs.map((value) => (
               <TabsTrigger
                 key={value}
                 value={value}
@@ -280,6 +292,7 @@ function LibraryWorkspace({
                 onSelect={showDocument}
                 onOpenModels={openModels}
                 onOpenOriginal={setOriginal}
+                renderAiChanges={renderAiChanges}
               />
             </TabsContent>
             <TabsContent value="answers" forceMount className={tabContent}>
@@ -308,6 +321,12 @@ function LibraryWorkspace({
                 onChanged={onOverviewChange}
               />
             </TabsContent>
+            {/* 对话和没写完的话由它自己记着，不看时不用留着读取。 */}
+            {workbench ? (
+              <TabsContent value="workbench" className={tabContent}>
+                {workbench}
+              </TabsContent>
+            ) : null}
           </div>
           {original ? (
             <LibraryOriginalPanel

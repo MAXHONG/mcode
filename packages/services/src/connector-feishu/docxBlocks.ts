@@ -55,16 +55,20 @@ export interface DocxBlock {
   fields: Fields;
 }
 
+const LATEST = -1;
 const PAGE_SIZE = 500;
 /** 五万个块已经远远超过能整理的长度。 */
 const MAX_PAGES = 100;
 
+/** revision 给出时每一页都读那一个版本，翻页途中有人修改也不会读串；不是最新版本时要有编辑权限。 */
 export function readDocxBlocks(
   api: FeishuApi,
   document: string,
   scope: CallScope,
+  revision = LATEST,
 ): Promise<DocxBlock[]> {
-  return readBlocks(api, `/docx/v1/documents/${document}/blocks`, {}, scope);
+  const query = { document_revision_id: revision };
+  return readBlocks(api, `/docx/v1/documents/${document}/blocks`, query, scope);
 }
 
 /** 某个块下面的所有块，用来读从别的文档同步过来的内容。 */
@@ -74,20 +78,21 @@ export function readBlocksBelow(
   scope: CallScope,
 ): Promise<DocxBlock[]> {
   const path = `/docx/v1/documents/${source.document}/blocks/${source.block}/children`;
-  return readBlocks(api, path, { with_descendants: "true" }, scope);
+  const query = { with_descendants: "true", document_revision_id: LATEST };
+  return readBlocks(api, path, query, scope);
 }
 
 async function readBlocks(
   api: FeishuApi,
   path: string,
-  query: Record<string, string>,
+  query: Record<string, string | number>,
   scope: CallScope,
 ): Promise<DocxBlock[]> {
   const blocks: DocxBlock[] = [];
   let pageCount = 0;
   const pages = eachPage(async (pageToken) => {
     if (++pageCount > MAX_PAGES) throw new ConnectorError("document-too-large");
-    const paging = { page_size: PAGE_SIZE, page_token: pageToken, document_revision_id: -1 };
+    const paging = { page_size: PAGE_SIZE, page_token: pageToken };
     const request = { route: "docx-blocks", path, query: { ...query, ...paging } } as const;
     return pageOf(await api.data(request, scope), "items");
   });

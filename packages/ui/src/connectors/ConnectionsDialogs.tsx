@@ -1,11 +1,13 @@
 import { useRef } from "react";
 import { TID_CONNECTIONS_DIALOG } from "@mcode/shared/test-ids";
+import { cn } from "@/components/lib/utils.js";
 import { Dialog, DialogContent } from "@/components/ui/dialog.js";
 import { ConnectDialog } from "./ConnectDialog.js";
 import { useConnections, type ConnectionsDialog } from "./connectionsController.js";
 import { focusDialogScroll } from "./DialogScroll.js";
 import { ExcludedDialog } from "./ExcludedDialog.js";
 import { LoginDialog } from "./LoginDialog.js";
+import { showsOfficialPage } from "./LoginOfficialPage.js";
 import { RemovalDialog } from "./RemovalDialog.js";
 import { SourcePicker } from "./SourcePicker.js";
 import { SyncSettingsDialog } from "./SyncSettingsDialog.js";
@@ -16,6 +18,7 @@ export function ConnectionsDialogs() {
   // 关闭动画期间 dialog 已经是 null，内容沿用上一次的，避免闪一下。
   const shown = useRef(dialog);
   if (dialog) shown.current = dialog;
+  const content = useRef<HTMLDivElement>(null);
 
   const closeByUser = () => {
     close();
@@ -30,7 +33,14 @@ export function ConnectionsDialogs() {
   return (
     <Dialog open={dialog !== null} onOpenChange={(open) => !open && closeByUser()}>
       <DialogContent
-        className="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-lg"
+        ref={content}
+        className={cn(
+          "flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-lg",
+          // 直接显示官方页面时要更大：页面区约 734×480 以上二维码才完整；又窄又高时平台会换成手机页面。
+          // 放大只加高：再宽的话，平台会换成四周留白的版面，二维码反而更靠下。
+          "has-data-login-size:h-216 has-data-login-size:max-h-[calc(100dvh-1rem)] sm:has-data-login-size:max-w-[min(48rem,calc(100%-2rem))]",
+          "has-data-[login-size=full]:h-dvh has-data-[login-size=full]:gap-2 has-data-[login-size=full]:py-3",
+        )}
         data-testid={TID_CONNECTIONS_DIALOG}
         data-kind={shown.current?.kind}
         onOpenAutoFocus={(event) => {
@@ -39,6 +49,10 @@ export function ConnectionsDialogs() {
             event.preventDefault();
         }}
         onCloseAutoFocus={returnDialogFocus}
+        onPointerDownOutside={(event) => {
+          // 点偏了就关掉的话，刚扫的码、填到一半的密码都要重来。
+          if (showsOfficialPage(content.current)) event.preventDefault();
+        }}
       >
         {shown.current ? <DialogBody dialog={shown.current} /> : null}
       </DialogContent>

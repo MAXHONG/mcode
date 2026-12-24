@@ -172,7 +172,7 @@ export function createConnectorsService(deps: ConnectorsServiceDependencies): IC
         await change((db) => pauseAccount(db, row.id, edit.paused, Date.now()));
         if (!edit.paused) return;
         await coordinator.stopAccount(row.id);
-        return sessions.close(row.id);
+        return sessions.closeUnlessEditing(row.id);
       case "platform-search":
         return change((db) => setPlatformSearch(db, row.id, edit.enabled));
       case "monthly-budget": {

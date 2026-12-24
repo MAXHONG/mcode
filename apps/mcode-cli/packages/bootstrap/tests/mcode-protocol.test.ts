@@ -6238,6 +6238,35 @@ describe("McodeProtocolAgentServer", () => {
     );
   });
 
+  it("does not start MCP servers for document assistant requests", async () => {
+    let appOptions: McodeAppOptions | undefined;
+    const server = new McodeProtocolAgentServer({
+      createMcodeApp: (options) => {
+        appOptions = options;
+        return createFakeApp(options, {
+          generateWorkspaceText: vi.fn(async () => ({
+            text: "{}",
+            selection: { providerId: "glm", modelId: "glm-4.6" },
+            finishReason: "stop",
+          })),
+        });
+      },
+      cwd: workspace.workspacePath,
+    });
+    await requestResult(server, {
+      id: 1,
+      method: mcodeProtocolMethods.workspaceGenerateText,
+      params: {
+        workspace,
+        selection: { providerId: "glm", modelId: "glm-4.6" },
+        messages: [{ role: "user", content: "把状态都改成已回复" }],
+        querySource: "document_assistant",
+        maxOutputTokens: 256,
+      },
+    });
+    expect(appOptions?.runtimeConfig?.mcp).toEqual({ enabled: false, servers: {} });
+  });
+
   it("tests provider connectivity through the selected formal Model", async () => {
     const calls: string[] = [];
     const refreshProviderRegistry = vi.fn(async () => {

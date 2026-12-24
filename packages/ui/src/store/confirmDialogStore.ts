@@ -38,7 +38,11 @@ export interface ConfirmDialogRequest {
   requiredAcknowledgement?: boolean;
   showKeyboardHints?: boolean;
   compact?: boolean;
-  checkbox?: { label: string; onCheckedChange: (checked: boolean) => void };
+  checkbox?: {
+    label: string;
+    defaultChecked?: boolean;
+    onCheckedChange: (checked: boolean) => void;
+  };
 }
 
 export type ConfirmDialogChoice = "confirm" | "cancel" | "dismiss";

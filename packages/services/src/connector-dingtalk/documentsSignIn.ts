@@ -11,7 +11,7 @@ import { beginAuthorization, type ServiceCredential } from "./authorization.js";
 import { readCredential, readEntry, readMessagesEntry, type ServiceEntry } from "./credentials.js";
 import { grantTitle } from "./descriptor.js";
 import { ToolFailure } from "./failures.js";
-import { optionalText, requireList, requireObject } from "./shape.js";
+import { readOwnProfile } from "./profile.js";
 import { DINGTALK_PACE } from "./toolCaller.js";
 import { type CallOptions, ToolClient } from "./toolClient.js";
 import { readToolResult } from "./toolResult.js";
@@ -27,6 +27,8 @@ export interface DocumentsSignInResult {
   secrets: ConnectorSecrets;
   /** 有一项没授权成的原因；其余的照常保存。 */
   failure: ConnectorError | null;
+  /** 有单独授权的项，平台却没有说明是谁登录的：可能换过人，要请用户自己确认。 */
+  unverified: boolean;
 }
 
 /**
@@ -40,6 +42,7 @@ export class DocumentsSignIn {
   private readonly requested: GrantService[];
   private readonly secrets: ConnectorSecrets = {};
   private identity: ConnectorIdentity = { key: null, name: null, organization: null };
+  private unverified = false;
 
   constructor(
     private readonly mcpOrigin: string,
@@ -64,7 +67,12 @@ export class DocumentsSignIn {
       else separate.push(service);
     }
     const failure = await this.authorizeEach(separate);
-    return { identity: this.identity, secrets: this.secrets, failure };
+    return {
+      identity: this.identity,
+      secrets: this.secrets,
+      failure,
+      unverified: this.unverified,
+    };
   }
 
   /** 已经连接的文档登录是谁；没有连接、令牌过期或查不到时为 null。 */
@@ -153,13 +161,13 @@ export class DocumentsSignIn {
 
   /**
    * 每一项都会重新打开登录页，用户可能换了人或选了另一个组织。混在一起的话，这一类内容会用
-   * 别的身份去读，所以不保存。
+   * 别的身份去读、去改，所以不保存；两边有一边问不出是谁时没法比，照常保存，请用户自己确认。
    */
   private async confirmSamePerson(credential: ServiceCredential): Promise<void> {
     const identity = await this.identify(credential);
-    if (!identity.key) return;
-    if (!this.identity.key) this.identity = identity;
+    if (!identity.key || !this.identity.key) this.unverified = true;
     else if (identity.key !== this.identity.key) throw new ConnectorError("account-mismatch");
+    if (!this.identity.key) this.identity = identity;
   }
 
   private async authorize(service: GrantService, title: ConnectorText): Promise<ServiceCredential> {
@@ -172,11 +180,13 @@ export class DocumentsSignIn {
     );
     // 已经连了消息，或前面刚授权过一项，都要选同一个组织。
     const first = service === "doc" && readMessagesEntry(this.current) === null;
+    // 后面几项多半不用再登录，只在第一项说明公司自己的登录页怎么走。
+    const signIn = service === "doc";
     const { code } = await this.prompter.browser({
       title,
       description: {
-        "zh-CN": `在钉钉官方页面登录，选择${first ? "要连接的组织" : "同一个组织"}，然后点同意。完成后会自动回到 Mcode。`,
-        "en-US": `Sign in on DingTalk's official page, choose ${first ? "the organization to connect" : "the same organization"} and approve. You will return to Mcode automatically.`,
+        "zh-CN": `在钉钉官方页面登录，选择${first ? "要连接的组织" : "同一个组织"}，然后点同意，完成后会自动继续。${signIn ? "公司有自己的登录页时，点“扫码登录”，在二维码下面往下翻，点“企业账号”，再填组织代码。" : ""}`,
+        "en-US": `Sign in on DingTalk's official page, choose ${first ? "the organization to connect" : "the same organization"} and approve. Mcode then continues automatically.${signIn ? " If your company has its own sign-in page, choose “扫码登录” (scan to sign in), scroll down below the QR code, choose “企业账号” (enterprise account) and enter your organization code." : ""}`,
       },
       url: pending.url,
     });
@@ -189,15 +199,8 @@ export class DocumentsSignIn {
       const body = await this.withClient("contact", accessToken, async (client, call) =>
         readToolResult(await client.callTool("get_current_user_profile", {}, call), false),
       );
-      const [profile] = requireList(body, "result");
-      const person = requireObject(requireObject(profile).orgEmployeeModel);
-      const corpId = optionalText(person, "corpId");
-      const userId = optionalText(person, "userId");
-      return {
-        key: corpId && userId ? `${corpId}:${userId}` : null,
-        name: optionalText(person, "orgUserName"),
-        organization: optionalText(person, "orgName"),
-      };
+      const { corpId, userId, name, organization } = readOwnProfile(body);
+      return { key: corpId && userId ? `${corpId}:${userId}` : null, name, organization };
     } catch {
       this.context.signal.throwIfAborted();
       return { key: null, name: null, organization: null };

@@ -8,12 +8,13 @@ import type {
 } from "../connectors/driver.js";
 import type { DingtalkDriverOptions } from "./contract.js";
 import {
+  type Agreement,
+  EDIT_GRANT,
   grantStates,
   MESSAGES_GRANT,
   readCredential,
   readMessagesEntry,
   SEND_GRANT,
-  type SendEntry,
 } from "./credentials.js";
 import { type DocumentsSignInResult, DocumentsSignIn } from "./documentsSignIn.js";
 import { type MessagesSignInResult, signInToMessages } from "./messagesSignIn.js";
@@ -21,7 +22,8 @@ import { isGrantService } from "./tools.js";
 
 /**
  * 一次登录。文档和消息是钉钉的两套授权，各登录一次：先文档，再消息。只勾选一种时只走那一种；
- * 少了几项不影响其余的，原因写在 issue 里，缺的以后可以再补。已经能收消息、只补发送时，不用再扫码。
+ * 少了几项不影响其余的，原因写在 issue 里，缺的以后可以再补。发送消息和修改文档只记下用户的同意：
+ * 已经有对应的登录、只补这两项时，不用再扫码。
  */
 export async function signIn(
   options: DingtalkDriverOptions & { mcpOrigin: string },
@@ -35,7 +37,7 @@ export async function signIn(
 
   let messages: MessagesSignInResult | null = null;
   let failure = documents?.failure ?? null;
-  let unverified = false;
+  let unverified = documents?.unverified ?? false;
   const wantsSend = request.grants.includes(SEND_GRANT);
   const needsLogin = wantsSend && readMessagesEntry(current) === null;
   if (request.grants.includes(MESSAGES_GRANT) || needsLogin) {
@@ -44,7 +46,7 @@ export async function signIn(
       messages = await signInToMessages(options, prompter, context, person?.key ?? null);
       // 文档的令牌问不出“我是谁”时，没有办法核对两边是不是同一个人。
       const separate = documents !== null || readCredential(current, "doc") !== null;
-      unverified = separate && !person?.key;
+      unverified ||= separate && !person?.key;
     } catch (error) {
       context.signal.throwIfAborted();
       if (!(error instanceof ConnectorError)) throw error;
@@ -57,13 +59,20 @@ export async function signIn(
     ...(messages ? { [MESSAGES_GRANT]: messages.entry } : keepMessages(current, documents)),
   };
   const entry = readMessagesEntry({ ...current, ...secrets });
-  if (wantsSend && entry) secrets[SEND_GRANT] = { agreedAt: context.now() } satisfies SendEntry;
+  const agreement: Agreement = { agreedAt: context.now() };
+  if (wantsSend && entry) secrets[SEND_GRANT] = agreement;
+  if (request.grants.includes(EDIT_GRANT) && readCredential({ ...current, ...secrets }, "doc"))
+    secrets[EDIT_GRANT] = agreement;
   // 这次一项也没连上，就是失败。
   if (failure && Object.values(secrets).every((value) => value === null)) throw failure;
+  const signedInAgain = documents !== null || messages !== null;
+  // 只补同意时没有重新登录，用已有的登录说明是谁。
+  const known = signedInAgain
+    ? null
+    : (entry?.profile ?? (await documentsSignIn.currentIdentity())?.key ?? null);
   return {
     identity: {
-      // 只补发送时没有重新登录，用已有的登录说明是谁。
-      key: (messages ?? documents)?.identity.key ?? (documents ? null : (entry?.profile ?? null)),
+      key: (messages ?? documents)?.identity.key ?? known,
       name: messages?.identity.name ?? documents?.identity.name ?? null,
       organization: messages?.identity.organization ?? documents?.identity.organization ?? null,
     },
@@ -71,7 +80,8 @@ export async function signIn(
     secrets,
     note: null,
     ...(failure ? { issue: failure.toIssue() } : {}),
-    ...(unverified ? { unverified } : {}),
+    // 没有重新登录就不会换人，明确说不用用户核对。
+    ...(unverified || !signedInAgain ? { unverified } : {}),
   };
 }
 

@@ -6,5 +6,5 @@ export const libraryParseModule = {
   id: "library-parse",
   requires: ["library-shared", "shared"],
   provides: ["library-parse"],
-  publicEntrypoints: ["index.ts", "contract.ts", "worker.ts"],
+  publicEntrypoints: ["index.ts", "contract.ts", "tableShape.ts", "worker.ts"],
 } as const;

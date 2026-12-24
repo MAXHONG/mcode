@@ -54,10 +54,12 @@ export function toMerges(
 
 /** 列名由来源给出，内容里没有表头行。 */
 function knownShape(columns: readonly string[], cells: readonly string[][]): TableShape {
+  const labels = columns.map(singleLine);
   return {
     leading: [],
     header: -1,
-    columns: uniqueNames(columns.map(singleLine)),
+    columns: uniqueNames(labels),
+    labels,
     rows: cells.map((row, index) => ({ index, cells: columns.map((_, at) => row[at] ?? "") })),
     firstColumn: 0,
     lastColumn: columns.length - 1,

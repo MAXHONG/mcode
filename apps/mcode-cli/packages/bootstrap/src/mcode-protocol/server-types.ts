@@ -12,6 +12,7 @@ import {
   type TraceContext,
 } from "@mcode/contracts";
 import type { McpTelemetryTracker } from "@mcode/adapters";
+import { isModelBalanceExhausted } from "@mcode/adapters/model";
 import type { SessionDataFilesPort } from "@mcode/adapters/storage";
 import type { WorkspaceHookPolicyProvider } from "@mcode/core";
 import type { AccountProviderConfigSnapshot } from "@mcode/provider";
@@ -301,6 +302,8 @@ export function toProtocolError(error: unknown): {
         name: error.name,
         stack: error.stack,
         ...(businessCode ? { code: businessCode } : {}),
+        // 欠费在分类器里和普通失败、限流同一个 code，业务码又在不透传的 context 里，只带出这一个事实。
+        ...(isModelBalanceExhausted(error) ? { balanceExhausted: true } : {}),
       },
       message: error.message,
     };

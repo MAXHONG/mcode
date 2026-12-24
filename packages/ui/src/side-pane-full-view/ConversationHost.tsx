@@ -2,6 +2,7 @@
 // 它包住 conversation-column 里唯一的 SessionPane 实例，只改变定位方式，不移动 DOM、不重挂载：
 // - normal：静态布局，与原三栏一致；
 // - conversation：fixed 铺满面板内容区（slot），对话全宽；
+// - docked：fixed 铺满停靠占位（slot 是网页右边那一栏），只有公司文档助手的工作台有；
 // - floating：fixed 浮在 slot 内的吸附位置，收起态只露出底部输入区。
 // 几何值是 DOM 布局投影，直接写到宿主 style，不进入 React state，避免每次测量重渲染对话树。
 import {
@@ -23,17 +24,16 @@ import {
   Maximize2Icon,
   MessageCircleIcon,
   MinusIcon,
-  XIcon,
 } from "lucide-react";
 import {
-  TID_SIDE_PANE_FULL_VIEW_ANSWER_BUBBLE,
-  TID_SIDE_PANE_FULL_VIEW_ANSWER_BUBBLE_CLOSE,
+  TID_ASSISTANT_INPUT,
   TID_SIDE_PANE_FULL_VIEW_BUBBLE,
   TID_SIDE_PANE_FULL_VIEW_DRAWER,
   TID_SIDE_PANE_FULL_VIEW_EXPAND,
   TID_SIDE_PANE_FULL_VIEW_HANDLE,
   TID_SIDE_PANE_FULL_VIEW_HEADER,
   TID_SIDE_PANE_FULL_VIEW_HOST,
+  TID_SIDE_PANE_FULL_VIEW_MENU_DOCK,
   TID_SIDE_PANE_FULL_VIEW_MENU_MINIMIZE,
   TID_SIDE_PANE_FULL_VIEW_MENU_OPEN_CONVERSATION,
   TID_SIDE_PANE_FULL_VIEW_MINIMIZE,
@@ -48,8 +48,10 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu.js";
+import { PanelRightExpanded } from "@/components/icons/windowIcons.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
+import { AnswerBubble } from "@/side-pane-full-view/AnswerBubble.js";
 import {
   clampFloatingPosition,
   dismissFloatingAnswerBubble,
@@ -57,7 +59,6 @@ import {
   FLOATING_MINIMIZED_SIZE_PX,
   rebaselineFloatingAnswerBubbles,
   reduceFloatingAnswerBubbles,
-  resolveFloatingAnswerPreview,
   resolveFloatingExpandedHeight,
   resolveFloatingPosition,
   resolveFloatingTransformOrigin,
@@ -70,13 +71,22 @@ import type {
   ConversationPaneFloatingStatus,
   ConversationPanePresentationValue,
   FloatingAnchor,
+  FloatingAnswer,
   FloatingAnswerBubbleState,
   SidePaneFullViewFloating,
   SidePaneFullViewHostMode,
+  SidePaneFullViewWorkbenchControls,
 } from "@/side-pane-full-view/contract.js";
 import { ConversationPanePresentationContext } from "@/side-pane-full-view/conversationPanePresentation.js";
 
 const FLOATING_HEADER_HEIGHT_PX = 40;
+/** 宿主里放的是对话还是文档助手，输入框的 id 不同。 */
+const COMPOSER_INPUT_SELECTOR = [TID_V4_COMPOSER_INPUT, TID_ASSISTANT_INPUT]
+  .map((testId) => `[data-testid="${testId}"]`)
+  .join(",");
+/** 用户正在操作网页：键盘在网页里，这时把会话展开会盖住他正在看的地方。 */
+const isUsingPage = () =>
+  ["WEBVIEW", "IFRAME"].includes(document.activeElement?.tagName.toUpperCase() ?? "");
 /** 操作栏隐藏时抽屉藏在输入框后面的高度；聚焦时从这里向上滑出。 */
 const DRAWER_TUCK_UNDER_COMPOSER_PX = 16;
 const GEOMETRY_PROPERTIES = ["left", "top", "width", "height"] as const;
@@ -108,15 +118,18 @@ export function SidePaneFullViewConversationHost({
   onFloatingChange,
   onAnchorChange,
   onOpenConversation,
+  workbench,
   children,
 }: {
   mode: SidePaneFullViewHostMode;
   floating: SidePaneFullViewFloating;
   anchor: FloatingAnchor;
+  /** 按它定位：停靠时是停靠占位，其余是面板内容区。 */
   slotElement: HTMLElement | null;
   onFloatingChange: (floating: SidePaneFullViewFloating) => void;
   onAnchorChange: (anchor: FloatingAnchor) => void;
   onOpenConversation: () => void;
+  workbench?: SidePaneFullViewWorkbenchControls;
   children: ReactNode;
 }) {
   const { intl } = useMcodeIntl();
@@ -138,8 +151,12 @@ export function SidePaneFullViewConversationHost({
   const [focusWithin, setFocusWithin] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const isWorkbench = workbench !== undefined;
+  // 工作台里操作栏一直显示：浮窗挡住网页时，不用先点进输入框才找得到收起的按钮。
   const headerVisible =
-    isFloating && !isMinimized && (isExpanded || focusWithin || menuOpen || dragging);
+    isFloating &&
+    !isMinimized &&
+    (isWorkbench || isExpanded || focusWithin || menuOpen || dragging);
   const dockHeightRef = useRef(0);
   const dragRef = useRef<DragSession | null>(null);
   const dragPositionRef = useRef<FloatingPosition | null>(null);
@@ -147,33 +164,38 @@ export function SidePaneFullViewConversationHost({
   const appliedMinimizedRef = useRef<boolean | null>(null);
   const applyGeometryRef = useRef<() => void>(() => {});
 
-  const reportFloatingStatus = useCallback((next: ConversationPaneFloatingStatus) => {
-    setStatus((current) =>
-      current.running === next.running &&
-      current.blockingInteractionId === next.blockingInteractionId &&
-      current.ownerKey === next.ownerKey
-        ? current
-        : {
-            running: next.running,
-            blockingInteractionId: next.blockingInteractionId,
-            ownerKey: next.ownerKey,
-          },
-    );
-    setAnswerBubbles((current) => reduceFloatingAnswerBubbles(current, next));
-  }, []);
+  // 停靠着的文档助手一直看得见，不记气泡，变成浮窗时才不会把看过的结果再弹一次。
+  const recordsAnswers = !isWorkbench || isFloating;
+  const reportFloatingStatus = useCallback(
+    (next: ConversationPaneFloatingStatus) => {
+      setStatus((current) =>
+        current.running === next.running &&
+        current.blockingInteractionId === next.blockingInteractionId &&
+        current.ownerKey === next.ownerKey
+          ? current
+          : {
+              running: next.running,
+              blockingInteractionId: next.blockingInteractionId,
+              ownerKey: next.ownerKey,
+            },
+      );
+      if (!recordsAnswers) return;
+      setAnswerBubbles((current) =>
+        reduceFloatingAnswerBubbles(current, next, { clearsOnNextTurn: isWorkbench }),
+      );
+    },
+    [isWorkbench, recordsAnswers],
+  );
   // 离开浮窗形态（对话 tab、退出完整视图）时清空基线：在对话 tab 里看过的回答，
   // 切回浮窗不再弹出；已经弹出的气泡保留。
   useEffect(() => {
     if (!isFloating) setAnswerBubbles(rebaselineFloatingAnswerBubbles);
   }, [isFloating]);
-  const answer =
-    isFloating && floating === "collapsed"
-      ? (answerBubbles.get(status.ownerKey)?.answer ?? null)
-      : null;
-  const answerPreview = useMemo(
-    () => (answer ? resolveFloatingAnswerPreview(answer.text) : ""),
-    [answer],
-  );
+  const currentAnswer = isFloating ? (answerBubbles.get(status.ownerKey)?.answer ?? null) : null;
+  const answer = floating === "collapsed" ? currentAnswer : null;
+  const handleDismissAnswer = useCallback(() => {
+    setAnswerBubbles((current) => dismissFloatingAnswerBubble(current, status.ownerKey));
+  }, [status.ownerKey]);
   const reportComposerDockHeight = useCallback((heightPx: number) => {
     if (dockHeightRef.current === heightPx) return;
     dockHeightRef.current = heightPx;
@@ -228,7 +250,7 @@ export function SidePaneFullViewConversationHost({
     }
     const apply = () => {
       const slot = readSlotRect(slotElement);
-      if (mode === "conversation") {
+      if (mode !== "floating") {
         appliedMinimizedRef.current = null;
         host.style.left = `${slot.left}px`;
         host.style.top = `${slot.top}px`;
@@ -293,29 +315,59 @@ export function SidePaneFullViewConversationHost({
 
   // 最小化时出现新的阻塞交互（权限 / 问答）自动恢复为收起态，卡片替换输入框显示在浮窗内。
   // 只响应新的请求 id：用户在请求等待期间再次最小化，不会被同一个请求反复弹开。
+  // 文档助手有了结果也在这里处理：直接展开，用户正在操作网页时只弹气泡。同一个结果只处理一次。
   const seenBlockingInteractionIdRef = useRef(status.blockingInteractionId);
+  const handledAnswerRef = useRef<FloatingAnswer | null>(null);
   useEffect(() => {
     const previous = seenBlockingInteractionIdRef.current;
     seenBlockingInteractionIdRef.current = status.blockingInteractionId;
-    if (isMinimized && status.blockingInteractionId && status.blockingInteractionId !== previous) {
-      onFloatingChange("collapsed");
+    const arrived =
+      isWorkbench && currentAnswer !== handledAnswerRef.current ? currentAnswer : null;
+    handledAnswerRef.current = currentAnswer;
+    if (arrived && (isExpanded || (arrived.details && !isUsingPage()))) {
+      handleDismissAnswer();
+      if (!isExpanded) onFloatingChange("expanded");
+      return;
     }
-  }, [isMinimized, onFloatingChange, status.blockingInteractionId]);
+    const blocked =
+      status.blockingInteractionId !== null && status.blockingInteractionId !== previous;
+    if (isMinimized && (blocked || arrived)) onFloatingChange("collapsed");
+  }, [
+    currentAnswer,
+    handleDismissAnswer,
+    isExpanded,
+    isMinimized,
+    isWorkbench,
+    onFloatingChange,
+    status.blockingInteractionId,
+  ]);
 
   const focusComposer = useCallback(() => {
     window.requestAnimationFrame(() => {
-      hostRef.current
-        ?.querySelector<HTMLElement>(`[data-testid="${TID_V4_COMPOSER_INPUT}"]`)
-        ?.focus();
+      hostRef.current?.querySelector<HTMLElement>(COMPOSER_INPUT_SELECTOR)?.focus();
     });
   }, []);
 
-  const handleFocusCapture = useCallback(() => setFocusWithin(true), []);
+  const hadFocusRef = useRef(false);
+  const handleFocusCapture = useCallback(() => {
+    hadFocusRef.current = true;
+    setFocusWithin(true);
+  }, []);
   const handleBlurCapture = useCallback((event: FocusEvent<HTMLDivElement>) => {
     const next = event.relatedTarget;
     if (next instanceof Node && event.currentTarget.contains(next)) return;
+    hadFocusRef.current = false;
     setFocusWithin(false);
   }, []);
+  // 停靠、浮动、圆按钮各有各的按钮，点过的那个会跟着消失；键盘焦点交给换上来的样子，不掉到页面开头。
+  useEffect(() => {
+    const active = document.activeElement;
+    const host = hostRef.current;
+    if (!isWorkbench || !host || !hadFocusRef.current) return;
+    if (active && active !== document.body && !host.contains(active)) return;
+    if (isMinimized) host.querySelector<HTMLElement>("[data-restore-conversation]")?.focus();
+    else focusComposer();
+  }, [focusComposer, isMinimized, isWorkbench, mode]);
 
   const beginDrag = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     if (event.button !== 0) return;
@@ -389,9 +441,6 @@ export function SidePaneFullViewConversationHost({
     setMenuOpen(false);
     onFloatingChange("minimized");
   }, [onFloatingChange]);
-  const handleDismissAnswer = useCallback(() => {
-    setAnswerBubbles((current) => dismissFloatingAnswerBubble(current, status.ownerKey));
-  }, [status.ownerKey]);
   const handleOpenAnswer = useCallback(() => {
     handleDismissAnswer();
     onFloatingChange("expanded");
@@ -401,14 +450,21 @@ export function SidePaneFullViewConversationHost({
     focusComposer();
   }, [focusComposer, onFloatingChange]);
 
+  const IdleIcon = workbench?.icon ?? MessageCircleIcon;
   const statusIcon = status.running ? (
     <LoaderCircle className="size-4 animate-spin text-foreground-subtle" aria-hidden="true" />
   ) : (
-    <MessageCircleIcon className="size-4 text-foreground-subtle" aria-hidden="true" />
+    <IdleIcon className="size-4 text-foreground-subtle" aria-hidden="true" />
   );
   const statusLabel = intl.formatMessage({
     id: status.running ? "sidePane.fullView.statusRunning" : "sidePane.fullView.statusIdle",
   });
+  const minimizeLabel =
+    workbench?.minimizeLabel ?? intl.formatMessage({ id: "sidePane.fullView.minimize" });
+  const restoreLabel =
+    workbench?.restoreLabel ?? intl.formatMessage({ id: "sidePane.fullView.restore" });
+  const waitingLabel = status.blockingInteractionId ? workbench?.waitingLabel : undefined;
+  const bubbleStatus = waitingLabel ?? (isWorkbench && status.running ? statusLabel : undefined);
   const handleLabel = intl.formatMessage({ id: "sidePane.fullView.handle" });
   const expandLabel = intl.formatMessage({
     id: isExpanded ? "sidePane.fullView.collapseMessages" : "sidePane.fullView.expandMessages",
@@ -424,47 +480,24 @@ export function SidePaneFullViewConversationHost({
       data-header-visible={headerVisible ? "true" : "false"}
       data-dragging={dragging ? "true" : undefined}
       data-running={status.running ? "true" : "false"}
-      onFocusCapture={isFloating ? handleFocusCapture : undefined}
-      onBlurCapture={isFloating ? handleBlurCapture : undefined}
+      onFocusCapture={isFloating || isWorkbench ? handleFocusCapture : undefined}
+      onBlurCapture={isFloating || isWorkbench ? handleBlurCapture : undefined}
       className={cn(
         mode === "normal" && "relative h-full w-full",
         mode === "conversation" && "fixed z-30 flex flex-col",
+        mode === "docked" && "fixed z-30 flex flex-col border-l border-border bg-background",
         isFloating &&
           "fixed z-30 transition-[left,top,width,height] duration-150 ease-out data-[dragging=true]:transition-none",
       )}
     >
       <ConversationPanePresentationContext.Provider value={presentationValue}>
         {answer ? (
-          // 回答气泡：只显示回答正文前两行，不显示图标与标题；顶部吸附位置时放在浮窗下方。
-          <div
-            data-testid={TID_SIDE_PANE_FULL_VIEW_ANSWER_BUBBLE}
-            className={cn(
-              "absolute inset-x-0 z-20",
-              anchor.startsWith("top") ? "top-full mt-2" : "bottom-full mb-2",
-            )}
-          >
-            <button
-              type="button"
-              aria-label={intl.formatMessage({ id: "sidePane.fullView.openAnswer" })}
-              className="block w-full rounded-2xl border border-border bg-background px-4 py-3 text-left shadow-lg transition-colors hover:bg-hover"
-              onClick={handleOpenAnswer}
-            >
-              <span className="line-clamp-2 text-ui-base text-foreground">{answerPreview}</span>
-            </button>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-sm"
-              data-testid={TID_SIDE_PANE_FULL_VIEW_ANSWER_BUBBLE_CLOSE}
-              aria-label={intl.formatMessage({ id: "common.close" })}
-              className="absolute -top-2 -left-2 rounded-full border bg-background shadow-sm"
-              // 关闭不夺走输入框焦点，避免抽屉因焦点进出闪一下。
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={handleDismissAnswer}
-            >
-              <XIcon className="size-3" />
-            </Button>
-          </div>
+          <AnswerBubble
+            answer={answer}
+            anchor={anchor}
+            onOpen={handleOpenAnswer}
+            onDismiss={handleDismissAnswer}
+          />
         ) : null}
         {isFloating && !isMinimized ? (
           // 抽屉层：在输入框后面，聚焦时随浮窗变高从输入框后面向上滑出；展开时铺满整个浮窗。
@@ -490,7 +523,7 @@ export function SidePaneFullViewConversationHost({
                   variant="ghost"
                   size="icon-sm"
                   data-testid={TID_SIDE_PANE_FULL_VIEW_MINIMIZE}
-                  aria-label={intl.formatMessage({ id: "sidePane.fullView.minimize" })}
+                  aria-label={minimizeLabel}
                   onClick={handleMinimize}
                 >
                   <MinusIcon className="size-4" />
@@ -521,7 +554,24 @@ export function SidePaneFullViewConversationHost({
                     />
                   </span>
                 ) : null}
-                <div className="min-w-0 flex-1" />
+                {workbench ? (
+                  <div className="order-first flex min-w-0 flex-1 items-center gap-1.5 pl-1">
+                    {/* 展开后下面的标题栏已经写了。 */}
+                    {isExpanded ? null : (
+                      <>
+                        <IdleIcon
+                          className="size-4 shrink-0 text-foreground-subtle"
+                          aria-hidden="true"
+                        />
+                        <span className="truncate text-ui-base font-medium text-foreground">
+                          {workbench.title}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                ) : (
+                  <div className="min-w-0 flex-1" />
+                )}
                 <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen} modal={false}>
                   <ControlHintTooltip title={handleLabel} side="top" align="end">
                     <DropdownMenuTrigger asChild>
@@ -542,19 +592,32 @@ export function SidePaneFullViewConversationHost({
                     </DropdownMenuTrigger>
                   </ControlHintTooltip>
                   <DropdownMenuContent align="end" side="top" className="w-52">
+                    {workbench?.onDock ? (
+                      <DropdownMenuItem
+                        data-testid={TID_SIDE_PANE_FULL_VIEW_MENU_DOCK}
+                        onSelect={workbench.onDock}
+                      >
+                        <PanelRightExpanded className="size-4" />
+                        {intl.formatMessage({ id: "sidePane.workbench.dock" })}
+                      </DropdownMenuItem>
+                    ) : null}
                     <DropdownMenuItem
                       data-testid={TID_SIDE_PANE_FULL_VIEW_MENU_OPEN_CONVERSATION}
                       onSelect={onOpenConversation}
                     >
                       <Maximize2Icon className="size-4" />
-                      {intl.formatMessage({ id: "sidePane.fullView.openConversation" })}
+                      {intl.formatMessage({
+                        id: isWorkbench
+                          ? "sidePane.workbench.openTab"
+                          : "sidePane.fullView.openConversation",
+                      })}
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       data-testid={TID_SIDE_PANE_FULL_VIEW_MENU_MINIMIZE}
                       onSelect={handleMinimize}
                     >
                       <MinusIcon className="size-4" />
-                      {intl.formatMessage({ id: "sidePane.fullView.minimize" })}
+                      {minimizeLabel}
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -566,8 +629,11 @@ export function SidePaneFullViewConversationHost({
           <button
             type="button"
             data-testid={TID_SIDE_PANE_FULL_VIEW_BUBBLE}
-            aria-label={intl.formatMessage({ id: "sidePane.fullView.restore" })}
-            title={statusLabel}
+            data-restore-conversation=""
+            aria-label={[restoreLabel, bubbleStatus]
+              .filter(Boolean)
+              .join(intl.formatMessage({ id: "common.listSeparator" }))}
+            title={waitingLabel ?? (isWorkbench ? restoreLabel : statusLabel)}
             className="absolute inset-0 z-10 flex cursor-grab touch-none items-center justify-center rounded-full border border-border bg-background shadow-lg hover:bg-hover"
             onPointerDown={beginDrag}
             onPointerMove={moveDrag}
@@ -580,7 +646,26 @@ export function SidePaneFullViewConversationHost({
               }
             }}
           >
-            {statusIcon}
+            {isWorkbench ? (
+              // 圆按钮只剩一个图标认人，运行时图标不能换成转圈，转圈放在外沿。
+              <>
+                <IdleIcon className="size-5 text-foreground" aria-hidden="true" />
+                {status.running ? (
+                  <span
+                    className="absolute inset-0.5 animate-spin rounded-full border-2 border-transparent border-t-foreground-subtle motion-reduce:animate-none"
+                    aria-hidden="true"
+                  />
+                ) : null}
+              </>
+            ) : (
+              statusIcon
+            )}
+            {waitingLabel ? (
+              <span
+                className="absolute top-0.5 right-0.5 size-2.5 rounded-full border-2 border-background bg-warning"
+                aria-hidden="true"
+              />
+            ) : null}
           </button>
         ) : null}
         <div
@@ -588,7 +673,7 @@ export function SidePaneFullViewConversationHost({
           className={cn(
             "relative min-h-0",
             mode === "normal" && "h-full",
-            mode === "conversation" && "flex-1",
+            (mode === "conversation" || mode === "docked") && "flex-1",
             // 输入层：收起态外壳就是输入框（带阴影），展开态内缩 1px 露出抽屉边框。
             isFloating &&
               "absolute z-10 h-[var(--side-pane-full-view-clip-height)] overflow-hidden",

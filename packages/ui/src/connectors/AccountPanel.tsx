@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button.js";
 import { cn } from "@/components/lib/utils.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PanelChip, type PanelTone } from "@/panel-kit/index.js";
+import { AccountEditing } from "./AccountEditing.js";
 import { AccountMenu } from "./AccountMenu.js";
 import { AccountMessages } from "./AccountMessages.js";
 import { AccountNotices } from "./AccountNotices.js";
@@ -19,7 +20,7 @@ import { useAccountName, useConnectorFormats, type ConnectorFormats } from "./co
 import { isHeldByPlatform, isSignedOutByUser } from "./connectorView.js";
 import { SourceRow } from "./SourceRow.js";
 
-/** 一个已连接的账号：状态、需要处理的事、正在同步的来源、收消息的情况。 */
+/** 一个已连接的账号：状态、需要处理的事、正在同步的来源、能不能改文档、收消息的情况。 */
 export function AccountPanel({
   connector,
   account,
@@ -119,6 +120,10 @@ export function AccountPanel({
             {text("source.add")}
           </Button>
         </div>
+      ) : null}
+
+      {usable && documents && connector.capabilities.documents?.editing ? (
+        <AccountEditing connector={connector} account={account} />
       ) : null}
 
       {connector?.capabilities.messages ? (

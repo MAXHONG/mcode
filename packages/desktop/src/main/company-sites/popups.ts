@@ -25,9 +25,11 @@ import { withoutOrigin } from "./privateLogger.js";
 /** 一个标签页最多同时开这么多小窗口，防止页面不停地弹。 */
 const MAX_POPUPS_PER_GUEST = 4;
 const MIN_POPUP_SIZE = { width: 360, height: 320 };
+/** 点击之后网页可能先请求再打开，时间和 Chromium 的用户激活一样长。 */
+const USER_INPUT_LIFETIME_MS = 5_000;
 
 interface PopupOwner {
-  /** 右侧面板里的公司网址页面；小窗口再开的小窗口也归它。 */
+  /** 右侧面板里的公司网址页面，或登录窗口里的官方登录页；小窗口再开的小窗口也归它。 */
   guest: WebContents;
   host: BrowserWindow;
   getLocale: () => Locale;
@@ -38,6 +40,20 @@ const popupOwners = new Map<BrowserWindow, PopupOwner>();
 /** 小窗口不是应用窗口：菜单命令、通知和深链都要落到它所属的主窗口。不是小窗口时返回 null。 */
 export function companySitePopupHost(win: BrowserWindow): BrowserWindow | null {
   return popupOwners.get(win)?.host ?? null;
+}
+
+/** 页面节点不会挪作他用，所以标记以后不取消。 */
+const signInGuests = new WeakSet<WebContents>();
+
+/** 登录窗口里的官方登录页。它没有右侧标签页可开，新标签页也用小窗口。 */
+export function markCompanySiteSignIn(guest: WebContents): void {
+  signInGuests.add(guest);
+}
+
+/** 登录窗口里的官方登录页，或它开出的小窗口。 */
+export function isCompanySiteSignIn(contents: WebContents): boolean {
+  const popup = [...popupOwners].find(([win]) => win.webContents === contents);
+  return signInGuests.has(popup ? popup[1].guest : contents);
 }
 
 /** 正在等用户答复的询问数；最后一个答完才把小窗口放回前面。 */
@@ -85,14 +101,18 @@ export function closeCompanySitePopups(): void {
 
 type PopupDecision = "child-window" | "new-tab" | "system-browser" | "deny";
 
-function decidePopup({ url, disposition, features, postBody }: HandlerDetails): PopupDecision {
+function decidePopup(
+  { url, disposition, features, postBody }: HandlerDetails,
+  signingIn: boolean,
+): PopupDecision {
   // 登录库常先开空白页再跳转，需要保留 window.opener，所以必须是真正的子窗口。
   if (isBlankPage(url)) return "child-window";
   if (!isWebUrl(url)) return "deny";
   if (postBody || (disposition === "new-window" && features)) return "child-window";
   // Ctrl/Cmd 点击沿用内置浏览器的习惯。http 页面不进公司网址分区：首次打开只允许 https。
   if (disposition === "background-tab" || protocolOf(url) === "http:") return "system-browser";
-  return "new-tab";
+  // 有的公司登录页在新标签页里打开；交给系统浏览器的话，登录结果回不到这个分区。
+  return signingIn ? "child-window" : "new-tab";
 }
 
 function adoptPopup(
@@ -143,10 +163,36 @@ function adoptPopup(
   });
   // 没有地址栏，标题只显示真实主机名，不让页面用标题冒充别的网站。
   win.on("page-title-updated", (event) => event.preventDefault());
-  contents.on("did-navigate", () => win.setTitle(pageHostname(contents)));
+  const showHost = () => win.setTitle(pageHostname(contents));
+  showHost();
+  contents.on("did-navigate", showHost);
   // 不处理时，页面的离开提示会让这个窗口关不掉。
   contents.on("will-prevent-unload", (event) => event.preventDefault());
   installCompanySiteContents(contents, owner, logger);
+}
+
+/**
+ * 网页脚本不用点击就能要求打开系统浏览器，那里多半登录着用户的账号，可能被骗着同意别人的授权。
+ * 所以要刚点过或按过键，一次最多打开一个；和网页自己开窗口的规则一样，换了页面就不算。
+ */
+function trackUserInput(contents: WebContents): () => boolean {
+  let lastInputAt = Number.NEGATIVE_INFINITY;
+  const forget = () => {
+    lastInputAt = Number.NEGATIVE_INFINITY;
+  };
+  const rememberOn = (expected: string) => (_event: Event, input: { type: string }) => {
+    if (input.type === expected) lastInputAt = performance.now();
+  };
+  // 钉钉的登录框常嵌在公司网页的框架里。input-event 收不到别的网站的框架里的点击，只留给触屏用。
+  contents.on("before-mouse-event", rememberOn("mouseDown"));
+  contents.on("before-input-event", rememberOn("keyDown"));
+  contents.on("input-event", rememberOn("touchStart"));
+  contents.on("did-navigate", forget);
+  return () => {
+    const recent = performance.now() - lastInputAt < USER_INPUT_LIFETIME_MS;
+    forget();
+    return recent;
+  };
 }
 
 /** 标签页和它开出的小窗口用同一套规则。 */
@@ -163,8 +209,9 @@ export function installCompanySiteContents(
     hostWebContentsId: owner.host.webContents.id,
   });
   contents.on("did-create-window", (win) => adoptPopup(win, owner, logger));
+  const takeUserInput = trackUserInput(contents);
   contents.setWindowOpenHandler((details) => {
-    const decision = decidePopup(details);
+    const decision = decidePopup(details, signInGuests.has(owner.guest));
     if (decision === "child-window") {
       const open = [...popupOwners.values()].filter(({ guest }) => guest === owner.guest).length;
       if (open < MAX_POPUPS_PER_GUEST) {
@@ -212,7 +259,7 @@ export function installCompanySiteContents(
         });
       }
       return { action: "deny" };
-    } else if (decision === "system-browser") {
+    } else if (decision === "system-browser" && takeUserInput()) {
       void shell.openExternal(details.url).catch(() => {
         logger.warn("[company-sites] failed to open in system browser");
       });

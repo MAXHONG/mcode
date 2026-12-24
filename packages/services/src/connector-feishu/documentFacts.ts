@@ -151,7 +151,7 @@ export async function assertCopyAllowed(
 export async function isAllowed(
   api: FeishuApi,
   { type, token }: DocumentId,
-  action: "copy" | "export" | "manage_public",
+  action: "copy" | "export" | "manage_public" | "edit" | "comment",
   scope: CallScope,
 ): Promise<boolean | null> {
   try {

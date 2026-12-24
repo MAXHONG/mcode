@@ -1,11 +1,11 @@
 # connector-feishu
 
-飞书和 Lark 的连接器，只实现 `connectors/driver.ts` 和 `connectors/messages.ts` 的格式，由 `connectors-service` 调用。文档、收消息、发消息分开授权。没有用真实账号验证过，`descriptor.verified` 为 `false`。
+飞书和 Lark 的连接器，只实现 `connectors/driver.ts`、`connectors/messages.ts` 和 `connectors/editing.ts` 的格式，由 `connectors-service` 调用。读文档、改文档、评论、收消息、发消息分开授权。没有用真实账号验证过，`descriptor.verified` 为 `false`。
 
 不变量：
 
 - 每个人用自己创建的应用，以本人身份读取；应用信息和令牌分成 `app`、`tokens` 两个顶层键。授权失效只清掉 `tokens`，重新登录时继续用原来的应用，只有平台说应用不存在或密钥无效才重新创建；
-- 三项授权 `documents`、`messages`、`send` 只申请用户勾选的。补授权时先给原来的应用增加权限（`app.scopes` 记着已经申请过的），再授权新增的几项，以前的保留；换成新应用时才全部重来。判断“等管理员审核”要有平台的明确说法，拿不准算没有授权；
+- 五项授权 `documents`、`edit`、`comments`、`messages`、`send` 只申请用户勾选的。补授权时先给原来的应用增加权限（`app.scopes` 记着已经申请过的），再授权新增的几项，以前的保留；换成新应用时才全部重来。判断“等管理员审核”要有平台的明确说法，拿不准算没有授权；
 - 只有某一项的授权有问题时报告那一项并抛 `permission-missing`，不影响其他项；没有授权的消息能力一次请求都不发；
 - 刷新令牌只能用一次：只在 `secrets.update` 里刷新，先看别的进程有没有换过，新令牌落盘之后才使用；断网和平台故障不清凭证；
 - 请求只发往所属的飞书或 Lark 域名，按平台公布的频率排队；后台遇到限流会等待，用户正在等的请求直接报 `rate-limited` 和重试时间；
@@ -21,6 +21,25 @@
 - 没有点过的勾选框平台不返回，读表时补成“否”；整行都空的是占位行，不补；
 - 旧版文档、思维笔记、幻灯片没有读取接口，只登记标题和链接（`unreadable`）；“与我共享”平台不提供完整清单，只能粘贴链接加入。
 
+修改和评论（`editing/`）：
+
+- 会改平台内容的请求只在 `writeRoutes.ts` 的名单里，只从 `writeClient.ts` 发出。名单里没有改权限、覆盖整篇、删除整份文档或工作表，也不能加；人员只填自己或表里已经有的人，写明不通知；
+- 出口的顺序固定：排队 → 再读一次目标 → 问 `permitted` → 发一次。读到的不是原样抛 `conflict`，不发。只有平台因为令牌过期拒收时换一次令牌，从头再来；
+- 删段落要哪一项权限，官方的接口说明页（只列 `docx:document`）和官方命令行（用 `docx:document:write_only`）说法不一。按小的申请，路由上标 `disputed`：平台说缺的不是我们申请的那一项时，不报告授权失效，这次会话里记进 `FeishuWriter.closed` 并抛 `conflict`；之后的计划里靠它的步骤整串以 `by-hand` 跳过，`abilities.actions` 也去掉它，插入的段落标成不能退回；
+- 平台明确说没做的才算 `refused`。断线、超时、网关故障、平台自己出错、“刚提交过同样的请求”都是 `unknown`，靠 `check` 重新读出来，不重发；
+- 步骤里存着核对和退回要用的全部内容，重启之后照样能用，不靠内存。退回前先看现在是不是核对那一刻的样子，再退一次时认得出已经退过；
+- 按行号、序号删的，平台说删了、隔几次读都还在，就是删到了别处，报 `unclear`；结果不明时，要删的和上下的每一行都还在，才算没有删。删掉以后加不回哪些内容写在 `undoLoses` 里；
+- `edit` 要用到七项平台权限，管理员可能只批其中几项。三种文档里有一种能改就算有这项授权，做不了的动作不放进 `abilities.actions`；
+- 新版文档：按块改，尽量只换变了的那几个字，样式、链接、@、公式和划词评论留在原处。每次写都带着读到的版本号和去重标识，每秒最多约 3 次。删一块会连里面的一起删，里面有没列出来的就不删；重建时带上整块的样式，例如待办的勾和对齐，重建不了的不能退回；
+- 电子表格：行号会变，写之前和核对时都先用其余格子确认是同一行。核对时有一个挪动过的格子对不上，可能是写进了别的行，同一批里挪动过的都算说不清，不重发。有公式的格子只有用户要填公式时才改；合并的格子、受保护的范围不写；原来有图片、附件的格子能改，但标明不能退回。新行接在最后一行数据后面，不会盖住已有的内容；日期和数字的样式要再发一次请求。退回删掉的行只写回内容和日期、数字格式，颜色和边框回不来；
+- 电子表格的合计在表尾时，新行用 `values_prepend` 插在它上面。合计公式的范围正好到上一行的，平台不会自己扩，后面接一步 `total-extend` 按实际插入的行号改；合计锁着、是写死的数，或看不出在对这些行求和时，标 `totalSkipsRows`；
+- 电子表格的下拉按平台的上限（5,000 行、100 列）一块一块查，只查用得到的行。查不出来的那一块是 `unknown`，落在里面的格子以 `rules-unknown` 跳过，不当成没有下拉；清空不受影响。原来的多选用 `multipleValue` 写回；
+- 电子表格分得清文字和数字：文字型的 1000 和数字 1000 不相等，写进去和退回去都按原来的类型。一次最多写 100 列，内容超过 100 列的行删掉以后不能退回；
+- 多维表格：按记录编号读写，新建时带去重标识，退回时只删自己建的那几条；刚建好那一两秒里别人补过内容的（最近修改人不是自己），记下的不算自己写的样子，退回时不删。公式、查找引用、自动编号等字段只读；开了高级权限时说不清能不能改；
+- 筛选视图都是新建的，重名时加序号，不改别人的视图。电子表格的筛选表达不了的条件，换成列出现在符合的值；还是表达不了的直接拒绝，不建一个筛不准的。多维表格的视图大家都看得到，`affectsEveryone` 为 `true`；
+- 评论只支持新版文档和电子表格，多维表格没有公开的接口。平台不让回复全文评论和已经解决的评论。回复里的尖括号转义后再发，不会 @ 到人；
+- 存的版本是平台上一份只读的副本，没有整篇退回的接口。
+
 消息：
 
 - 平台没有给个人用的推送，`poll` 用一次搜索查出所有会话的新消息，再批量取正文。没有新消息时恰好一次请求：和上次重叠的部分从内存里再给一遍，已读状态、姓名、引用的原文也都不重复问；
@@ -33,4 +52,4 @@
 - 话题里的回复、合并转发的内容、各种类型的消息都转成文字；正文读不懂只影响那一条；
 - `send` 只在确定没有发出时抛错。结果不明时用同一个去重标识最多再发一次，仍然不明就返回 `unknown`；发出后核对发送人是本人。文本消息会把 `<at>`、`**粗体**`、`<i>`、`<u>`、`<s>` 和 `[文字](链接)` 当成格式，发送前在这些标记中间插一个零宽空格，对方看到的就是写的字，也不会 @ 到人。
 
-目录：`index.ts` 装配；`signIn.ts`、`signInText.ts`、`grantStates.ts`、`scopes.ts`、`oauthClient.ts`、`userTokens.ts` 登录、授权和令牌；`apiClient.ts`、`apiRequest.ts`、`apiErrors.ts`、`routes.ts`、`undocumentedRoutes.ts` 请求、错误码和限速；`sources.ts`、`listing.ts`、`documentFacts.ts` 来源、目录和元数据；`openDocument.ts` 打开正文，`docx*.ts`、`spreadsheet.ts`、`bitable*.ts` 三种内容；`messages.ts` 装配消息能力，`messageApi.ts` 接口，`conversationList.ts`、`messagePoll.ts`、`sendMessage.ts` 列会话、收取和发送，`delivery.ts` 判断有没有发出，`messageAssembly.ts` 补全一条消息，`messageBody.ts`、`richText.ts`、`forwardedText.ts` 转成文字。
+目录：`index.ts` 装配；`signIn.ts`、`signInText.ts`、`grantStates.ts`、`scopes.ts`、`oauthClient.ts`、`userTokens.ts` 登录、授权和令牌；`apiClient.ts`、`apiRequest.ts`、`apiErrors.ts`、`routes.ts`、`undocumentedRoutes.ts` 只读请求、错误码和限速，`writeClient.ts`、`writeRoutes.ts` 写入的出口和名单，`grantWatch.ts` 报告哪一项授权失效；`sources.ts`、`listing.ts`、`documentFacts.ts` 来源、目录和元数据；`openDocument.ts` 打开正文，`docx*.ts`、`spreadsheet.ts`、`bitable*.ts` 三种内容；`editing/` 里 `index.ts` 装配，`operation.ts` 是各种步骤的名单，`documents.ts` 认网址、查能不能改，`docx*.ts`、`sheet*.ts`、`table*.ts`、`comment*.ts` 每种文档怎么读、怎么写、怎么退回（`sheetAboveStep.ts` 把新的行插在合计上面），`versions.ts` 存版本；`messages.ts` 装配消息能力，`messageApi.ts` 接口，`conversationList.ts`、`messagePoll.ts`、`sendMessage.ts` 列会话、收取和发送，`delivery.ts` 判断有没有发出，`messageAssembly.ts` 补全一条消息，`messageBody.ts`、`richText.ts`、`forwardedText.ts` 转成文字。

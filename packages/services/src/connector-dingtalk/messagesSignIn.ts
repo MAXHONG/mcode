@@ -28,9 +28,9 @@ const SCAN_STEP: Record<"title" | "description", ConnectorText> = {
   title: { "zh-CN": "登录钉钉消息", "en-US": "Sign in for messages" },
   description: {
     "zh-CN":
-      "用手机钉钉扫码，或在浏览器里打开链接，选择组织，核对授权码后点同意。如果也连接了文档，要选同一个组织。如果提示没有权限，需要公司管理员先放行。",
+      "在钉钉官方页面登录，或用手机钉钉扫码，选择组织（也连接了文档时，选同一个）。页面上的授权码要和下面的确认码一样，再点同意。公司有自己的登录页时，点“扫码登录”，在二维码下面往下翻，点“企业账号”，再填组织代码。提示没有权限时，要请公司管理员先放行。",
     "en-US":
-      "Scan with DingTalk on your phone or open the link in a browser. Choose your organization, check the code and approve. If documents are connected too, choose the same organization. If it says you have no permission, your organization's administrator has to allow it first.",
+      "Sign in on DingTalk's official page or scan with your phone. Choose your organization (same as for documents), check that the code matches the one below, and approve. For a company sign-in page, choose “扫码登录” (scan), then “企业账号” (enterprise account) further down. No permission? Ask your administrator.",
   },
 };
 

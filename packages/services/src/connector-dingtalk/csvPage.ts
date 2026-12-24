@@ -1,4 +1,5 @@
 import { ConnectorError } from "@mcode/shared";
+import { type JsonObject, requireList, requireText } from "./shape.js";
 
 /** 在线表格用到的两种文本格式：RFC 4180 的 CSV 和 A1 写法的范围。读不懂就报错，不猜。 */
 
@@ -12,8 +13,39 @@ export interface SheetArea {
 
 const changed = () => new ConnectorError("platform-changed");
 
+/** get_range_as_csv 的一页：行号递增，每一行都换算到从 A 列开始。top 是要求从哪一行读起。 */
+export function readCsvPage(
+  page: JsonObject,
+  top: number,
+): Array<{ number: number; cells: string[] }> {
+  const text = requireText(page, "csv");
+  const numbers = requireList(page, "rowIndices");
+  const columns = requireList(page, "colIndices").map(columnIndex);
+  const records = numbers.length === 0 && text === "" ? [] : parseCsv(text);
+  // 结尾多一个换行时会多出一条空记录。
+  if (records.length === numbers.length + 1 && isBlank(records.at(-1)!)) records.pop();
+  if (records.length !== numbers.length) throw changed();
+  let previous = top - 1;
+  return records.map((record, index) => {
+    const number = numbers[index];
+    if (typeof number !== "number" || !Number.isInteger(number) || number <= previous)
+      throw changed();
+    previous = number;
+    return { number, cells: placeCells(record, columns) };
+  });
+}
+
+function placeCells(record: readonly string[], columns: readonly number[]): string[] {
+  if (record.length !== columns.length && !isBlank(record)) throw changed();
+  const row: string[] = [];
+  for (const [index, column] of columns.entries()) row[column] = record[index] ?? "";
+  return Array.from(row, (cell) => cell ?? "");
+}
+
+const isBlank = (record: readonly string[]) => record.length === 1 && record[0] === "";
+
 /** 每条记录的单元格。空文本是没有记录还是一条空记录，由调用方按行号判断。 */
-export function parseCsv(text: string): string[][] {
+function parseCsv(text: string): string[][] {
   const records: string[][] = [];
   let record: string[] = [];
   let position = 0;

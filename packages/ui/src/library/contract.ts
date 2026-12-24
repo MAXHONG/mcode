@@ -1,9 +1,11 @@
 /**
  * library-ui 对外契约：资料库主视图，以及新任务输入框里的“公司资料”开关。
  */
+import type { ReactNode } from "react";
 import type { ConnectionsLibrarySource } from "@/connectors/contract.js";
 
-export type LibraryTab = "documents" | "answers" | "rules";
+/** workbench 只在传了 LibraryPageProps.workbench 时才有。 */
+export type LibraryTab = "documents" | "answers" | "rules" | "workbench";
 
 /** 从别处打开资料库时要停在哪里；每次打开传新的 key，相同内容也会重新定位。 */
 export interface LibraryNavigationTarget {
@@ -20,6 +22,13 @@ export interface LibraryPageProps {
   isDesktop?: boolean;
   /** 上传的文件会存到运行 mcode 的电脑上；网页版需要在导入时说明。 */
   target?: LibraryNavigationTarget | null;
+  /**
+   * 网页版的公司文档助手（列表和会话两栏），传了就多一个标签页。它要用资料库的组件，资料库不能反过来
+   * 引用它，所以由外框传入；下面的也一样。
+   */
+  workbench?: ReactNode;
+  /** 文档详情里的“AI 改过什么”。 */
+  renderAiChanges?(documentId: string): ReactNode;
 }
 
 export interface LibraryComposerToggleProps {
