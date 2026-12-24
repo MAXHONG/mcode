@@ -1,7 +1,8 @@
+import type { ReactNode } from "react";
 import type { COMPANY_SITE_PROFILE, CompanySite } from "@mcode/shared";
 
 /**
- * company-sites-ui 对外契约：公司网址的打开入口、右侧面板标签页和设置。
+ * company-sites-ui 对外契约：公司网址的打开入口、右侧面板标签页、设置，以及连接账号时的官方登录页。
  * 规则见 docs/browser-use/2026-12-23-company-sites-spec.md。
  */
 
@@ -33,6 +34,16 @@ export type CompanySitePageChange = Partial<
   Pick<CompanySiteSidePaneTab, "title" | "pageUrl" | "landedUrl">
 >;
 
+/** 标签页里的网页现在停在哪里，给旁边的文档助手用。只在内存里，标签页关掉就没有了。 */
+export interface CompanySitePage {
+  /** 登录页、还没有打开好时为 null。 */
+  url: string | null;
+  /** 这一页是什么时候打开的，刷新或换到另一篇时更新；还没有打开时为 null。 */
+  loadedAt: number | null;
+  /** 沿用网页自己的“留下 / 离开”询问。 */
+  reload(): void;
+}
+
 export interface CompanySiteOpenRequest {
   url: string;
   siteId?: string;
@@ -58,4 +69,16 @@ export type SaveCompanySiteResult = "saved" | "duplicate" | "full" | "failed";
 export interface CompanySiteDraft {
   name: string;
   url: string;
+}
+
+/** 连接账号时，登录窗口里的官方登录页。和公司网址是同一份登录，AI 看不到。 */
+export interface OfficialSignInPageProps {
+  /** 这一步的官方链接；调用方先核对过域名。换了链接就从头打开。 */
+  url: string;
+  /** 某个地址是不是在官方登录和授权的范围里；停在范围外时写明是哪个网站。 */
+  isOfficialUrl: (url: string) => boolean;
+  /** 浏览器授权最后跳回的本机地址；到了这里不显示主机名和“不安全”。扫码那一步没有。 */
+  callbackUrl?: string;
+  /** 顶上那一行右边放的按钮。 */
+  actions: ReactNode;
 }

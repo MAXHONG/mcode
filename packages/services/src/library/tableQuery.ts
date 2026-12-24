@@ -152,9 +152,19 @@ function cellTest(filter: LibraryTableFilter, column: readonly string[]): CellTe
       const equals = equalTo(filter.value ?? "", column);
       return (cell) => !equals(cell);
     }
+    case "one-of": {
+      const tests = (filter.values ?? []).map((wanted) => equalTo(wanted, column));
+      if (tests.length === 0) throw new LibraryError("invalid-request", "value");
+      return (cell) => tests.some((equals) => equals(cell));
+    }
     case "contains":
       if (!value) throw new LibraryError("invalid-request", "value");
       return (cell) => normalizeForSearch(cell).includes(value);
+    case "not-contains":
+      if (!value) throw new LibraryError("invalid-request", "value");
+      return (cell) => !normalizeForSearch(cell).includes(value);
+    case "empty":
+      return (cell) => normalizeForSearch(cell) === "";
     case "not-empty":
       return (cell) => normalizeForSearch(cell) !== "";
     case "at-least":

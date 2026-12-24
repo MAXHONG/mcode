@@ -80,7 +80,8 @@ const WEB_REMOTE_REPLAYABLE_ALLOWED_CHANNELS = new Set<string>([
   ServiceChannels.PromptAttachmentTransfer,
   ServiceChannels.OffPeakTask,
   // 收件箱按方法放行，见 scopeInboxServiceForMobile；连接账号、收件箱设置、自动回复规则和问智能体
-  // 是另外的频道（Connectors、InboxSettings、InboxAgents），一律不进手机 allowlist。
+  // 是另外的频道（Connectors、InboxSettings、InboxAgents），一律不进手机 allowlist。公司文档助手能读、
+  // 能改公司文档（DocumentAssistant、DocumentAssistantDocuments），同样不进。
   ServiceChannels.Inbox,
 ]);
 

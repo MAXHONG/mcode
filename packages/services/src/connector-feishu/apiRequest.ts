@@ -11,10 +11,8 @@ import {
 import { fieldsOf, type Fields } from "./payload.js";
 import type { FeishuRoute } from "./routes.js";
 
-export interface ApiRequest {
-  /** 限速和日志用的接口名。 */
-  route: FeishuRoute;
-  method?: "GET" | "POST";
+export interface HttpRequest {
+  method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
   /** 从 /open-apis 之后开始；里面的 id 要先编码。 */
   path: string;
   /** 数组表示同一个参数名写多次。 */
@@ -22,6 +20,13 @@ export interface ApiRequest {
   body?: unknown;
   /** 默认 30 秒。 */
   timeoutMs?: number;
+}
+
+/** 会按规则重试的请求。改文档的另有 writeRoutes.ts 里的名单，不从这里发。 */
+export interface ApiRequest extends HttpRequest {
+  /** 限速和日志用的接口名。 */
+  route: FeishuRoute;
+  method?: "GET" | "POST";
 }
 
 const JSON_TIMEOUT_MS = 30_000;
@@ -38,7 +43,7 @@ export interface ApiTarget {
 /** 发一次业务请求，返回 data。不限速、不重试；令牌被拒绝时抛 signed-out，由调用方换新的再试。 */
 export async function requestData(
   target: ApiTarget,
-  request: ApiRequest,
+  request: HttpRequest,
   signal: AbortSignal,
 ): Promise<Fields> {
   const timeoutMs = request.timeoutMs ?? JSON_TIMEOUT_MS;
@@ -63,7 +68,7 @@ export async function requestFile(
 
 function send(
   target: ApiTarget,
-  request: ApiRequest,
+  request: HttpRequest,
   signal: AbortSignal,
   timeoutMs: number,
   maxBytes: number,

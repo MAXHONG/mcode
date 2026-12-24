@@ -91,6 +91,8 @@ export interface EmbeddedBrowserPermissionPolicyOptions {
     request: EmbeddedBrowserPermissionPromptRequest,
     contents: WebContents,
   ) => Promise<EmbeddedBrowserPermissionPromptAction>;
+  /** 这个页面不能用的权限：不询问，也不看白名单和同意记录。 */
+  isForbidden?: (contents: WebContents, permission: string) => boolean;
   /** 持久站点同意记录（Step 2/3）；缺省时决策只依赖内存。 */
   store?: EmbeddedBrowserSitePermissionStore;
   /** 该分区自己的同意记录；传入后不再使用 store 和通用内置浏览器的记录。 */
@@ -169,6 +171,12 @@ export async function applyEmbeddedBrowserPermissionPolicy(
     // guest 的宿主 renderer 即弹窗应显示的窗口；非 webview 场景缺省回落到 guest 自身。
     const hostWebContentsId = webContents.hostWebContents?.id ?? webContents.id;
     const guestWebContentsId = webContents.id;
+
+    if (options.isForbidden?.(webContents, permission)) {
+      logDecision("denied", { permission, origin, source: "page-rule" });
+      callback(false);
+      return;
+    }
 
     if (EMBEDDED_BROWSER_SILENT_ALLOW_PERMISSIONS.has(permission)) {
       logDecision("granted", { permission, origin, source: "allowlist" });
@@ -251,7 +259,8 @@ export async function applyEmbeddedBrowserPermissionPolicy(
     callback(false);
   });
 
-  targetSession.setPermissionCheckHandler((_webContents, permission, requestingOrigin) => {
+  targetSession.setPermissionCheckHandler((webContents, permission, requestingOrigin) => {
+    if (webContents && options.isForbidden?.(webContents, permission)) return false;
     if (EMBEDDED_BROWSER_SILENT_ALLOW_PERMISSIONS.has(permission)) return true;
     // 设备类 permission check：实测返回 false 会把 requestDevice/requestPort 在
     // check 层直接拦死（零 select-* 日志、页面拿 NotAllowedError），chooser 根本

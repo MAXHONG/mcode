@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useRef } from "react";
-import { CircleAlertIcon, CircleCheckIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { ChevronLeftIcon, CircleAlertIcon, CircleCheckIcon } from "lucide-react";
 import type { ConnectorDescriptor, ConnectorLogin } from "@mcode/shared";
 import {
   TID_CONNECTIONS_LOGIN,
   TID_CONNECTIONS_LOGIN_CANCEL,
+  TID_CONNECTIONS_LOGIN_IN_APP,
   TID_CONNECTIONS_LOGIN_RETRY,
 } from "@mcode/shared/test-ids";
+import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
 import {
   DialogDescription,
@@ -18,16 +20,25 @@ import { useConnections, usePending } from "./connectionsController.js";
 import { ConnectorIcon } from "./ConnectorIcon.js";
 import { useConnectorText } from "./connectorText.js";
 import { loginOutcome, type LoginOutcome } from "./connectorGrants.js";
-import { canRetryLogin, isLoginOngoing } from "./connectorView.js";
+import { canRetryLogin, isLoginOngoing, isOfficialLoginUrl } from "./connectorView.js";
 import { DialogScroll } from "./DialogScroll.js";
 import { IssueText } from "./IssueText.js";
 import { LoginBrowserStep } from "./LoginBrowserStep.js";
 import { LoginConfirmStep } from "./LoginConfirmStep.js";
 import { LoginFormStep } from "./LoginFormStep.js";
+import { LoginCountdown } from "./LoginLink.js";
+import { LoginOfficialPage } from "./LoginOfficialPage.js";
 import { LoginOutcomeText } from "./LoginOutcomeText.js";
 import { LoginScanStep } from "./LoginScanStep.js";
 import { OpenInboxButton } from "./OpenInboxButton.js";
+import { useSignsInInApp } from "./useSignsInInApp.js";
 import { WaitingText } from "./WaitingText.js";
+
+/**
+ * 窗口矮到放不下完整的说明和二维码。笔记本的 1366×768、缩放到 150% 的 1080p 都在里面，
+ * 1200×800 的默认窗口不在。
+ */
+const SHORT_WINDOW = "(max-height: 48rem)";
 
 /** 一次登录当前要做的事。步骤由服务推进，这里只显示，关掉窗口登录照常继续。 */
 export function LoginDialog({
@@ -42,15 +53,39 @@ export function LoginDialog({
   const { overview, close } = useConnections();
   const current = overview.logins.find((login) => login.id === initialLogin.id);
   const login = current ?? initialLogin;
+  // 连接另一个账号，登录的却还是原来的人时，服务会并进原来的账号，要说清楚没有增加。
+  const [before] = useState(() =>
+    isLoginOngoing(initialLogin) && initialLogin.accountId === null
+      ? overview.accounts.filter((account) => account.connectorId === connector.id)
+      : [],
+  );
   const outcome = useMemo(
-    () => loginOutcome(connector, login, overview.accounts),
-    [connector, login, overview.accounts],
+    () => loginOutcome(connector, login, overview.accounts, before),
+    [before, connector, login, overview.accounts],
   );
   useCloseWhenGone(current, close);
   useContinueToSources(connector, login, outcome);
 
   const { step } = login;
   const name = text(connector.title);
+  const inApp = useSignsInInApp(connector);
+  // 弹窗按登录 id 挂载，几项授权之间一直有效；关掉窗口再回来就重新开始。
+  const [elsewhere, setElsewhere] = useState(false);
+  // null：按窗口高度决定。
+  const [chosenLarger, setChosenLarger] = useState<boolean | null>(null);
+  const short = useShortWindow();
+  const larger = chosenLarger ?? short;
+  const pageStep =
+    inApp &&
+    (step.kind === "scan" || step.kind === "browser") &&
+    isOfficialLoginUrl(step.url, connector.loginHosts)
+      ? step
+      : null;
+  const showsPage = pageStep !== null && !elsewhere;
+  const hasShownPage = useRef(false);
+  if (showsPage) hasShownPage.current = true;
+  // 几项授权之间会回到“正在确认”，窗口不跟着变小又变大。
+  const wide = showsPage || (step.kind === "working" && hasShownPage.current && !elsewhere);
   const titled =
     step.kind === "scan" ||
     step.kind === "browser" ||
@@ -66,16 +101,48 @@ export function LoginDialog({
             ? text(step.title)
             : intl.formatMessage({ id: "connections.login.title" }, { name })}
         </DialogTitle>
-        <DialogDescription className={titled ? undefined : "sr-only"}>
+        {/* 放大以后位置都让给页面，说明只留一行。 */}
+        <DialogDescription
+          className={!titled ? "sr-only" : wide && larger ? "line-clamp-1" : undefined}
+        >
           {titled
             ? text(step.description)
             : intl.formatMessage({ id: "connections.login.title" }, { name })}
         </DialogDescription>
       </DialogHeader>
       <DialogScroll>
-        <div data-testid={TID_CONNECTIONS_LOGIN} data-step={step.kind} aria-live="polite">
+        <div
+          className={cn(wide && "flex grow flex-col")}
+          data-testid={TID_CONNECTIONS_LOGIN}
+          data-step={step.kind}
+          // ConnectionsDialogs 按它决定弹窗多大。
+          data-login-size={wide ? (larger ? "full" : "page") : undefined}
+          aria-live="polite"
+        >
+          {pageStep && elsewhere ? (
+            <Button
+              type="button"
+              variant="ghost"
+              className="mb-3 -ml-1.5"
+              data-testid={TID_CONNECTIONS_LOGIN_IN_APP}
+              onClick={() => setElsewhere(false)}
+            >
+              <ChevronLeftIcon data-icon="inline-start" aria-hidden="true" />
+              {intl.formatMessage({ id: "connections.login.page.back" })}
+            </Button>
+          ) : null}
           {/* 换到另一个链接或另一组字段时重新开始，不沿用上一步填过的内容。 */}
-          {step.kind === "scan" ? (
+          {pageStep && showsPage ? (
+            <LoginOfficialPage
+              key={pageStep.url}
+              connector={connector}
+              step={pageStep}
+              addsAccount={before.length > 0}
+              larger={larger}
+              onToggleLarger={() => setChosenLarger(larger === short ? !short : null)}
+              onElsewhere={() => setElsewhere(true)}
+            />
+          ) : step.kind === "scan" ? (
             <LoginScanStep key={step.url} connector={connector} step={step} />
           ) : step.kind === "browser" ? (
             <LoginBrowserStep key={step.url} connector={connector} loginId={login.id} step={step} />
@@ -88,7 +155,7 @@ export function LoginDialog({
           ) : step.kind === "confirm" ? (
             <LoginConfirmStep key={step.description["en-US"]} loginId={login.id} step={step} />
           ) : step.kind === "working" ? (
-            <WaitingText className="justify-center py-10">
+            <WaitingText className="grow justify-center py-10">
               {intl.formatMessage({ id: "connections.login.working" })}
             </WaitingText>
           ) : outcome ? (
@@ -112,7 +179,12 @@ export function LoginDialog({
           ) : null}
         </div>
       </DialogScroll>
-      <LoginFooter connector={connector} login={login} outcome={outcome} />
+      <LoginFooter
+        connector={connector}
+        login={login}
+        outcome={outcome}
+        pageExpiresAt={pageStep && showsPage ? pageStep.expiresAt : null}
+      />
     </>
   );
 }
@@ -121,10 +193,13 @@ function LoginFooter({
   connector,
   login,
   outcome,
+  pageExpiresAt,
 }: {
   connector: ConnectorDescriptor;
   login: ConnectorLogin;
   outcome: LoginOutcome | null;
+  /** 正显示着官方页面时，这一步什么时候过期；位置要留给页面，所以和按钮放在一行。 */
+  pageExpiresAt: number | null;
 }) {
   const { intl } = useMcodeIntl();
   const { close, beginLogin, dismissLogin, onOpenInbox } = useConnections();
@@ -137,9 +212,17 @@ function LoginFooter({
   if (isLoginOngoing(login)) {
     return (
       <DialogFooter className="flex-col items-stretch sm:flex-row sm:items-center sm:justify-between">
-        <span className="text-ui-sm text-foreground-subtle">
+        <div className="min-w-0 text-ui-sm text-foreground-subtle">
+          {pageExpiresAt === null ? null : (
+            <div className="flex flex-wrap items-center gap-x-3">
+              <WaitingText className="text-ui-sm">
+                {intl.formatMessage({ id: "connections.login.page.waiting" })}
+              </WaitingText>
+              <LoginCountdown expiresAt={pageExpiresAt} />
+            </div>
+          )}
           {intl.formatMessage({ id: "connections.login.closeHint" })}
-        </span>
+        </div>
         <Button
           type="button"
           variant="outline"
@@ -196,6 +279,16 @@ function LoginFooter({
       ) : null}
     </DialogFooter>
   );
+}
+
+function useShortWindow(): boolean {
+  return useSyncExternalStore(subscribeShortWindow, () => matchMedia(SHORT_WINDOW).matches);
+}
+
+function subscribeShortWindow(onChange: () => void): () => void {
+  const query = matchMedia(SHORT_WINDOW);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
 }
 
 /** 另一个窗口取消了这次登录，或应用重启后它已经作废：读到过又没了就关掉弹窗。 */

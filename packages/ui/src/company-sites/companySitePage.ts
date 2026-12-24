@@ -38,6 +38,12 @@ export function isSignInPage(
   return !landed && isCompanyHost(openedUrl) && !isCompanyHost(value);
 }
 
+/** 来源和路径都一样，参数不看。 */
+export function isSameAddress(left: string, right: string): boolean {
+  const [a, b] = [parseUrl(left), parseUrl(right)];
+  return a !== null && b !== null && a.origin === b.origin && a.pathname === b.pathname;
+}
+
 /** 地址栏里显示的网址。主机名和路径分开，好让主机名优先显示。 */
 export function describeCompanySiteUrl(value: string): {
   /** 不是 https，内容可能被别人看到或改掉。 */

@@ -159,8 +159,8 @@ export class AccountLogins {
         missingGrants: input.grants.filter((grant) => !granted.has(grant)),
         issue: result.issue ?? null,
         note: result.note,
-        unverified:
-          result.unverified === true || (input.accountId !== null && result.identity.key === null),
+        // 驱动说不用核对的听它的，例如只在本机同意、没有重新登录。
+        unverified: result.unverified ?? (input.accountId !== null && result.identity.key === null),
       });
       logger.info(undefined, "connector signed in", {
         connector: input.connectorId,

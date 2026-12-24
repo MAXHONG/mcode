@@ -8,7 +8,7 @@ import { tokenOf } from "./remoteIds.js";
 import { CellBudget, MAX_ROWS, type TableContent } from "./tableContent.js";
 
 /** 超过这么多列的表很少见，读出来资料库也放不下。 */
-const MAX_COLUMNS = 200;
+export const MAX_COLUMNS = 200;
 /** 平台一次最多返回 10 MB；按这个数量分段，遇到长文字再减半。 */
 const CELLS_PER_REQUEST = 50_000;
 const ROWS_PER_REQUEST = 2_000;
@@ -164,7 +164,7 @@ async function readRange(
 }
 
 /** 1 是 A，27 是 AA。 */
-function columnName(column: number): string {
+export function columnName(column: number): string {
   let name = "";
   for (let rest = column; rest > 0; rest = Math.floor((rest - 1) / 26)) {
     name = String.fromCharCode(65 + ((rest - 1) % 26)) + name;
@@ -173,7 +173,7 @@ function columnName(column: number): string {
 }
 
 /** 单元格可能是文字、数字、一段富文本，或者图片、附件这类对象。 */
-function sheetCell(value: unknown, labels: FeishuLabels, onUnread: () => void): string {
+export function sheetCell(value: unknown, labels: FeishuLabels, onUnread: () => void): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "string") return value;
   if (typeof value === "number") return String(Number(value.toPrecision(15)));

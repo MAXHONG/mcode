@@ -11,10 +11,36 @@ import type {
 type GrantState = ConnectorGrantState["state"];
 
 /** 授权在界面上按这几类分组。 */
-export const GRANT_FEATURES: readonly ConnectorFeature[] = ["documents", "messages", "send"];
+export const GRANT_FEATURES: readonly ConnectorFeature[] = [
+  "documents",
+  "edit",
+  "comments",
+  "messages",
+  "send",
+];
+
+/** 前一类要靠后一类才能用：发消息前要先能看到对话，修改和评论前要先能读文档。 */
+const RELIES_ON: readonly (readonly [ConnectorFeature, ConnectorFeature])[] = [
+  ["edit", "documents"],
+  ["comments", "documents"],
+  ["send", "messages"],
+];
 
 export function grantStateOf(account: ConnectorAccount | null, grantId: string): GrantState {
   return account?.grants.find((grant) => grant.id === grantId)?.state ?? "missing";
+}
+
+/** 一组里几项状态不同时，先说需要用户留意的；必须的没有拿到，这一组就还不能用。 */
+export function featureStateOf(
+  account: ConnectorAccount,
+  grants: readonly ConnectorGrant[],
+): GrantState {
+  const states = grants.map((grant) => grantStateOf(account, grant.id));
+  if (states.includes("expired")) return "expired";
+  if (grants.some((grant, index) => grant.required && states[index] === "missing")) {
+    return "missing";
+  }
+  return (["pending-review", "granted"] as const).find((s) => states.includes(s)) ?? "missing";
 }
 
 /** 用户给这个账号勾选过这一类。账号的 grants 里没有出现的项，表示从来没有勾选。 */
@@ -112,7 +138,10 @@ export function initialChoice(
   const wanted = requestableGrants(connector, account).filter((grant) =>
     features.includes(grant.feature),
   );
-  return idsOf([...neededGrants(connector, account), ...wanted]);
+  return withGrants(
+    { connector, account, chosen: idsOf(neededGrants(connector, account)) },
+    wanted,
+  );
 }
 
 /** 正在选择的授权。 */
@@ -122,7 +151,7 @@ export interface GrantChoice {
   chosen: ReadonlySet<string>;
 }
 
-/** 发消息前要先能看到对话：勾选发消息会带上收消息；同一类里必须的几项跟着一起勾。 */
+/** 同一类里必须的几项跟着一起勾；要靠另一类才能用、而那一类一项都没有的，也一起勾。 */
 export function withGrants(
   { connector, account, chosen }: GrantChoice,
   added: readonly ConnectorGrant[],
@@ -135,13 +164,14 @@ export function withGrants(
   const features = new Set(added.map((grant) => grant.feature));
   add(added);
   add(connector.grants.filter((grant) => grant.required && features.has(grant.feature)));
-  if (features.has("send") && !grantsOf(connector, "messages").some(active)) {
-    add(grantsOf(connector, "messages"));
+  for (const [feature, base] of RELIES_ON) {
+    if (!features.has(feature) || grantsOf(connector, base).some(active)) continue;
+    add(grantsOf(connector, base));
   }
   return next;
 }
 
-/** 不再收消息时，也不能发消息。 */
+/** 取消了一类，要靠它才能用的也一起取消。 */
 export function withoutGrants(
   { connector, account, chosen }: GrantChoice,
   removed: readonly ConnectorGrant[],
@@ -149,8 +179,9 @@ export function withoutGrants(
   const next = new Set(chosen);
   for (const grant of removed) next.delete(grant.id);
   const active = (grant: ConnectorGrant) => isActive({ connector, account, chosen: next }, grant);
-  if (!grantsOf(connector, "messages").some(active)) {
-    for (const grant of grantsOf(connector, "send")) next.delete(grant.id);
+  for (const [feature, base] of RELIES_ON) {
+    if (grantsOf(connector, base).some(active)) continue;
+    for (const grant of grantsOf(connector, feature)) next.delete(grant.id);
   }
   return next;
 }
@@ -173,13 +204,16 @@ export type LoginOutcome = Extract<ConnectorLoginStep, { kind: "succeeded" }> & 
   chooseSources: boolean;
   /** 授权了收消息，可以去收件箱看。 */
   openInbox: boolean;
+  /** 想连接另一个账号，登录的却是已经连接的，没有增加。 */
+  alreadyConnected: boolean;
 };
 
-/** 只看这次申请并拿到的授权。 */
+/** 只看这次申请并拿到的授权。before 是要连接另一个账号时已经有的账号。 */
 export function loginOutcome(
   connector: ConnectorDescriptor,
   login: ConnectorLogin,
   accounts: readonly ConnectorAccount[],
+  before: readonly ConnectorAccount[] = [],
 ): LoginOutcome | null {
   const { step } = login;
   if (step.kind !== "succeeded") return null;
@@ -192,6 +226,7 @@ export function loginOutcome(
     ...step,
     chooseSources: obtained("documents") && (account?.sources.length ?? 0) === 0,
     openInbox: obtained("messages"),
+    alreadyConnected: before.some(({ id }) => id === step.accountId),
   };
 }
 

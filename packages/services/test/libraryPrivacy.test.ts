@@ -149,6 +149,35 @@ describe("library privacy boundary", () => {
     }
   });
 
+  it("公司文档助手用同一份授权，来源登记为不写诊断记录", async () => {
+    const assist = () =>
+      library.gateway.generate({
+        purpose: "assist",
+        messages: [{ role: "user", content: TEXT }],
+        maxOutputTokens: 1_000,
+        timeoutMs: 1_000,
+        signal: new AbortController().signal,
+      });
+    await expect(assist()).rejects.toThrow("library:model-not-selected");
+    expect(generate).not.toHaveBeenCalled();
+
+    // 和问答一样：单独指定了问答用的模型时用它，不用整理用的那一个。
+    const reader = { providerId: "other", modelId: "model-b" };
+    await library.service.updateSettings({ readerModel: reader, answerModel: ALLOWED });
+    await assist();
+    const [request] = generate.mock.calls[0] as unknown as [
+      { querySource: string; selection: LibraryModelRef; workspacePath: string },
+    ];
+    expect(request.querySource).toBe("document_assistant");
+    expect(isPrivateQuerySource(request.querySource)).toBe(true);
+    expect(request.selection).toMatchObject(ALLOWED);
+    expect(request.workspacePath.startsWith(join(root, "library"))).toBe(true);
+
+    await library.service.updateSettings({ readerModel: null, answerModel: null });
+    await expect(assist()).rejects.toThrow("library:model-not-selected");
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+
   it("撤销授权后立即停止发送", async () => {
     await library.service.updateSettings({ readerModel: ALLOWED, answerModel: null });
     await library.service.updateSettings({ readerModel: null, answerModel: null });

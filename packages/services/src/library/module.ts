@@ -13,5 +13,5 @@ export const libraryServiceModule = {
     "sqlite-migrations",
   ],
   provides: ["library-service"],
-  publicEntrypoints: ["index.ts", "contract.ts", "catalog.ts", "remote.ts"],
+  publicEntrypoints: ["index.ts", "contract.ts", "catalog.ts", "remote.ts", "tableQuery.ts"],
 } as const;

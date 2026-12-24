@@ -4,13 +4,58 @@ import type {
   ConversationPaneFloatingStatus,
   FloatingAnchor,
   FloatingAnswerBubbleState,
+  SidePaneFullViewPlacement,
   SidePaneFullViewState,
+  SidePaneFullViewTier,
 } from "@/side-pane-full-view/contract.js";
 
 export const SIDE_PANE_FULL_VIEW_ENTER_STATE: SidePaneFullViewState = {
   surface: "side-pane",
   floating: "collapsed",
 };
+
+/** 第一次进入工作台：放得下就停靠，窄的时候只留圆按钮。 */
+export const WORKBENCH_FULL_VIEW_ENTER_STATE: SidePaneFullViewState = {
+  ...SIDE_PANE_FULL_VIEW_ENTER_STATE,
+  docked: true,
+  narrow: "minimized",
+};
+
+/**
+ * 工作台的三档。停靠时三栏是 224 + 840 + 360：840 以下网页里的登录框会被切掉。
+ * 1440 的窗口去掉两边留白正好还放得下，所以不写成 1440。
+ */
+const WORKBENCH_WIDE_MIN_PX = 1424;
+const WORKBENCH_MEDIUM_MIN_PX = 1080;
+
+export function resolveSidePaneFullViewTier(widthPx: number): SidePaneFullViewTier {
+  if (widthPx >= WORKBENCH_WIDE_MIN_PX) return "wide";
+  return widthPx >= WORKBENCH_MEDIUM_MIN_PX ? "medium" : "narrow";
+}
+
+export function resolveSidePaneFullViewPlacement(
+  state: SidePaneFullViewState,
+  tier: SidePaneFullViewTier | null,
+): SidePaneFullViewPlacement {
+  if (tier === "narrow") return state.narrow ?? "minimized";
+  if (tier === "wide" && state.docked && state.floating !== "minimized") return "docked";
+  return state.floating;
+}
+
+export function withSidePaneFullViewPlacement(
+  state: SidePaneFullViewState,
+  placement: SidePaneFullViewPlacement,
+  tier: SidePaneFullViewTier | null,
+): SidePaneFullViewState {
+  if (placement === "docked") {
+    return tier === "wide" ? { ...state, docked: true, floating: "collapsed" } : state;
+  }
+  if (tier === "narrow") return { ...state, narrow: placement };
+  // 停靠着收成圆按钮再展开要回到停靠；从停靠改成浮动才算换了选择。
+  const undocks =
+    placement !== "minimized" && resolveSidePaneFullViewPlacement(state, tier) === "docked";
+  return { ...state, floating: placement, ...(undocks ? { docked: false } : {}) };
+}
 
 export const FLOATING_ANCHORS: readonly FloatingAnchor[] = [
   "top-left",
@@ -142,10 +187,13 @@ export function parseFloatingAnchor(raw: unknown): FloatingAnchor | null {
  * 已结束且有最终回答的回合就弹出并记为看过，新回答替换旧回答。
  * 修复原因：曾要求先看到「运行中」再看到结束才弹出；回放或很快的回答在一次渲染批次里就结束，
  * 界面从未处于运行中（E2E 采样 data-running 始终为 false），气泡永远不弹。
+ *
+ * clearsOnNextTurn：文档助手开始下一轮就收掉上一轮的气泡，不然新计划出来时上面还挂着旧结果；对话页一直留着。
  */
 export function reduceFloatingAnswerBubbles(
   bubbles: ReadonlyMap<string, FloatingAnswerBubbleState>,
   status: Pick<ConversationPaneFloatingStatus, "ownerKey" | "latestTurn">,
+  { clearsOnNextTurn = false }: { clearsOnNextTurn?: boolean } = {},
 ): ReadonlyMap<string, FloatingAnswerBubbleState> {
   const turn = status.latestTurn;
   if (!turn?.turnKey) return bubbles;
@@ -155,6 +203,9 @@ export function reduceFloatingAnswerBubbles(
     next = { ...current, seenTurnKey: turn.running ? null : turn.turnKey };
   } else if (!turn.running && turn.answer && turn.turnKey !== current.seenTurnKey) {
     next = { seenTurnKey: turn.turnKey, answer: turn.answer };
+  } else if (clearsOnNextTurn && turn.running && current.seenTurnKey !== null) {
+    // 停住后接着做、再停住，是同一个 turnKey，所以连看过的也一起忘掉。
+    next = { seenTurnKey: null, answer: null };
   }
   if (next === current) return bubbles;
   const updated = new Map(bubbles);

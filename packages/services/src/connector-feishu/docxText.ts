@@ -95,20 +95,20 @@ function isStruck(value: Fields): boolean {
     : false;
 }
 
-function contentOf(value: Fields): string {
+export function contentOf(value: Fields): string {
   if (typeof value.content === "string") return value.content;
   throw platformChanged();
 }
 
 /** 毫秒时间，有的接口写成字符串。 */
-function millisecondsOf(value: unknown): number {
+export function millisecondsOf(value: unknown): number {
   const milliseconds = typeof value === "string" && value ? Number(value) : value;
   if (typeof milliseconds === "number" && Number.isFinite(milliseconds)) return milliseconds;
   throw platformChanged();
 }
 
 /** 平台给出的链接整段编过码。 */
-function decoded(url: string): string {
+export function decoded(url: string): string {
   try {
     return decodeURIComponent(url);
   } catch {

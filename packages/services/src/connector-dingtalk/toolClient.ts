@@ -16,7 +16,7 @@ import { createBoundedFetch, singleReply } from "./boundedFetch.js";
 import { classifyFailure, ToolFailure } from "./failures.js";
 import { isObject, type JsonObject } from "./shape.js";
 import { readToolResult } from "./toolResult.js";
-import { type DingtalkService, isReadOnlyTool, serviceUrl } from "./tools.js";
+import { type DingtalkService, isAllowedWrite, isReadOnlyTool, serviceUrl } from "./tools.js";
 
 /** 只是兜底：单次请求的时限在 boundedFetch 里，这里要容得下换令牌。 */
 const SDK_TIMEOUT_MS = 120_000;
@@ -33,8 +33,13 @@ export interface CallOptions {
   signal: AbortSignal;
 }
 
+export interface WriteCallOptions extends CallOptions {
+  /** 排完队、马上要发出时调用，抛错就不发。它返回之后不再等任何事。 */
+  beforeSend(): Promise<void>;
+}
+
 /** 正在发请求的是哪次调用。取消要真的断开请求，SDK 默认只停止等待，还会再发一条“已取消”。 */
-const currentCall = new AsyncLocalStorage<CallOptions>();
+const currentCall = new AsyncLocalStorage<CallOptions & Partial<WriteCallOptions>>();
 
 export interface ToolClientOptions {
   mcpOrigin: string;
@@ -54,14 +59,16 @@ export class ToolClient {
 
   constructor(private readonly options: ToolClientOptions) {}
 
-  /** 所有工具调用都从这里发出，名单之外的名字在发出之前就拦下。 */
+  /** 只读工具都从这里发出，名单之外的名字在发出之前就拦下。 */
   async callTool(name: string, args: JsonObject, call: CallOptions): Promise<unknown> {
     if (!isReadOnlyTool(this.options.service, name)) throw new ConnectorError("internal");
-    return this.run(call, (client) =>
-      client.request({ method: "tools/call", params: { name, arguments: args } }, anyResult, {
-        timeout: SDK_TIMEOUT_MS,
-      }),
-    );
+    return this.run(call, (client) => callTool(client, name, args));
+  }
+
+  /** 写请求只从这里发出，最多一次：会话过期、断线都不重发。 */
+  async writeTool(name: string, args: JsonObject, call: WriteCallOptions): Promise<unknown> {
+    if (!isAllowedWrite(this.options.service, name, args)) throw new ConnectorError("internal");
+    return this.run(call, (client) => callTool(client, name, args), { resendable: false });
   }
 
   async listToolNames(call: CallOptions): Promise<Set<string>> {
@@ -86,7 +93,11 @@ export class ToolClient {
     await client?.close();
   }
 
-  private run<T>(call: CallOptions, request: (client: Client) => Promise<T>): Promise<T> {
+  private run<T>(
+    call: CallOptions,
+    request: (client: Client) => Promise<T>,
+    { resendable } = { resendable: true },
+  ): Promise<T> {
     return currentCall.run(call, async () => {
       // 等连接、等换令牌的时候也能马上取消；换令牌本身在后台做完，新令牌不会丢。
       const attempt = async (connection: Promise<Client>) =>
@@ -99,9 +110,10 @@ export class ToolClient {
         try {
           return await attempt(connection);
         } catch (error) {
-          // 会话过期时 SDK 不会自己重连；工具都是只读的，可以放心重发。
+          // 会话过期时 SDK 不会自己重连；只读的可以放心重发，写请求只换掉连接，留给下一次用。
           if (!(error instanceof SdkHttpError) || error.status !== 404) throw error;
           if (this.connection === connection) this.connection = null;
+          if (!resendable) throw error;
           return await attempt(this.connect(call.priority));
         }
       } catch (error) {
@@ -138,11 +150,11 @@ export class ToolClient {
       fetch: async (input, init) => {
         // 平台不支持推送；SDK 握手后总会试着订阅，直接回答“不支持”，省一次请求。
         if (init?.method === "GET") return new Response(null, { status: 405 });
-        const { priority, signal } = currentCall.getStore() ?? {
-          priority: "background" as const,
-          signal: closed,
-        };
-        const response = await pacer.run(priority, signal, () => send(input, init));
+        const call = currentCall.getStore() ?? { priority: "background", signal: closed };
+        const response = await pacer.run(call.priority, call.signal, async () => {
+          await call.beforeSend?.();
+          return send(input, init);
+        });
         return connected ? response : rejectRefusal(response);
       },
     });
@@ -150,6 +162,12 @@ export class ToolClient {
     connected = true;
     return client;
   }
+}
+
+function callTool(client: Client, name: string, args: JsonObject): Promise<unknown> {
+  return client.request({ method: "tools/call", params: { name, arguments: args } }, anyResult, {
+    timeout: SDK_TIMEOUT_MS,
+  });
 }
 
 /**

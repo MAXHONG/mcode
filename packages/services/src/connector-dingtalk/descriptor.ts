@@ -1,6 +1,6 @@
 import type { ConnectorDescriptor, ConnectorText } from "@mcode/shared";
-import { MESSAGES_GRANT, SEND_GRANT } from "./credentials.js";
-import { GRANT_SERVICES, type GrantService } from "./tools.js";
+import { EDIT_GRANT, MESSAGES_GRANT, SEND_GRANT } from "./credentials.js";
+import { COMMENTS_SERVICE, GRANT_SERVICES, type GrantService } from "./tools.js";
 
 /** 每项授权对应钉钉的一个服务。说明写给用户看，不写接口名。 */
 const GRANTS: Record<GrantService, { title: ConnectorText; description: ConnectorText }> = {
@@ -37,6 +37,15 @@ const GRANTS: Record<GrantService, { title: ConnectorText; description: Connecto
         "Read the records in DingTalk AI tables. Counts and totals based on them need it. People and departments appear as IDs, without names.",
     },
   },
+  [COMMENTS_SERVICE]: {
+    title: { "zh-CN": "文档评论", "en-US": "Document comments" },
+    description: {
+      "zh-CN":
+        "读取钉钉文档和在线表格里的评论，在你同意的计划里回复、标成已解决。AI 表格里的评论不用这一项。",
+      "en-US":
+        "Read the comments on DingTalk docs and online spreadsheets, and reply to or resolve them as part of a plan you approved. Comments in AI tables do not need it.",
+    },
+  },
 };
 
 export function grantTitle(service: GrantService): ConnectorText {
@@ -48,7 +57,7 @@ export const dingtalkDescriptor: ConnectorDescriptor = {
   title: { "zh-CN": "钉钉", "en-US": "DingTalk" },
   icon: "dingtalk",
   capabilities: {
-    documents: { listing: "complete", changes: "poll", search: true },
+    documents: { listing: "complete", changes: "poll", search: true, editing: true },
     messages: {
       receive: "push",
       pollSeconds: { active: 60, idle: 300 },
@@ -82,9 +91,9 @@ export const dingtalkDescriptor: ConnectorDescriptor = {
     },
     {
       "zh-CN":
-        "钉钉没有“只读”的授权，同意之后权限和你本人一样。Mcode 只读取，不会修改、删除或分享你的文档。",
+        "钉钉没有“只读”的授权，同意之后权限和你本人一样。Mcode 平时只读取；你同意了某一次计划，才按计划修改那几份，不会改权限、分享文档或删除整份文档。",
       "en-US":
-        "DingTalk has no read-only permission, so your approval covers everything you can do yourself. Mcode only reads and never edits, deletes or shares your documents.",
+        "DingTalk has no read-only permission, so your approval covers everything you can do yourself. Mcode normally only reads. It edits documents only when you approve a plan, and only the ones in that plan. It never changes permissions, shares documents or deletes whole documents.",
     },
     {
       "zh-CN": "别人单独共享给你的文档和钉盘团队文件不会自动列出，需要哪一篇就粘贴它的链接。",
@@ -120,9 +129,9 @@ export const dingtalkDescriptor: ConnectorDescriptor = {
     },
     {
       "zh-CN":
-        "退出登录会删除这台电脑上的登录信息，并撤销收发消息的登录，但不能替你在钉钉撤销读文档的授权。",
+        "退出登录会删除这台电脑上保存的授权，并撤销收发消息的登录，但不能替你在钉钉撤销读文档的授权。",
       "en-US":
-        "Signing out deletes the sign-in information on this computer and revokes the sign-in for messages, but cannot revoke your approval for documents in DingTalk.",
+        "Signing out deletes the authorization saved on this computer and revokes the sign-in for messages, but cannot revoke your approval for documents in DingTalk.",
     },
   ],
   verified: false,
@@ -130,15 +139,27 @@ export const dingtalkDescriptor: ConnectorDescriptor = {
     ...GRANT_SERVICES.map((id) => ({
       id,
       ...GRANTS[id],
-      feature: "documents" as const,
-      required: id === "doc",
+      feature: id === COMMENTS_SERVICE ? ("comments" as const) : ("documents" as const),
+      required: id === "doc" || id === COMMENTS_SERVICE,
     })),
+    {
+      id: EDIT_GRANT,
+      title: { "zh-CN": "修改文档", "en-US": "Edit documents" },
+      description: {
+        "zh-CN":
+          "在公司文档助手里按你同意的计划修改钉钉文档、在线表格和 AI 表格。不用再去钉钉登录；每次动手之前都会先给你看打算怎么改。",
+        "en-US":
+          "Let the document assistant edit DingTalk docs, online spreadsheets and AI tables, following a plan you approved. No extra DingTalk sign-in is needed. You always see what is going to change first.",
+      },
+      feature: "edit",
+      required: true,
+    },
     {
       id: MESSAGES_GRANT,
       title: { "zh-CN": "消息", "en-US": "Messages" },
       description: {
         "zh-CN":
-          "收你在钉钉里的单聊和群消息，放进收件箱。要单独扫码，还要公司管理员在“AI安全 - DWS CLI管理”里打开“其他渠道”；没打开时会登录失败，文档不受影响。",
+          "收你在钉钉里的单聊和群消息，放进收件箱。要单独同意一次，还要公司管理员在“AI安全 - DWS CLI管理”里打开“其他渠道”；没打开时会登录失败，文档不受影响。",
         "en-US":
           "Receive your DingTalk direct and group messages and put them in the inbox. It needs a separate sign-in, and your organization's administrator has to turn on “Other channels” under “AI Security - DWS CLI Management”. Until then this sign-in fails; documents are not affected.",
       },
@@ -150,7 +171,7 @@ export const dingtalkDescriptor: ConnectorDescriptor = {
       title: { "zh-CN": "发送消息", "en-US": "Send messages" },
       description: {
         "zh-CN":
-          "以你的名义回复消息、向机器人和数字员工提问。和收消息用同一次扫码；每次发送前都要你确认，除非你为某个会话设置了自动回复。",
+          "以你的名义回复消息、向机器人和数字员工提问。和收消息用同一次登录；每次发送前都要你确认，除非你为某个会话设置了自动回复。",
         "en-US":
           "Reply to messages and ask bots and digital employees as you. It uses the same sign-in as receiving messages. You confirm every message before it is sent, unless you turn on automatic replies for a conversation.",
       },
@@ -159,5 +180,6 @@ export const dingtalkDescriptor: ConnectorDescriptor = {
     },
   ],
   loginHosts: ["mcp-gw2.dingtalk.com", "login.dingtalk.com"],
+  signInInApp: true,
   syncIntervalMinutes: 30,
 };

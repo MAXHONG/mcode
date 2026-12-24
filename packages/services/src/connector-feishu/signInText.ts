@@ -11,6 +11,8 @@ export interface StepText {
 
 const PURPOSES: Record<GrantId, ConnectorText> = {
   documents: { "zh-CN": "读取文档", "en-US": "reading documents" },
+  edit: { "zh-CN": "修改文档", "en-US": "editing documents" },
+  comments: { "zh-CN": "查看和回复评论", "en-US": "reading and replying to comments" },
   messages: { "zh-CN": "读取消息", "en-US": "reading messages" },
   send: { "zh-CN": "以你的名义发消息", "en-US": "sending messages as you" },
 };
@@ -20,8 +22,8 @@ export function createAppStep(grants: readonly GrantId[]): StepText {
   return {
     title: { "zh-CN": "第 1 步：创建你的飞书应用", "en-US": "Step 1: Create your Feishu app" },
     description: {
-      "zh-CN": `用飞书扫码，或在浏览器里打开链接，确认创建。这个应用只属于你，用来${purpose["zh-CN"]}。`,
-      "en-US": `Scan with Feishu or Lark, or open the link in a browser, and confirm. The app belongs only to you and is used for ${purpose["en-US"]}.`,
+      "zh-CN": `在飞书官方页面登录，或用手机飞书扫码，确认创建。这个应用只属于你，用来${purpose["zh-CN"]}。`,
+      "en-US": `Sign in on Feishu's official page, or scan with Feishu or Lark on your phone, and confirm. The app belongs only to you and is used for ${purpose["en-US"]}.`,
     },
   };
 }
@@ -34,13 +36,13 @@ export function extendAppStep(grants: readonly GrantId[]): StepText {
       "en-US": "Step 1: Add permissions to your Feishu app",
     },
     description: {
-      "zh-CN": `用飞书扫码，或在浏览器里打开链接，确认增加的权限。还是原来那个只属于你的应用，这次增加的权限用来${purpose["zh-CN"]}。`,
-      "en-US": `Scan with Feishu or Lark, or open the link in a browser, and confirm the added permissions. It is the same app that belongs only to you; the added permissions are used for ${purpose["en-US"]}.`,
+      "zh-CN": `在飞书官方页面登录，或用手机飞书扫码，确认增加的权限。还是原来那个只属于你的应用，这次增加的权限用来${purpose["zh-CN"]}。`,
+      "en-US": `Sign in on Feishu's official page, or scan with Feishu or Lark on your phone, and confirm the added permissions. It is the same app that belongs only to you; the added permissions are used for ${purpose["en-US"]}.`,
     },
   };
 }
 
-/** second 表示前面已经扫过一次码。 */
+/** second 表示前面已经同意过一次。 */
 export function authorizeStep(grants: readonly GrantId[], second: boolean): StepText {
   const purpose = purposeOf(grants);
   return {
@@ -49,8 +51,9 @@ export function authorizeStep(grants: readonly GrantId[], second: boolean): Step
       "en-US": `${second ? "Step 2: " : ""}Allow ${purpose["en-US"]}`,
     },
     description: {
-      "zh-CN": `${second ? "再用飞书扫一次码" : "用飞书扫码"}，或打开链接，同意列出的权限。去掉勾选的部分会用不了。`,
-      "en-US": `${second ? "Scan again" : "Scan with Feishu or Lark"}, or open the link, then approve the listed permissions. Anything you uncheck will not work.`,
+      "zh-CN": "在飞书官方页面同意列出的权限，也可以用手机飞书扫码。去掉勾选的部分会用不了。",
+      "en-US":
+        "Approve the listed permissions on Feishu's official page, or scan with Feishu or Lark on your phone. Anything you uncheck will not work.",
     },
   };
 }

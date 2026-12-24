@@ -35,7 +35,12 @@ export interface PrivateModelRequest<Purpose extends string> {
   maxOutputTokens: number;
   timeoutMs: number;
   signal: AbortSignal;
+  /** 思考档位；不给就用最低档。middle 用在要自己安排步骤的请求。 */
+  thinking?: PrivateModelThinking;
 }
+
+/** 各个模型的档位名称和数量都不一样，这里只说大致的深浅。 */
+export type PrivateModelThinking = "least" | "middle";
 
 /** toolCalls 和 reasoning 要原样放进下一次请求的 assistant 消息，部分思考模型缺了会拒绝请求。 */
 export type PrivateModelResponse = Pick<
@@ -49,6 +54,8 @@ export type PrivateModelIssueCode =
   | "model-no-tools"
   | "model-auth"
   | "model-rate-limited"
+  /** 欠费、套餐或额度用完：充值或换模型才有用，不要自动重试。 */
+  | "model-no-balance"
   | "model-timeout"
   | "model-failed"
   | "too-long";

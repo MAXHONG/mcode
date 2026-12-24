@@ -1,6 +1,6 @@
 {
   "name": "mcode",
-  "version": "4.6.1",
+  "version": "4.7.0",
   "mcodeUpstreamVersion": "4.2.0",
   "private": true,
   "type": "module",
@@ -84,6 +84,7 @@
     "architecture:adopt": "node scripts/architecture/architecture-check.mjs adopt",
     "docs:stale-phrases:check": "node scripts/check-stale-doc-phrases.mjs",
     "db:schema:check": "node --test scripts/test/sqlite-schema-contract.test.mjs && pnpm --dir apps/mcode-cli exec tsx ../../scripts/check-sqlite-schema.ts",
+    "guides:check": "pnpm --dir apps/mcode-cli exec tsx ../../scripts/check-assistant-guides.ts",
     "db:schema:update": "pnpm --dir apps/mcode-cli exec tsx ../../scripts/check-sqlite-schema.ts --update",
     "provider:regression:report": "tsx apps/mcode-cli/tools/provider-regression/src/report-cli.ts",
     "provider:regression": "pnpm --filter @mcode/bootstrap... build && tsx apps/mcode-cli/tools/provider-regression/src/cli.ts",

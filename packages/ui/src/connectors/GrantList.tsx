@@ -3,7 +3,7 @@ import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { GRANT_FEATURES, grantsOf, type GrantChoice } from "./connectorGrants.js";
 import { GrantFeature } from "./GrantFeature.js";
 
-/** 可以分开授权的项目，按文档、收消息、发消息分组。 */
+/** 可以分开授权的项目，按功能分组。 */
 export function GrantList({
   choice,
   disabled,

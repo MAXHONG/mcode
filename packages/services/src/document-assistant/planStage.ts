@@ -1,0 +1,339 @@
+import {
+  type AssistantMessage,
+  ConnectorError,
+  LibraryError,
+  type McodeWorkspaceModelMessage,
+} from "@mcode/shared";
+import type { EditingAccount } from "#src/connectors/editing.js";
+import type { AssistantDb } from "./database.js";
+import type { OpenDocument } from "./documentBook.js";
+import { listDocuments } from "./documentStore.js";
+import { guidesFor } from "./guides/index.js";
+import { ledgerText, standingText } from "./ledgerText.js";
+import { listChanges } from "./ledgerStore.js";
+import { runToolLoop } from "./modelLoop.js";
+import { planBody, planNotices, postCard, rewrittenDocuments, toNewItems } from "./planCard.js";
+import {
+  acceptedOf,
+  type CardBody,
+  lastCard,
+  listItems,
+  type StoredTodo,
+  voidOpenPlan,
+} from "./planStore.js";
+import {
+  GRANT_DECLINED,
+  GRANT_GIVEN,
+  KEEP_TALKING,
+  NOT_CHANGED_YET,
+  PLAN_PROMPT,
+  planTurn,
+  REPLAN,
+  WAITING_FOR_GRANT,
+} from "./prompts.js";
+import { CommentGrantNeeded } from "./readingTools.js";
+import { clipText } from "./resultText.js";
+import { restingState } from "./standingPlan.js";
+import { settleSteps } from "./stepSettler.js";
+import type { TaskSession } from "./taskSession.js";
+import { isDocumentIssue } from "./taskStop.js";
+import { listTasks, type TaskRow } from "./taskStore.js";
+import { addMessage, earlierWords, hasNewWords, takeNewWords } from "./threadStore.js";
+import { inputOf, Toolbox } from "./toolbox.js";
+import { ToolInputError } from "./toolInput.js";
+import { PLAN_TOOLS, type ToolName } from "./toolSchemas.js";
+import { suggestUndo } from "./undoSuggestion.js";
+
+const MAX_EARLIER = 20;
+const MAX_EARLIER_CHARS = 2_000;
+/** 什么都没有改，却说改好了。 */
+const CLAIMS_DONE =
+  /(?:已经?|全部|都)(?:帮你|为你|给你|替你)?(?:改好|填好|写好|删掉|更新好|回复好|处理完|修改完|填写完|全部完成)/u;
+
+type Addable = Extract<CardBody, { kind: "question" }>["addable"];
+
+type Outcome =
+  | { kind: "answer"; text: string; undo?: AssistantMessage["undo"] }
+  | { kind: "question"; text: string; addable: Addable }
+  | { kind: "grant"; document: OpenDocument }
+  | { kind: "plan"; note: string; todos: StoredTodo[] };
+
+/**
+ * 读和列计划，直到回答完、问一个问题，或交出计划。这里没有一处会写平台，也不动原来的计划：用户可能只是问一句，
+ * 同意了新的计划才换掉。
+ */
+export async function runPlanStage(session: TaskSession): Promise<void> {
+  const { taskId, memory } = session;
+  await settleSteps(session, { mayResend: false });
+  memory.book.forget();
+  // 还没做的会被新计划换掉，不占上限。
+  const done = await session.read((db) =>
+    listChanges(db, taskId).filter(({ state }) => state !== "ready"),
+  );
+  const toolbox = new Toolbox(session, {
+    allowed: null,
+    already: { places: done.length, documents: new Set(done.map(({ document }) => document)) },
+  });
+  const unopened = await toolbox.access.openNamed();
+  const documents = await openedDocuments(session, toolbox);
+  const { conversation } = memory;
+  const isAgain = conversation.length > 0;
+  const turn = await session.save((db, task) => {
+    if (!isAgain) conversation.push({ role: "system", content: PLAN_PROMPT }, ...history(db, task));
+    return {
+      ledger: ledgerText(db, taskId) || earlierLedger(db, task),
+      standing: standingText(db, taskId),
+      event: eventOf(db, task),
+      words: takeNewWords(db, taskId),
+    };
+  });
+  const guides = guidesFor(
+    documents.map(({ online, kind }) => ({ connector: online?.account.connector ?? null, kind })),
+  );
+  conversation.push({
+    role: "user",
+    content: planTurn({ documents, unopened, guides, isAgain, now: Date.now(), ...turn }),
+  });
+
+  let isReminded = false;
+  /** 这一轮里没有列成的计划。 */
+  let failed: ToolName[] = [];
+  for (;;) {
+    const outcome = await runToolLoop<Outcome>(session, conversation, {
+      tools: PLAN_TOOLS,
+      thinking: "middle",
+      beforeRound: async (messages) => {
+        failed = [];
+        const words = await session.read((db) => hasNewWords(db, taskId));
+        if (!words) return;
+        const said = await session.save((db) => takeNewWords(db, taskId));
+        messages.push({ role: "user", content: `用户又说：\n${said.join("\n\n")}` });
+      },
+      run: async (name, input, maxChars) => {
+        // 说明是和计划一起写的，它说到的事可能正好没有列成。
+        if (name === "submit_plan" && failed.length > 0)
+          throw new ToolInputError(
+            `还没有交给用户：同一轮里有 ${failed.length} 项没有列成（${failed.join("、")}）。改好再列，或者把说明改成不提它，再交一次。`,
+          );
+        try {
+          return await runTool(session, toolbox, name, input, maxChars);
+        } catch (error) {
+          if (name.startsWith("plan_")) failed.push(name);
+          throw error;
+        }
+      },
+      onText: async (text) => {
+        if (toolbox.planner.entries.length > 0 && text) {
+          const problem = await staleComments(toolbox);
+          if (problem) return { again: problem };
+          return { end: { kind: "plan", note: text, todos: [] } };
+        }
+        if (text && (isReminded || !CLAIMS_DONE.test(text)))
+          return { end: { kind: "answer", text } };
+        if (isReminded) throw new LibraryError("model-failed");
+        isReminded = true;
+        return { again: text ? NOT_CHANGED_YET : "请直接回答用户，或者把计划交给用户。" };
+      },
+    });
+    const accounts = await session.parts.editing.accounts();
+    if (await finish(session, toolbox, outcome, accounts)) return;
+  }
+}
+
+async function runTool(
+  session: TaskSession,
+  toolbox: Toolbox,
+  name: ToolName,
+  input: unknown,
+  maxChars: number,
+): Promise<{ text: string; end?: Outcome }> {
+  if (name === "ask_user") {
+    const { question, documents = [] } = inputOf(name, input);
+    const addable = await toolbox.access.addable(documents);
+    return { text: "已经问了，等用户回答。", end: { kind: "question", text: question, addable } };
+  }
+  if (name === "suggest_undo") {
+    const wanted = inputOf(name, input);
+    const undo = await suggestUndo(session, toolbox, wanted);
+    return { text: "已经给了按钮，等用户点。", end: { kind: "answer", text: wanted.say, undo } };
+  }
+  if (name === "submit_plan") {
+    const { note, drop, todos } = inputOf(name, input);
+    toolbox.comments.drop(drop ?? []);
+    if (toolbox.planner.entries.length === 0)
+      return { text: "还没有列任何一项。先用 plan_ 开头的工具列出来；没有要改的就直接回答用户。" };
+    await toolbox.comments.refresh();
+    const known = toolbox.reader.knownGuides();
+    return {
+      text: "已经交给用户，等用户点“开始”。",
+      end: {
+        kind: "plan",
+        note,
+        todos: (todos ?? []).map(({ text, guide }) => ({
+          text,
+          guide: guide && known.has(guide) ? guide : null,
+        })),
+      },
+    };
+  }
+  try {
+    return { text: await toolbox.run(name, input, maxChars) };
+  } catch (error) {
+    if (!(error instanceof CommentGrantNeeded)) throw error;
+    return { text: WAITING_FOR_GRANT, end: { kind: "grant", document: error.document } };
+  }
+}
+
+/** 模型不用 submit_plan、直接说话来交计划时，评论也要重新读过。变了的返回说给模型听的话。 */
+async function staleComments({ comments }: Toolbox): Promise<string | null> {
+  try {
+    await comments.refresh();
+    return null;
+  } catch (error) {
+    if (error instanceof ToolInputError) return error.message;
+    throw error;
+  }
+}
+
+/** 把结果交给用户。用户正好又说了话时不交，返回 false，按新的话接着做。 */
+function finish(
+  session: TaskSession,
+  toolbox: Toolbox,
+  outcome: Outcome,
+  accounts: readonly EditingAccount[],
+): Promise<boolean> {
+  const { taskId, memory } = session;
+  const { attached } = toolbox.reader;
+  return session.save((db, task) => {
+    if (hasNewWords(db, taskId)) return false;
+    const now = Date.now();
+    switch (outcome.kind) {
+      case "answer":
+        addMessage(
+          db,
+          {
+            threadId: task.thread_id,
+            taskId,
+            role: "assistant",
+            text: outcome.text,
+            rowsId: attached.rowsId,
+            guides: [...attached.guides],
+            undo: outcome.undo ?? null,
+          },
+          now,
+        );
+        session.leave(
+          db,
+          task,
+          { state: restingState(db, taskId), talking: 0, finished_at: now },
+          now,
+        );
+        return true;
+      case "question":
+        postCard(
+          db,
+          taskId,
+          { kind: "question", text: outcome.text, addable: outcome.addable },
+          [],
+          now,
+        );
+        break;
+      case "grant":
+        postCard(db, taskId, grantBody(outcome.document, accounts), [], now);
+        break;
+      case "plan": {
+        const { planner, comments } = toolbox;
+        const drafts = planner.entries.flatMap((entry) => entry.drafts);
+        const items = toNewItems(
+          planner.entries,
+          rewrittenDocuments(db, taskId, drafts, memory.book),
+        );
+        const { documents } = memory.book;
+        const listed = comments.cardComments();
+        const body = planBody(
+          {
+            note: outcome.note,
+            items,
+            comments: listed,
+            notices: planNotices(db, task, items, documents, planner, accounts),
+          },
+          documents,
+          memory.book,
+        );
+        const todos: StoredTodo[] = [
+          ...[...planner.cannotSort].map((document) => ({ cannotSort: document })),
+          ...outcome.todos,
+        ];
+        const unhandled = listed
+          .filter(({ skipped, why }) => skipped !== null || why !== null)
+          .map(({ document, text, author, quote, skipped, why }) => ({
+            document,
+            text,
+            author,
+            quote,
+            skipped,
+            why,
+          }));
+        voidOpenPlan(db, taskId);
+        postCard(db, taskId, body, items, now, { todos, unhandled });
+        break;
+      }
+    }
+    session.leave(db, task, { state: "waiting" }, now);
+    return true;
+  });
+}
+
+/** 任务里打开过的几篇。之后又打不开的不算，模型去读时会知道。 */
+async function openedDocuments(session: TaskSession, toolbox: Toolbox): Promise<OpenDocument[]> {
+  const numbers = await session.read((db) =>
+    listDocuments(db, session.taskId).map(({ number }) => number),
+  );
+  const documents: OpenDocument[] = [];
+  for (const number of numbers) {
+    try {
+      documents.push(await toolbox.access.get(number));
+    } catch (error) {
+      if (!isDocumentIssue(error)) throw error;
+    }
+  }
+  return documents;
+}
+
+/** 不是因为用户说了话才轮到模型时，告诉它是怎么回事。 */
+function eventOf(db: AssistantDb, { id: taskId, talking }: TaskRow): string | null {
+  const last = lastCard(db, taskId);
+  if (last?.kind === "grant" && last.state === "decided")
+    return acceptedOf(last).length > 0 ? GRANT_GIVEN : GRANT_DECLINED;
+  if (talking === 1) return KEEP_TALKING;
+  return listItems(db, taskId).length > 0 ? REPLAN : null;
+}
+
+/** 新的一句话常接着上一次的结果说，例如“把没做成的再做一次”。 */
+function earlierLedger(db: AssistantDb, task: TaskRow): string {
+  const previous = listTasks(db, task.thread_id).filter(({ id }) => id !== task.id);
+  const last = previous.at(-1);
+  return last ? ledgerText(db, last.id) : "";
+}
+
+function history(db: AssistantDb, task: TaskRow): McodeWorkspaceModelMessage[] {
+  return earlierWords(db, task.thread_id)
+    .slice(-MAX_EARLIER)
+    .map(({ role, text }) => ({ role, content: clipText(text, MAX_EARLIER_CHARS) }));
+}
+
+function grantBody(document: OpenDocument, accounts: readonly EditingAccount[]): CardBody {
+  const { account } = document.online!;
+  const found = accounts.find(
+    ({ connector, accountId }) =>
+      connector === account.connector && accountId === account.accountId,
+  );
+  if (!found) throw new ConnectorError("not-found");
+  return {
+    kind: "grant",
+    connector: account.connector,
+    accountId: account.accountId,
+    grants: found.comments.grants,
+    reviewing: found.comments.state === "pending-review",
+  };
+}

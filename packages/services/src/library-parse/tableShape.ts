@@ -15,6 +15,8 @@ export interface TableShape {
   header: number;
   /** 只有一行单个单元格时没有表格，为空数组，内容在 leading 里。 */
   columns: string[];
+  /** 与 columns 一一对应的表头原文：没有写的为空，重名的不加序号。 */
+  labels: string[];
   /** 数据行：index 是原来的行下标，cells 与 columns 等长。 */
   rows: Array<{ index: number; cells: string[] }>;
   firstColumn: number;
@@ -178,7 +180,15 @@ export function shapeTable(
   const header = findHeader(rows, filled, merges);
   if (header < 0) return null;
   if (filled[header]!.length === 1 && filled.filter((columns) => columns.length > 0).length === 1) {
-    return { leading: [header], header, columns: [], rows: [], firstColumn: 0, lastColumn: 0 };
+    return {
+      leading: [header],
+      header,
+      columns: [],
+      labels: [],
+      rows: [],
+      firstColumn: 0,
+      lastColumn: 0,
+    };
   }
   const leading = filled.flatMap((columns, index) =>
     index < header && columns.length > 0 ? [index] : [],
@@ -188,21 +198,22 @@ export function shapeTable(
   const firstColumn = bodyColumns.reduce((min, column) => Math.min(min, column), Infinity);
   const lastColumn = bodyColumns.reduce((max, column) => Math.max(max, column), 0);
   const values = fillMerges(rows, merges, headerEnd, firstColumn);
-  const columns: string[] = [];
+  const labels: string[] = [];
   for (let column = firstColumn; column <= lastColumn; column += 1) {
     const levels = values
       .slice(header, headerEnd + 1)
       .map((row) => singleLine(row[column] ?? ""))
       .filter(Boolean);
-    columns.push([...new Set(levels)].join("/"));
+    labels.push([...new Set(levels)].join("/"));
   }
   return {
     leading,
     header,
-    columns: uniqueNames(columns),
+    columns: uniqueNames(labels),
+    labels,
     rows: filled.flatMap((present, index) => {
       if (index <= headerEnd || present.length === 0) return [];
-      const cells = columns.map((_, offset) => values[index]![firstColumn + offset] ?? "");
+      const cells = labels.map((_, offset) => values[index]![firstColumn + offset] ?? "");
       return [{ index, cells }];
     }),
     firstColumn,

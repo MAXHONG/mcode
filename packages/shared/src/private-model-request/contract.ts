@@ -8,6 +8,7 @@ export const PRIVATE_QUERY_SOURCES = {
   inboxTriage: "inbox_triage",
   inboxDraft: "inbox_draft",
   inboxDigest: "inbox_digest",
+  documentAssistant: "document_assistant",
 } as const;
 
 export type PrivateQuerySource = (typeof PRIVATE_QUERY_SOURCES)[keyof typeof PRIVATE_QUERY_SOURCES];

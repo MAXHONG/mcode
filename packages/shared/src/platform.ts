@@ -1346,8 +1346,15 @@ export interface IPlatformService {
   /** 截取当前窗口，用于错误反馈携带现场画面；Web fallback 可返回 null */
   captureWindowScreenshot?(): Promise<WindowScreenshotResult | null>;
 
-  /** 可信宿主导航自己承载的 guest；main 负责本地 HTML 的目录授权。 */
-  browserViewLoadUrl?(payload: { webContentsId: number; url: string }): Promise<void>;
+  /**
+   * 可信宿主导航自己承载的 guest；main 负责本地 HTML 的目录授权。
+   * signIn：这是登录窗口里的官方登录页，它要开的新标签页改成小窗口，不去右侧面板。只对公司网址分区的页面有效。
+   */
+  browserViewLoadUrl?(payload: {
+    webContentsId: number;
+    url: string;
+    signIn?: boolean;
+  }): Promise<void>;
 
   /**
    * main 验签后把预览地址还原为源 HTML 的 file URL；伪造、非预览地址或非 HTML 为 null。

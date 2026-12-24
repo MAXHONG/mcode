@@ -49,6 +49,7 @@ const PAUSING_ISSUES: ReadonlySet<LibraryIssueCode> = new Set([
   "model-not-selected",
   "model-unavailable",
   "model-auth",
+  "model-no-balance",
 ]);
 
 interface ReaderQueueDependencies {

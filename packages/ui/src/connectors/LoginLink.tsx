@@ -6,7 +6,7 @@ import { useOptionalPlatform } from "@/hooks/usePlatform.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { useCountdown } from "./useCountdown.js";
 
-/** 只在用户点击后打开官方登录页；网页版会在用户自己的浏览器里打开。 */
+/** 用系统浏览器打开官方登录页，只在用户点击后；网页版是用户自己的浏览器。 */
 export function OpenLoginPageButton({
   url,
   ...props

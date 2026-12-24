@@ -4,7 +4,7 @@ import { createServiceLogger, type ServiceLogger } from "#src/logger/serviceLogg
 import type { IMcodeAgentService } from "#src/mcode-agent/mcodeAgent.js";
 import type { IModelSelectionService } from "#src/model-provider/providerFacadeServices.js";
 import { getMcodeDataRootDir } from "#src/paths.js";
-import type { LibraryCatalog, LibraryModelGateway } from "./catalog.js";
+import type { LibraryCatalog, LibraryModelGateway, LibraryRemoteIndex } from "./catalog.js";
 import { ChangeNotifier } from "./changeNotifier.js";
 import type { ILibraryService } from "./contract.js";
 import { LibraryDatabase } from "./database.js";
@@ -15,6 +15,7 @@ import { createLibraryModelGateway } from "./modelGateway.js";
 import { OriginalReader } from "./originalReader.js";
 import { ReaderQueue } from "./readerQueue.js";
 import type { LibraryRemote } from "./remote.js";
+import { createLibraryRemoteIndex } from "./remoteIndex.js";
 import { RemoteOriginals } from "./remoteOriginals.js";
 import { repairRolledBack } from "./remoteStore.js";
 import { createLibraryRemote } from "./remoteSync.js";
@@ -42,6 +43,8 @@ export interface LibraryRuntime {
   gateway: LibraryModelGateway;
   /** 连接器登记在线文档的入口；只在进程内使用，不经过 RPC。 */
   remote: LibraryRemote;
+  /** 公司文档助手用来对照文档编号；只读。 */
+  remoteIndex: LibraryRemoteIndex;
   dataDir(): string;
   /** 停止整理并交还认领，关闭数据库。连接器要先停下，解析器在这之后由创建它的一方关闭。 */
   disposeAllAndWait(): Promise<void>;
@@ -121,6 +124,7 @@ export function createLibrary(deps: LibraryDependencies): LibraryRuntime {
     }),
     gateway,
     remote,
+    remoteIndex: createLibraryRemoteIndex(database, logger),
     dataDir,
     async disposeAllAndWait() {
       await queue.close();

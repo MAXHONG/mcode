@@ -123,9 +123,17 @@ function candidate(kind: "folder" | "doc", node: DingtalkNode): ConnectorSourceO
   };
 }
 
-function parseLink(link: string): { kind: "library"; id: string } | { kind: "node"; node: string } {
+/** 是不是钉钉文档的地址；能不能打开还要看 parseLink。 */
+export function isDocsLink(link: string): boolean {
   const url = URL.canParse(link.trim()) ? new URL(link.trim()) : null;
-  if (url?.protocol !== "https:" || url.hostname !== LINK_HOST) throw unsupported();
+  return url?.protocol === "https:" && url.hostname === LINK_HOST;
+}
+
+export function parseLink(
+  link: string,
+): { kind: "library"; id: string } | { kind: "node"; node: string } {
+  if (!isDocsLink(link)) throw unsupported();
+  const url = new URL(link.trim());
   const [, kind, id] = /^\/i\/(spaces|nodes)\/([A-Za-z0-9_-]+)(?:\/|$)/u.exec(url.pathname) ?? [];
   if (kind && id) return kind === "spaces" ? { kind: "library", id } : { kind: "node", node: id };
   // 老式的编辑器地址里没有节点 id，平台要求把整段链接当作标识传过去。

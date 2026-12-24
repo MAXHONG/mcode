@@ -2,8 +2,10 @@ import type { MessagePort } from "node:worker_threads";
 import { describe, expect, it, vi } from "vitest";
 import { ChannelClient, MessagePortProtocol, ProxyChannel } from "@mcode/rpc";
 import {
+  IAssistantDocumentsService,
   IConnectorsService,
   ICredentialService,
+  IDocumentAssistantService,
   ISettingService,
   ServiceCollection,
 } from "@mcode/services";
@@ -23,8 +25,10 @@ vi.mock("../src/web-remote-control/webRemoteControlManager.js", () => ({
 vi.mock("@mcode/services/node", () => ({ ensureTelemetryDeviceMid: async () => "device" }));
 
 describe("connectors over the Linux web remote control", () => {
-  it("手机直接调用 connectors 被拒绝，其他服务照常", async () => {
+  it("手机直接调用 connectors 和公司文档助手被拒绝，其他服务照常", async () => {
     const getOverview = vi.fn(async () => ({ connectors: [], accounts: [] }));
+    const listThreads = vi.fn(async () => []);
+    const listDocuments = vi.fn(async () => ({}));
     const services = new ServiceCollection()
       .register(ISettingService, { get: async () => ({}) } as unknown as ISettingService)
       .register(ICredentialService, {
@@ -32,7 +36,13 @@ describe("connectors over the Linux web remote control", () => {
         save: async () => {},
         delete: async () => {},
       } as unknown as ICredentialService)
-      .register(IConnectorsService, { getOverview } as unknown as IConnectorsService);
+      .register(IConnectorsService, { getOverview } as unknown as IConnectorsService)
+      .register(IDocumentAssistantService, {
+        listThreads,
+      } as unknown as IDocumentAssistantService)
+      .register(IAssistantDocumentsService, {
+        listDocuments,
+      } as unknown as IAssistantDocumentsService);
     const logger = { info: () => {}, warn: () => {}, error: () => {} };
     await createServerWebRemoteControl({ services, workspacePath: "/workspace", logger });
     const { attachWorkspaceHost, releaseWorkspaceHostAttachment } =
@@ -58,6 +68,18 @@ describe("connectors over the Linux web remote control", () => {
         remote<IConnectorsService>(IConnectorsService.channelName).getOverview(),
       ).rejects.toThrow();
       expect(getOverview).not.toHaveBeenCalled();
+      await expect(
+        remote<IDocumentAssistantService>(IDocumentAssistantService.channelName).listThreads({
+          limit: 1,
+        }),
+      ).rejects.toThrow();
+      await expect(
+        remote<IAssistantDocumentsService>(IAssistantDocumentsService.channelName).listDocuments({
+          query: "",
+        }),
+      ).rejects.toThrow();
+      expect(listThreads).not.toHaveBeenCalled();
+      expect(listDocuments).not.toHaveBeenCalled();
     } finally {
       client.dispose();
       releaseWorkspaceHostAttachment(attachment.attachmentId);

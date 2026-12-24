@@ -258,6 +258,12 @@ export {
   ILibraryAnswerService,
   LIBRARY_ANSWERS_BROADCAST_CHANNEL,
 } from "./library-answers/contract.js";
+// Document assistant services — 公司文档助手的对话和任务、文档列表。
+export {
+  DOCUMENT_ASSISTANT_BROADCAST_CHANNEL,
+  IDocumentAssistantService,
+} from "./document-assistant/contract.js";
+export { IAssistantDocumentsService } from "./document-assistant/documentsContract.js";
 
 // OutputStyle service — IOutputStyleService is both a type (interface) and value (descriptor).
 export { IOutputStyleService } from "./output-style/outputStyle.js";

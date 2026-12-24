@@ -9,6 +9,7 @@ import type {
   PrivateModelInfo,
   PrivateModelIssueCode,
   PrivateModelRef,
+  PrivateModelThinking,
 } from "./contract.js";
 
 export interface PrivateModelGatewayOptions<Purpose extends string> {
@@ -62,7 +63,10 @@ export function createPrivateModelGateway<Purpose extends string>(
   const { failure } = options;
   const active = new Set<ActiveRequest<Purpose>>();
 
-  async function resolveModel(purpose: Purpose): Promise<ResolvedModel> {
+  async function resolveModel(
+    purpose: Purpose,
+    thinking: PrivateModelThinking = "least",
+  ): Promise<ResolvedModel> {
     const chosen = await options.chosen(purpose);
     if (!chosen) throw failure("model-not-selected");
 
@@ -75,8 +79,9 @@ export function createPrivateModelGateway<Purpose extends string>(
     const config = view.providers
       .find((provider) => provider.providerId === effective.providerId)
       ?.models.find((model) => model.modelId === effective.modelId)?.config;
-    // 档位从低到高排列；这里的请求都用最低档。没有档位的模型 CLI 会直接拒绝。
-    const reasoningLevel = config?.optionSpecs.reasoningLevel.values[0];
+    // 档位从低到高排列。没有档位的模型 CLI 会直接拒绝。
+    const levels = config?.optionSpecs.reasoningLevel.values ?? [];
+    const reasoningLevel = levels[thinking === "middle" ? Math.floor(levels.length / 2) : 0];
     if (!config || !reasoningLevel) throw failure("model-unavailable");
     const ref = { providerId: effective.providerId, modelId: effective.modelId };
     return {
@@ -92,8 +97,12 @@ export function createPrivateModelGateway<Purpose extends string>(
   }
 
   /** 授权在每次请求前重读，工具能力可能随模型一起变了。 */
-  async function admit(entry: ActiveRequest<Purpose>, needsTools: boolean): Promise<ResolvedModel> {
-    const resolved = await resolveModel(entry.purpose);
+  async function admit(
+    entry: ActiveRequest<Purpose>,
+    needsTools: boolean,
+    thinking: PrivateModelThinking | undefined,
+  ): Promise<ResolvedModel> {
+    const resolved = await resolveModel(entry.purpose, thinking);
     if (needsTools && !resolved.info.supportsToolCall) throw failure("model-no-tools");
     const { changedTo } = entry;
     if (changedTo !== undefined && !isSameModel(changedTo, resolved.chosen))
@@ -116,7 +125,11 @@ export function createPrivateModelGateway<Purpose extends string>(
       };
       active.add(entry);
       try {
-        const { info, selection } = await admit(entry, Boolean(request.tools?.length));
+        const { info, selection } = await admit(
+          entry,
+          Boolean(request.tools?.length),
+          request.thinking,
+        );
         const deadline = AbortSignal.timeout(request.timeoutMs);
         const signal = AbortSignal.any([request.signal, deadline, entry.revoked.signal]);
         const startedAt = Date.now();
@@ -184,7 +197,11 @@ function revokedCode(next: PrivateModelRef | null): PrivateModelIssueCode {
 }
 
 function issueOf(error: unknown): PrivateModelIssueCode {
-  const { name, data } = (error ?? {}) as { name?: unknown; data?: { code?: unknown } | null };
+  const { name, data } = (error ?? {}) as {
+    name?: unknown;
+    data?: { code?: unknown; balanceExhausted?: unknown } | null;
+  };
   if (name === "McodeProtocolRequestTimeoutError") return "model-timeout";
+  if (data?.balanceExhausted === true) return "model-no-balance";
   return ISSUE_BY_MODEL_ERROR.get(data?.code) ?? "model-failed";
 }

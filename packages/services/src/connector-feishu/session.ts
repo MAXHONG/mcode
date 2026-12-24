@@ -8,7 +8,9 @@ import { createFeishuApi, type CallScope } from "./apiClient.js";
 import type { FeishuDriverOptions } from "./contract.js";
 import { readSecrets } from "./credentials.js";
 import { verifyDocuments } from "./documentFacts.js";
+import { createEditing } from "./editing/index.js";
 import { originsOf } from "./endpoints.js";
+import { createGrantWatch } from "./grantWatch.js";
 import { listDocuments } from "./listing.js";
 import { createMessages } from "./messages.js";
 import { revokeToken } from "./oauthClient.js";
@@ -17,6 +19,7 @@ import { createPeopleNames } from "./people.js";
 import { searchDocuments } from "./search.js";
 import { listSources, resolveLink } from "./sources.js";
 import { createUserTokens } from "./userTokens.js";
+import { createFeishuWriter } from "./writeClient.js";
 
 export function openSession(
   context: ConnectorSessionContext,
@@ -25,7 +28,9 @@ export function openSession(
 ): ConnectorSession {
   const closed = new AbortController();
   const tokens = createUserTokens(context, options, wait);
-  const api = createFeishuApi(context, options, tokens, wait);
+  const grants = createGrantWatch((states) => context.reportGrants(states));
+  const api = createFeishuApi(context, options, tokens, grants, wait);
+  const writer = createFeishuWriter(context, options, tokens, grants);
   const people = createPeopleNames(api, () => context.now());
   const scopeOf = (signal: AbortSignal, priority: CallScope["priority"]): CallScope => ({
     signal: AbortSignal.any([signal, closed.signal, context.signal]),
@@ -53,6 +58,7 @@ export function openSession(
   return {
     documents,
     messages: createMessages(context, api, people, scopeOf),
+    editing: createEditing({ api, writer, people, context, wait, scopeOf }),
     async revoke() {
       await tokens.settle();
       const { app, tokens: user } = readSecrets(await context.secrets.read());

@@ -25,11 +25,13 @@ import { V4WorkspaceChatArea } from "@/v4/V4WorkspaceChatArea.js";
 import { V4SplitPaneEntryProvider } from "@/v4/splitPaneEntryContext.js";
 import {
   readFloatingAnchorPreference,
+  resolveSidePaneFullViewPlacement,
   SidePaneFullViewConversationHost,
   writeFloatingAnchorPreference,
   type FloatingAnchor,
-  type SidePaneFullViewFloating,
   type SidePaneFullViewHostMode,
+  type SidePaneFullViewPlacement,
+  type SidePaneFullViewWorkbenchControls,
 } from "@/side-pane-full-view/index.js";
 import {
   SavedWorkflowHubProvider,
@@ -83,6 +85,13 @@ import { WebRemoteControlMobileShell } from "@/WebRemoteControlMobileShell.js";
 import { resolveTopOverlayLeadingPaddingClass, WorkspaceHeader } from "@/WorkspaceHeader.js";
 import { WorkspaceSidebar, type SidebarFileTreeOpenRequest } from "@/WorkspaceSidebar.js";
 import { AnimatedSidePanePanel } from "@/app-shell/AnimatedSidePanePanel.js";
+import {
+  LibraryWorkbenchTab,
+  useWorkbenchTier,
+  WORKBENCH_ASSISTANT_ICON,
+  WorkbenchAssistant,
+} from "@/document-workbench-frame/index.js";
+import { DocumentAiChanges } from "@/document-workbench/index.js";
 import { CompanySitesProvider, pickCompanySiteTabId } from "@/company-sites/index.js";
 import { WorkspaceSidePaneToggleButton } from "@/WorkspaceSidePaneToggleButton.js";
 import {
@@ -390,6 +399,8 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
   isSidebarVisible,
   isSidePaneOpen,
   sidePaneFullView,
+  documentWorkbench,
+  onLibraryAssistantShownChange,
   isBrowserOpen,
   supportsEmbeddedBrowser,
   sidePaneState,
@@ -640,19 +651,40 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
     );
   }, [openWorkspaceKeys]);
   // 完整视图（docs/ui/side-pane-full-view.md）只读派生：不改侧栏、面板宽度等原有状态，退出后自然恢复。
-  const fullViewController = isWebRemoteControlShell ? undefined : sidePaneFullView;
+  // 资料库里是公司文档助手的工作台，和当前对话的完整视图各记各的；收件箱里没有完整视图。
+  const isWorkbench = documentWorkbench.isActive;
+  const fullViewController = isWebRemoteControlShell
+    ? undefined
+    : companySitesOnly
+      ? documentWorkbench.controller
+      : sidePaneFullView;
   const activeFullView =
-    workspaceMainView === "chat" ? (fullViewController?.fullView ?? null) : null;
+    workspaceMainView === "chat" || isWorkbench ? (fullViewController?.fullView ?? null) : null;
   const isFullView = activeFullView !== null;
+  const measuredTier = useWorkbenchTier({
+    shellRef: workspaceShellRef,
+    // 右边的留白和收起侧栏后左边的一样宽；侧栏开着时旁边还有 4px 的拖动条。
+    reservedPx:
+      collapsedSidebarWidthPx +
+      (isSidebarVisible ? workspaceSidebarPanelWidthPx + 4 : collapsedSidebarWidthPx),
+    enabled: isWorkbench,
+  });
+  const workbenchTier = isWorkbench ? measuredTier : null;
+  const conversationPlacement = activeFullView
+    ? resolveSidePaneFullViewPlacement(activeFullView, workbenchTier)
+    : "collapsed";
   const fullViewMode: SidePaneFullViewHostMode = !activeFullView
     ? "normal"
     : activeFullView.surface === "conversation"
       ? "conversation"
-      : "floating";
+      : conversationPlacement === "docked"
+        ? "docked"
+        : "floating";
   const isFloatingFullView = fullViewMode === "floating";
   const isFullViewRef = useRef(isFullView);
   isFullViewRef.current = isFullView;
   const [fullViewSlotElement, setFullViewSlotElement] = useState<HTMLDivElement | null>(null);
+  const [dockSlotElement, setDockSlotElement] = useState<HTMLDivElement | null>(null);
   const [floatingAnchor, setFloatingAnchor] = useState<FloatingAnchor>(
     readFloatingAnchorPreference,
   );
@@ -660,16 +692,33 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
     setFloatingAnchor(anchor);
     writeFloatingAnchorPreference(anchor);
   }, []);
-  const handleFullViewFloatingChange = useCallback(
-    (floating: SidePaneFullViewFloating) => fullViewController?.setFloating(floating),
-    [fullViewController],
+  const handleConversationPlacementChange = useCallback(
+    (placement: SidePaneFullViewPlacement) =>
+      fullViewController?.setPlacement(placement, workbenchTier),
+    [fullViewController, workbenchTier],
+  );
+  const workbenchControls = useMemo<SidePaneFullViewWorkbenchControls | undefined>(
+    () =>
+      isWorkbench
+        ? {
+            icon: WORKBENCH_ASSISTANT_ICON,
+            title: intl.formatMessage({ id: "documentAssistant.title" }),
+            minimizeLabel: intl.formatMessage({ id: "sidePane.workbench.minimize" }),
+            restoreLabel: intl.formatMessage({ id: "sidePane.workbench.restore" }),
+            waitingLabel: intl.formatMessage({ id: "sidePane.workbench.waiting" }),
+            onDock:
+              workbenchTier === "wide" ? () => handleConversationPlacementChange("docked") : null,
+          }
+        : undefined,
+    [handleConversationPlacementChange, intl, isWorkbench, workbenchTier],
   );
   const handleOpenFullViewConversation = useCallback(
     () => fullViewController?.setSurface("conversation"),
     [fullViewController],
   );
-  const fullViewConversationTitle =
-    activeTaskTitle?.trim() || intl.formatMessage({ id: "taskList.untitled" });
+  const fullViewConversationTitle = isWorkbench
+    ? intl.formatMessage({ id: "documentAssistant.title" })
+    : activeTaskTitle?.trim() || intl.formatMessage({ id: "taskList.untitled" });
   // 完整视图保留左侧任务列表与左上角按钮组，侧栏显隐只由用户开关决定。
   const isSidebarPanelVisible = isSidebarVisible;
   const {
@@ -678,7 +727,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
     isVisible: isTerminalVisible,
   } = useAnimatedResizablePanel({
     // 浮窗只承载对话本身；终端只在普通视图和完整视图的对话 tab 中显示，开合状态不变。
-    open: isTerminalOpen && !isFloatingFullView,
+    open: isTerminalOpen && !isFloatingFullView && !isWorkbench,
     expandedSize: "30%",
     rememberExpandedSize: true,
   });
@@ -1309,11 +1358,12 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
     }),
     [activeTaskId, handleOpenDraftPluginUi, showChatMainView],
   );
-  const primaryNavigationBack =
-    workspaceMainView === "plugin-store" ||
-    workspaceMainView === "favorites" ||
-    workspaceMainView === "library" ||
-    workspaceMainView === "inbox"
+  const primaryNavigationBack = isWorkbench
+    ? documentWorkbench.close
+    : workspaceMainView === "plugin-store" ||
+        workspaceMainView === "favorites" ||
+        workspaceMainView === "library" ||
+        workspaceMainView === "inbox"
       ? showChatMainView
       : handleTaskNavBack;
   const canPrimaryNavigationBack =
@@ -2075,23 +2125,13 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
     isMacFullscreen,
     hasUpdateReady: hasUpdateStatusButton,
   });
-  // 公司网址的登录框比较宽：对话里进完整视图；资料库和收件箱没有完整视图，收起侧栏并把面板拉到最宽。
-  const expandCompanySite = companySitesOnly
-    ? () => {
-        if (isSidebarVisible) handleToggleSidebar();
-        // 等侧栏收完、面板组量到最终宽度再拉宽；提前拉宽会按旧宽度给左边留多余的空间。
-        window.requestAnimationFrame(() => {
-          const transitions = workspaceSidebarPanelElementRef.current?.getAnimations() ?? [];
-          void Promise.allSettled(transitions.map(({ finished }) => finished)).then(() =>
-            window.requestAnimationFrame(() =>
-              window.requestAnimationFrame(() => sidePanePanelRef.current?.resize("100%")),
-            ),
-          );
-        });
-      }
-    : isFullView
-      ? undefined
-      : fullViewController?.enter;
+  // “放大编辑”总是进工作台：普通对话的 AI 看不到、也不该拿到公司文档。没有文档助手时，对话里用原来的全视图。
+  const openWorkbench =
+    documentWorkbench.canEnlarge && !isWorkbench ? documentWorkbench.open : undefined;
+  const expandCompanySite =
+    openWorkbench ??
+    (workspaceMainView === "chat" && !isFullView ? fullViewController?.enter : undefined);
+  const activeCompanySiteTabId = companySitesOnly ? pickCompanySiteTabId(sidePaneState) : null;
   const revealCompanySite = (tabId: string) => {
     if (!canShowSidePane) onWorkspaceMainViewChange("chat");
     if (!isSidePaneOpen) handleToggleSidePane();
@@ -2120,11 +2160,16 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       onCloseSidePane={handleToggleSidePane}
       toggleSidePaneShortcutLabel={toggleSidePaneShortcutLabel}
       fullViewToggle={
-        !options.mobileOverlay && fullViewController && workspaceMainView === "chat"
+        !options.mobileOverlay &&
+        fullViewController &&
+        (workspaceMainView === "chat" || isWorkbench)
           ? {
               active: isFullView,
-              onToggle: fullViewController.toggle,
+              onToggle: isWorkbench ? documentWorkbench.close : fullViewController.toggle,
               shortcutLabel: toggleSidePaneFullViewShortcutLabel,
+              exitLabel: isWorkbench
+                ? intl.formatMessage({ id: "sidePane.workbench.exit" })
+                : undefined,
             }
           : undefined
       }
@@ -2139,6 +2184,16 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
           : null
       }
       fullViewSlotRef={options.mobileOverlay ? undefined : setFullViewSlotElement}
+      workbench={
+        workbenchTier && !options.mobileOverlay
+          ? {
+              tier: workbenchTier,
+              isDocked: fullViewMode === "docked",
+              dockSlotRef: setDockSlotElement,
+            }
+          : null
+      }
+      onOpenWorkbench={openWorkbench}
       sidePaneState={sidePaneState}
       companySitesOnly={companySitesOnly}
       onCompanySitePageChange={handleCompanySitePageChange}
@@ -2342,29 +2397,58 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       />
     ) : null;
   // 与收藏夹共用同一外壳，保证桌面拖拽区、侧栏收起时的标题留白和自绘窗控都在。
-  const libraryMainView =
-    workspaceMainView === "library" && !isWebRemoteControlShell ? (
-      <main className="flex h-full min-h-0 flex-1 flex-col bg-background">
-        <AutomationsMainBreadcrumbFrame
-          isDesktop={Boolean(isDesktop)}
-          leadingInsetClassName={topOverlayLeadingInsetClassName}
-          // 面板打开时窗控在面板的标签栏里，这里不能再放一组。
-          showWindowControls={usesInlineWindowControls && !isSidePaneVisible}
-          actions={companySitePaneToggle}
-          sectionLabel={intl.formatMessage({ id: "library.nav.title" })}
-          ariaLabel={intl.formatMessage({ id: "settings.breadcrumbLabel" })}
+  const libraryMainView = isWorkbench ? (
+    <ScopedErrorBoundary
+      scope="document-assistant"
+      resetKeys={workspaceOnlyResetKeys}
+      variant="panel"
+      className="h-full min-h-0"
+    >
+      <WorkbenchAssistant
+        tabId={activeCompanySiteTabId}
+        placement={activeFullView?.surface === "conversation" ? null : conversationPlacement}
+        onPlacementChange={handleConversationPlacementChange}
+      />
+    </ScopedErrorBoundary>
+  ) : workspaceMainView === "library" && !isWebRemoteControlShell ? (
+    <main className="flex h-full min-h-0 flex-1 flex-col bg-background">
+      <AutomationsMainBreadcrumbFrame
+        isDesktop={Boolean(isDesktop)}
+        leadingInsetClassName={topOverlayLeadingInsetClassName}
+        // 面板打开时窗控在面板的标签栏里，这里不能再放一组。
+        showWindowControls={usesInlineWindowControls && !isSidePaneVisible}
+        actions={companySitePaneToggle}
+        sectionLabel={intl.formatMessage({ id: "library.nav.title" })}
+        ariaLabel={intl.formatMessage({ id: "settings.breadcrumbLabel" })}
+      >
+        <ScopedErrorBoundary
+          scope="library-main"
+          resetKeys={workspaceOnlyResetKeys}
+          variant="panel"
+          className="min-h-0 flex-1"
         >
-          <ScopedErrorBoundary
-            scope="library-main"
-            resetKeys={workspaceOnlyResetKeys}
-            variant="panel"
-            className="min-h-0 flex-1"
-          >
-            <LibraryPage isDesktop={Boolean(isDesktop)} target={libraryTarget} />
-          </ScopedErrorBoundary>
-        </AutomationsMainBreadcrumbFrame>
-      </main>
-    ) : null;
+          <LibraryPage
+            isDesktop={Boolean(isDesktop)}
+            target={libraryTarget}
+            workbench={
+              documentWorkbench.isAvailable ? (
+                <LibraryWorkbenchTab
+                  tabId={isSidePaneVisible ? activeCompanySiteTabId : null}
+                  onOpened={documentWorkbench.open}
+                  onShownChange={onLibraryAssistantShownChange}
+                />
+              ) : null
+            }
+            renderAiChanges={
+              documentWorkbench.isAvailable
+                ? (documentId) => <DocumentAiChanges libraryId={documentId} />
+                : undefined
+            }
+          />
+        </ScopedErrorBoundary>
+      </AutomationsMainBreadcrumbFrame>
+    </main>
+  ) : null;
 
   const inboxPage =
     workspaceMainView === "inbox" ? (
@@ -2812,12 +2896,13 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
             >
               <SidePaneFullViewConversationHost
                 mode={fullViewMode}
-                floating={activeFullView?.floating ?? "collapsed"}
+                floating={conversationPlacement === "docked" ? "collapsed" : conversationPlacement}
                 anchor={floatingAnchor}
-                slotElement={fullViewSlotElement}
-                onFloatingChange={handleFullViewFloatingChange}
+                slotElement={fullViewMode === "docked" ? dockSlotElement : fullViewSlotElement}
+                onFloatingChange={handleConversationPlacementChange}
                 onAnchorChange={handleFloatingAnchorChange}
                 onOpenConversation={handleOpenFullViewConversation}
+                workbench={workbenchControls}
               >
                 <ResizablePanelGroup
                   orientation="vertical"

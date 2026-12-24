@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button.js";
 import { cn } from "@/components/lib/utils.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PanelNotice } from "@/panel-kit/index.js";
+import type { LibraryPageProps } from "./contract.js";
 import { LibraryDocumentDetail } from "./LibraryDocumentDetail.js";
 import { LibraryDocumentFilterBar } from "./LibraryDocumentFilterBar.js";
 import { LibraryDocumentList } from "./LibraryDocumentList.js";
@@ -30,6 +31,7 @@ export function LibraryDocumentsTab({
   onSelect,
   onOpenModels,
   onOpenOriginal,
+  renderAiChanges,
 }: {
   active: boolean;
   overview: LibraryOverview;
@@ -41,6 +43,7 @@ export function LibraryDocumentsTab({
   onSelect: (id: string | null) => void;
   onOpenModels: () => void;
   onOpenOriginal: (target: LibraryOriginalTarget) => void;
+  renderAiChanges: LibraryPageProps["renderAiChanges"];
 }) {
   const { intl } = useMcodeIntl();
   const documents = useLibraryDocuments(filters, active);
@@ -112,6 +115,7 @@ export function LibraryDocumentsTab({
           onBack={() => onSelect(null)}
           onOpenModels={onOpenModels}
           onOpenOriginal={onOpenOriginal}
+          renderAiChanges={renderAiChanges}
         />
       ) : (
         <div className="hidden min-h-0 min-w-0 flex-1 flex-col @3xl/library:flex">

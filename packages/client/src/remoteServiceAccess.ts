@@ -63,6 +63,8 @@ import {
   IMemoryService,
   IFavoritesService,
   ILibraryAnswerService,
+  IAssistantDocumentsService,
+  IDocumentAssistantService,
   ILibraryService,
   IOutputStyleService,
   ISettingsSyncService,
@@ -150,6 +152,8 @@ export class RemoteServiceAccess implements IServiceAccessor {
   readonly favoritesService: IFavoritesService;
   readonly libraryService: ILibraryService;
   readonly libraryAnswerService: ILibraryAnswerService;
+  readonly documentAssistantService: IDocumentAssistantService;
+  readonly assistantDocumentsService: IAssistantDocumentsService;
   readonly connectorsService: IConnectorsService;
   readonly inboxService: IInboxService;
   readonly inboxSettingsService: IInboxSettingsService;
@@ -398,6 +402,12 @@ export class RemoteServiceAccess implements IServiceAccessor {
     );
     this.libraryAnswerService = ProxyChannel.toService<ILibraryAnswerService>(
       channelClient.getChannel(ILibraryAnswerService.channelName),
+    );
+    this.documentAssistantService = ProxyChannel.toService<IDocumentAssistantService>(
+      channelClient.getChannel(IDocumentAssistantService.channelName),
+    );
+    this.assistantDocumentsService = ProxyChannel.toService<IAssistantDocumentsService>(
+      channelClient.getChannel(IAssistantDocumentsService.channelName),
     );
     this.connectorsService = ProxyChannel.toService<IConnectorsService>(
       channelClient.getChannel(IConnectorsService.channelName),

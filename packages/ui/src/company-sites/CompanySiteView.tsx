@@ -1,14 +1,7 @@
 import { useState } from "react";
-import {
-  ExternalLinkIcon,
-  LoaderCircleIcon,
-  RefreshCwIcon,
-  TriangleAlertIcon,
-  XIcon,
-} from "lucide-react";
+import { LoaderCircleIcon, XIcon } from "lucide-react";
 import { COMPANY_SITES_PARTITION } from "@mcode/shared";
 import {
-  TID_COMPANY_SITE_FAILURE,
   TID_COMPANY_SITE_NARROW_HINT,
   TID_COMPANY_SITE_VIEW,
   TID_COMPANY_SITE_WEBVIEW,
@@ -19,18 +12,13 @@ import { Button } from "@/components/ui/button.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PanelIconButton } from "@/panel-kit/index.js";
+import { useReportCompanySitePage } from "./companySitePages.js";
 import type { CompanySitePageChange, CompanySiteSidePaneTab } from "./contract.js";
+import { CompanySiteFailureState } from "./CompanySiteFailureState.js";
 import { CompanySiteToolbar } from "./CompanySiteToolbar.js";
 import { useCompanySiteLinks } from "./links.js";
-import { useCompanySiteGuest, type CompanySiteFailure } from "./useCompanySiteGuest.js";
+import { useCompanySiteGuest } from "./useCompanySiteGuest.js";
 import { usePopupPermissionPrompts } from "./usePopupPermissionPrompts.js";
-
-const FAILURE_TITLE: Record<CompanySiteFailure["kind"], string> = {
-  load: "companySites.failure.load",
-  certificate: "companySites.failure.certificate",
-  empty: "companySites.failure.empty",
-  crashed: "companySites.failure.crashed",
-};
 
 /** 右侧面板里的公司网址页面。 */
 export function CompanySiteView({
@@ -40,6 +28,8 @@ export function CompanySiteView({
   onDownloadOnly,
   onReveal,
   onExpand,
+  onOpenWorkbench,
+  changedByAi = false,
 }: {
   tab: CompanySiteSidePaneTab;
   isVisible: boolean;
@@ -50,6 +40,10 @@ export function CompanySiteView({
   onReveal: (tabId: string) => void;
   /** 把面板展开到能放下登录框；已经展开时不传。 */
   onExpand?: () => void;
+  /** “放大编辑”：进公司文档助手的工作台；没有文档助手或已经在里面时不传。 */
+  onOpenWorkbench?: () => void;
+  /** AI 改过正在显示的这一篇，网页还没有刷新。 */
+  changedByAi?: boolean;
 }) {
   const { intl } = useMcodeIntl();
   const text = (id: string) => intl.formatMessage({ id });
@@ -68,7 +62,8 @@ export function CompanySiteView({
     guestWebContentsId: guest.state.webContentsId,
     onReveal: () => onReveal(tab.id),
   });
-  const { url, signingIn, failure } = guest.state;
+  const { url, signingIn, loadedAt, failure } = guest.state;
+  useReportCompanySitePage(tab.id, { url: signingIn || !url ? null : url, loadedAt }, guest.reload);
   // 登录页的网址是一次性的，在系统浏览器里要从原来的网址重新登录。
   const openExternal = () =>
     platform.openExternal(signingIn || !url ? (tab.pageUrl ?? tab.initialUrl) : url);
@@ -88,6 +83,8 @@ export function CompanySiteView({
         onGoForward={guest.goForward}
         onReload={guest.reload}
         onOpenExternal={openExternal}
+        onOpenWorkbench={onOpenWorkbench}
+        changedByAi={changedByAi}
       />
       {signingIn && !failure && !hintDismissed ? (
         <div
@@ -147,44 +144,6 @@ export function CompanySiteView({
           className={cn("h-full w-full", failure ? "hidden" : "inline-flex", !url && "invisible")}
           style={{ backgroundColor: "#fff" }}
         />
-      </div>
-    </div>
-  );
-}
-
-function CompanySiteFailureState({
-  failure,
-  onRetry,
-  onOpenExternal,
-}: {
-  failure: CompanySiteFailure;
-  onRetry: () => void;
-  onOpenExternal: () => void;
-}) {
-  const { intl } = useMcodeIntl();
-  return (
-    <div
-      className="absolute inset-0 z-10 flex items-center justify-center bg-background px-6"
-      data-testid={TID_COMPANY_SITE_FAILURE}
-    >
-      <div className="flex max-w-sm flex-col items-center gap-2 pb-10 text-center">
-        <TriangleAlertIcon className="mb-2 size-6 text-warning" aria-hidden="true" />
-        <h3 className="text-ui-base font-medium text-foreground">
-          {intl.formatMessage({ id: FAILURE_TITLE[failure.kind] })}
-        </h3>
-        {"detail" in failure && failure.detail ? (
-          <p className="font-mono text-ui-sm break-all text-foreground-subtle">{failure.detail}</p>
-        ) : null}
-        <div className="mt-3 flex flex-wrap justify-center gap-2">
-          <Button type="button" variant="outline" size="lg" onClick={onRetry}>
-            <RefreshCwIcon />
-            {intl.formatMessage({ id: "common.retry" })}
-          </Button>
-          <Button type="button" variant="outline" size="lg" onClick={onOpenExternal}>
-            <ExternalLinkIcon />
-            {intl.formatMessage({ id: "companySites.openExternal" })}
-          </Button>
-        </div>
       </div>
     </div>
   );

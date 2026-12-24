@@ -7,12 +7,12 @@ import { toast } from "@/components/ui/toast.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
-import { logger } from "@/logger.js";
 import { PanelIconButton } from "@/panel-kit/index.js";
 import { SettingsGroupCard, SettingsRow } from "@/settings/SettingsPageParts.js";
 import { CompanySiteForm } from "./CompanySiteForm.js";
 import { displayCompanySiteUrl } from "./companySitePage.js";
 import type { CompanySiteDraft, SaveCompanySiteResult } from "./contract.js";
+import { useCompanySitesSignOut } from "./useCompanySitesSignOut.js";
 import { useSavedCompanySites } from "./useSavedCompanySites.js";
 import { NEW_SITE, useSiteEditing } from "./useSiteEditing.js";
 
@@ -120,8 +120,8 @@ function SavedSiteRow({
 
 function SignOutRow() {
   const { intl } = useMcodeIntl();
-  const platform = usePlatform();
   const confirm = useConfirmDialog();
+  const signOutOfSites = useCompanySitesSignOut();
   const [pending, setPending] = useState(false);
   const text = (id: string) => intl.formatMessage({ id: `companySites.signOut.${id}` });
 
@@ -134,14 +134,8 @@ function SignOutRow() {
     });
     if (!confirmed) return;
     setPending(true);
-    const result = await platform.clearCompanySites?.().catch((error: unknown) => {
-      logger.warn("[company-sites] 退出登录失败", {
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return null;
-    });
+    await signOutOfSites();
     setPending(false);
-    toast(text(result?.success ? "done" : "failed"), result?.success ? {} : { variant: "warning" });
   };
 
   return (

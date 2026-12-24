@@ -2164,6 +2164,7 @@ modules:
     publicEntrypoints:
       - packages/services/src/library-parse/index.ts
       - packages/services/src/library-parse/contract.ts
+      - packages/services/src/library-parse/tableShape.ts
       - packages/services/src/library-parse/worker.ts
     layers:
       adapters: .
@@ -2184,6 +2185,7 @@ modules:
       - packages/services/src/library/contract.ts
       - packages/services/src/library/catalog.ts
       - packages/services/src/library/remote.ts
+      - packages/services/src/library/tableQuery.ts
     layers:
       adapters: .
     owner: library
@@ -2224,6 +2226,84 @@ modules:
     layers:
       adapters: .
     owner: library
+  # 公司文档助手（docs/document-assistant/2026-12-23-document-assistant-spec.md）：共享类型、任务服务、工作台
+  - id: document-assistant-shared
+    roots:
+      - packages/shared/src/document-assistant
+    managed: true
+    requires:
+      - connectors-shared
+      - library-shared
+    publicEntrypoints:
+      - packages/shared/src/document-assistant/index.ts
+      - packages/shared/src/document-assistant/contract.ts
+    layers:
+      contract: .
+    owner: document-assistant
+  - id: document-assistant
+    roots:
+      - packages/services/src/document-assistant
+    managed: true
+    requires:
+      - connectors-service
+      - connectors-shared
+      - document-assistant-shared
+      - library-parse
+      - library-service
+      - library-shared
+      - private-model
+      - services
+      - shared
+      - sqlite-migrations
+    publicEntrypoints:
+      - packages/services/src/document-assistant/index.ts
+      - packages/services/src/document-assistant/contract.ts
+      - packages/services/src/document-assistant/documentsContract.ts
+    layers:
+      adapters: .
+    owner: document-assistant
+  - id: document-workbench-ui
+    roots:
+      - packages/ui/src/document-workbench
+    managed: true
+    requires:
+      - connectors-service
+      - connectors-shared
+      - connectors-ui
+      - document-assistant
+      - document-assistant-shared
+      - library-service
+      - library-shared
+      - library-ui
+      - panel-kit
+      - services
+      - shared
+      - side-pane-full-view
+      - ui
+    publicEntrypoints:
+      - packages/ui/src/document-workbench/index.ts
+      - packages/ui/src/document-workbench/contract.ts
+    layers:
+      adapters: .
+    owner: document-assistant
+  # 公司文档助手工作台的外框：把文档列表、公司网址和会话摆在一起，接到 App 和 app-shell
+  - id: document-workbench-frame
+    roots:
+      - packages/ui/src/document-workbench-frame
+    managed: true
+    requires:
+      - company-sites-ui
+      - document-workbench-ui
+      - panel-kit
+      - shared
+      - side-pane-full-view
+      - ui
+    publicEntrypoints:
+      - packages/ui/src/document-workbench-frame/index.ts
+      - packages/ui/src/document-workbench-frame/contract.ts
+    layers:
+      adapters: .
+    owner: document-assistant
   # panel-kit：资料库、连接、收件箱共用的小组件和读取方式
   - id: panel-kit
     roots:
@@ -2298,6 +2378,8 @@ modules:
     managed: true
     requires:
       - connectors-shared
+      - document-assistant-shared
+      - library-parse
       - library-shared
       - library-service
       - services
@@ -2308,6 +2390,9 @@ modules:
       - packages/services/src/connectors/contract.ts
       - packages/services/src/connectors/driver.ts
       - packages/services/src/connectors/driverKit.ts
+      - packages/services/src/connectors/editing.ts
+      - packages/services/src/connectors/editingData.ts
+      - packages/services/src/connectors/gridRows.ts
       - packages/services/src/connectors/messages.ts
     layers:
       adapters: .
@@ -2318,6 +2403,7 @@ modules:
     managed: true
     requires:
       - connectors-shared
+      - document-assistant-shared
       - connectors-service
       - library-shared
       - library-service
@@ -2335,6 +2421,7 @@ modules:
     managed: true
     requires:
       - connectors-shared
+      - document-assistant-shared
       - connectors-service
       - library-shared
       - library-service

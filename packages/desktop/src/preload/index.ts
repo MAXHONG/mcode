@@ -926,8 +926,11 @@ contextBridge.exposeInMainWorld("zcode", {
   /** 截取当前窗口，用于错误反馈携带现场画面 */
   captureWindowScreenshot: () => ipcRenderer.invoke(PlatformChannels.CaptureWindowScreenshot),
   // CDP-on-guest pivot：`<webview>` guest dom-ready 后上报 webContentsId 给 main attach。
-  browserViewLoadUrl: (payload: { webContentsId: number; url: string }): Promise<void> =>
-    ipcRenderer.invoke(PlatformChannels.BrowserViewLoadUrl, payload),
+  browserViewLoadUrl: (payload: {
+    webContentsId: number;
+    url: string;
+    signIn?: boolean;
+  }): Promise<void> => ipcRenderer.invoke(PlatformChannels.BrowserViewLoadUrl, payload),
   resolveBrowserPreviewSource: (url: string): Promise<string | null> =>
     ipcRenderer.invoke(PlatformChannels.BrowserPreviewSourceUrl, url),
   browserViewAttachGuest: (payload: {

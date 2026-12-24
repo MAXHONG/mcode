@@ -68,7 +68,7 @@ export async function readTables(
  * 开了高级权限时，平台只返回这个人能看到的表、列和记录，不说明少了什么。除了所有者和管理员，
  * 都不能当成读全了；查不到角色时同样处理，不让统计给出偏小却说“以此为准”的数字。
  */
-async function isVisibilityLimited(
+export async function isVisibilityLimited(
   call: CallTool,
   baseId: string,
   options: CallOptions,

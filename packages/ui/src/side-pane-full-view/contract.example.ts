@@ -4,6 +4,7 @@
 import type {
   SidePaneFullViewController,
   SidePaneFullViewHostMode,
+  SidePaneFullViewTier,
 } from "@/side-pane-full-view/contract.js";
 
 export function exampleSidePaneFullView(controller: SidePaneFullViewController): {
@@ -17,4 +18,15 @@ export function exampleSidePaneFullView(controller: SidePaneFullViewController):
     mode: !fullView ? "normal" : fullView.surface === "conversation" ? "conversation" : "floating",
     sidebarVisible: (isSidebarVisible) => isSidebarVisible && fullView === null,
   };
+}
+
+/**
+ * 能停靠的地方（文档助手工作台）：写入时带上宽度档位，放不下时记录不变；
+ * 现在是停靠还是浮动用 `resolveSidePaneFullViewPlacement(fullView, tier)` 推，不直接读 `floating`。
+ */
+export function exampleDockConversation(
+  controller: SidePaneFullViewController,
+  tier: SidePaneFullViewTier,
+): void {
+  controller.setPlacement("docked", tier);
 }

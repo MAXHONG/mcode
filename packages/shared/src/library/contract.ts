@@ -30,6 +30,8 @@ export type LibraryIssueCode =
   | "model-auth"
   | "model-failed"
   | "model-rate-limited"
+  /** 模型账户没有余额或套餐用完：等多久都没有用，要充值或换模型。 */
+  | "model-no-balance"
   | "model-timeout"
   | "invalid-output"
   | "file-not-found"

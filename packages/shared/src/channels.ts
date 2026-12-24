@@ -219,6 +219,10 @@ export const ServiceChannels = {
   InboxAgents: "inbox-agents",
   /** 资料库问答 */
   LibraryAnswers: "library-answers",
+  /** 公司文档助手：对话、计划、修改和退回 */
+  DocumentAssistant: "document-assistant",
+  /** 公司文档助手的文档列表、最近打开，和网页对应哪篇文档 */
+  DocumentAssistantDocuments: "document-assistant-documents",
   /** OutputStyle 管理服务 */
   OutputStyle: "output-style",
   /** 首次启动设置同步服务 */

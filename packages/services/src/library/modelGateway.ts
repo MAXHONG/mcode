@@ -37,7 +37,5 @@ export function createLibraryModelGateway(deps: LibraryModelGatewayDeps): Librar
 }
 
 function chosenModel(settings: LibrarySettings, purpose: Purpose): LibraryModelRef | null {
-  return purpose === "answer"
-    ? (settings.answerModel ?? settings.readerModel)
-    : settings.readerModel;
+  return purpose === "read" ? settings.readerModel : (settings.answerModel ?? settings.readerModel);
 }

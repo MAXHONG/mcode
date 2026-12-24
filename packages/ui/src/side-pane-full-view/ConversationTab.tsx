@@ -1,4 +1,4 @@
-import { MessageCircleIcon } from "lucide-react";
+import { MessageCircleIcon, type LucideIcon } from "lucide-react";
 import { TID_SIDE_PANE_FULL_VIEW_CONVERSATION_TAB } from "@mcode/shared/test-ids";
 import { cn } from "@/components/lib/utils.js";
 import { TabsTrigger } from "@/components/ui/tabs.js";
@@ -9,9 +9,11 @@ export const SIDE_PANE_FULL_VIEW_CONVERSATION_TAB_VALUE = "__side-pane-full-view
 export function SidePaneFullViewConversationTab({
   title,
   isActive,
+  icon: Icon = MessageCircleIcon,
 }: {
   title: string;
   isActive: boolean;
+  icon?: LucideIcon;
 }) {
   return (
     <TabsTrigger value={SIDE_PANE_FULL_VIEW_CONVERSATION_TAB_VALUE} asChild>
@@ -32,7 +34,7 @@ export function SidePaneFullViewConversationTab({
           "[app-region:no-drag]",
         )}
       >
-        <MessageCircleIcon className="size-4 shrink-0" aria-hidden="true" />
+        <Icon className="size-4 shrink-0" aria-hidden="true" />
         {/* 末尾留出渐隐区，短标题不被遮罩削淡；溢出的文字直接淡出而非省略号。 */}
         <span className="-mr-2 min-w-0 overflow-hidden whitespace-nowrap pr-6 [mask-image:linear-gradient(to_right,black_calc(100%_-_24px),transparent)]">
           {title}

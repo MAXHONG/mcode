@@ -19,6 +19,12 @@ export const MESSAGES_GRANT = "messages";
 /** 以本人名义发送。钉钉不单独授权，和收消息是同一次登录；这里记的是用户在 Mcode 里同意过。 */
 export const SEND_GRANT = "send";
 
+/**
+ * 修改文档。钉钉不单独授权，读文档的那一次同意已经包含修改；这里记的是用户在 Mcode 里也同意过，
+ * 没有记的一律不发写请求。
+ */
+export const EDIT_GRANT = "edit";
+
 const messagesSchema = z.object({
   /** dws 用它选择身份：corpId:userId。 */
   profile: z.string().min(1),
@@ -29,11 +35,16 @@ const messagesSchema = z.object({
 });
 export type MessagesEntry = z.infer<typeof messagesSchema>;
 
-const sendSchema = z.object({ agreedAt: z.number() });
-export type SendEntry = z.infer<typeof sendSchema>;
+/** 只在 Mcode 里记着的同意：发送消息、修改文档。 */
+const agreementSchema = z.object({ agreedAt: z.number() });
+export type Agreement = z.infer<typeof agreementSchema>;
 
 export function agreedToSend(secrets: ConnectorSecrets): boolean {
-  return sendSchema.safeParse(secrets[SEND_GRANT]).success;
+  return agreementSchema.safeParse(secrets[SEND_GRANT]).success;
+}
+
+export function agreedToEdit(secrets: ConnectorSecrets): boolean {
+  return agreementSchema.safeParse(secrets[EDIT_GRANT]).success;
 }
 
 export function readMessagesEntry(secrets: ConnectorSecrets): MessagesEntry | null {
@@ -74,8 +85,10 @@ export function readCredential(
 
 export function grantStates(secrets: ConnectorSecrets): ConnectorGrantState[] {
   const messages = readMessagesEntry(secrets) !== null;
+  const documents = readCredential(secrets, "doc") !== null;
   return [
     ...GRANT_SERVICES.map((id) => ({ id, held: readCredential(secrets, id) !== null })),
+    { id: EDIT_GRANT, held: documents && agreedToEdit(secrets) },
     { id: MESSAGES_GRANT, held: messages },
     { id: SEND_GRANT, held: messages && agreedToSend(secrets) },
   ].map(({ id, held }) => ({ id, state: held ? "granted" : "missing" }));

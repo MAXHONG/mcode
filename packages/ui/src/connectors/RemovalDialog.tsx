@@ -9,9 +9,12 @@ import type {
 import {
   TID_CONNECTIONS_REMOVAL_CHOICE,
   TID_CONNECTIONS_REMOVAL_CONFIRM,
+  TID_CONNECTIONS_REMOVAL_SITES,
   testId,
 } from "@mcode/shared/test-ids";
+import { useCompanySitesSignOut } from "@/company-sites/index.js";
 import { Button } from "@/components/ui/button.js";
+import { Checkbox } from "@/components/ui/checkbox.js";
 import {
   DialogDescription,
   DialogFooter,
@@ -25,6 +28,7 @@ import { useConnections, usePending } from "./connectionsController.js";
 import { connectorIssueText, reportConnectorFailure } from "./connectorErrors.js";
 import { useConnectorFormats } from "./connectorText.js";
 import { DialogScroll } from "./DialogScroll.js";
+import { useSignsInInApp } from "./useSignsInInApp.js";
 import { WaitingText } from "./WaitingText.js";
 
 /** 停止同步一个来源，或移除整个账号（source 为 null）。先读数量，再让用户决定文档怎么处理。 */
@@ -37,10 +41,13 @@ export function RemovalDialog({
 }) {
   const { intl } = useMcodeIntl();
   const { overview, close, run } = useConnections();
-  const connector = overview.connectors.find((item) => item.id === account.connectorId);
+  const connector = overview.connectors.find((item) => item.id === account.connectorId) ?? null;
   const [pending, track] = usePending();
   const { preview, issue, reload } = useRemovalPreview(source?.id ?? null, account.id);
   const [documents, setDocuments] = useState<ConnectorDocumentDisposal>("remove");
+  const signsInInApp = useSignsInInApp(connector) && source === null;
+  const [withSites, setWithSites] = useState(true);
+  const signOutOfSites = useCompanySitesSignOut();
   const kind = source ? "source" : "account";
   const text = (id: string) =>
     intl.formatMessage(
@@ -54,7 +61,9 @@ export function RemovalDialog({
         ? service.editSource({ kind: "remove", sourceId: source.id, documents })
         : service.editAccount({ kind: "remove", accountId: account.id, documents }),
     );
-    if (done) close();
+    if (!done) return;
+    if (signsInInApp && withSites) await signOutOfSites();
+    close();
   };
 
   return (
@@ -91,6 +100,25 @@ export function RemovalDialog({
         )}
         {source === null && connector?.capabilities.messages ? (
           <p className="text-ui-sm text-foreground-subtle">{text("messages")}</p>
+        ) : null}
+        {signsInInApp ? (
+          <label className="flex items-start gap-3">
+            <Checkbox
+              checked={withSites}
+              disabled={pending}
+              className="mt-1"
+              data-testid={TID_CONNECTIONS_REMOVAL_SITES}
+              onCheckedChange={(checked) => setWithSites(checked === true)}
+            />
+            <span className="min-w-0 flex-1">
+              <span className="block text-ui-base text-foreground">
+                {intl.formatMessage({ id: "connections.signOut.sites" })}
+              </span>
+              <span className="mt-0.5 block text-ui-sm text-foreground-subtle">
+                {intl.formatMessage({ id: "connections.signOut.sitesDescription" })}
+              </span>
+            </span>
+          </label>
         ) : null}
       </DialogScroll>
       <DialogFooter>

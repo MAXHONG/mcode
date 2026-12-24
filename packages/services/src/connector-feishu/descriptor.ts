@@ -9,7 +9,7 @@ export function feishuDescriptor(options: FeishuDriverOptions): ConnectorDescrip
     title: { "zh-CN": "飞书", "en-US": "Feishu / Lark" },
     icon: "feishu",
     capabilities: {
-      documents: { listing: "complete", changes: "poll", search: true },
+      documents: { listing: "complete", changes: "poll", search: true, editing: true },
       messages: {
         receive: "poll",
         pollSeconds: { active: 60, idle: 300 },
@@ -26,9 +26,9 @@ export function feishuDescriptor(options: FeishuDriverOptions): ConnectorDescrip
     },
     identity: "user",
     approval: {
-      "zh-CN": "本人扫码同意；企业开启了应用审核时，还要等管理员通过。",
+      "zh-CN": "你在飞书官方页面登录或扫码后自己同意；企业开启了应用审核时，还要等管理员通过。",
       "en-US":
-        "You approve it by scanning a code. If your organization reviews apps, an administrator must approve it too.",
+        "You sign in or scan a code on Feishu's official page and approve it yourself. If your organization reviews apps, an administrator must approve it too.",
     },
     limits: {
       "zh-CN": "飞书基础版每月的接口次数有限，由整个企业的自建应用共用；用完后要等到下个月 1 日。",
@@ -38,15 +38,15 @@ export function feishuDescriptor(options: FeishuDriverOptions): ConnectorDescrip
     notices: [
       {
         "zh-CN":
-          "第一次连接要扫两次码：先在飞书创建一个只属于你的应用，再授权它做你勾选的事。以后增加勾选的项目也一样。",
+          "第一次连接要同意两次：先在飞书创建一个只属于你的应用，再授权它做你勾选的事。以后增加勾选的项目也一样。",
         "en-US":
-          "The first connection takes two scans: one creates a Feishu app that belongs only to you, the other lets it do what you ticked. Adding more later works the same way.",
+          "The first connection takes two approvals: one creates a Feishu app that belongs only to you, the other lets it do what you ticked. Adding more later works the same way.",
       },
       {
         "zh-CN":
-          "只申请你勾选的权限。没有勾选“消息”就不读取消息；没有勾选“发送消息”就不能发。飞书里的文档不会被修改。",
+          "只申请你勾选的权限。没有勾选“消息”就不读取消息；没有勾选“发送消息”就不能发。平时只读取文档；勾选了“修改文档”，也要等你同意某一次计划，才按计划修改那几份。",
         "en-US":
-          "Only the permissions you tick are requested. Messages are not read unless you tick Messages, and nothing can be sent unless you tick Send messages. Documents in Feishu are never changed.",
+          "Only the permissions you tick are requested. Messages are not read unless you tick Messages, and nothing can be sent unless you tick Send messages. Documents are normally only read. Even with Edit documents ticked, only the ones in a plan you have approved are changed, as that plan says.",
       },
       {
         "zh-CN":
@@ -60,9 +60,10 @@ export function feishuDescriptor(options: FeishuDriverOptions): ConnectorDescrip
           "Messages in restricted groups, and in groups that do not let apps read them, cannot be received. The conversation list says why.",
       },
       {
-        "zh-CN": "有的企业要管理员审核后才能以本人名义发消息；审核通过之前，其他功能照常使用。",
+        "zh-CN":
+          "有的企业要管理员审核后才能以本人名义发消息、修改文档；审核通过之前，其他功能照常使用。",
         "en-US":
-          "Some organizations require an administrator to approve sending messages as you. Everything else works in the meantime.",
+          "Some organizations require an administrator to approve sending messages or editing documents as you. Everything else works in the meantime.",
       },
       {
         "zh-CN":
@@ -92,6 +93,7 @@ export function feishuDescriptor(options: FeishuDriverOptions): ConnectorDescrip
     verified: false,
     grants: GRANTS,
     loginHosts: loginHostsOf(options),
+    signInInApp: true,
     syncIntervalMinutes: 120,
   };
 }
@@ -106,6 +108,27 @@ const GRANTS: Array<ConnectorGrant & { id: GrantId }> = [
         "Read the knowledge bases, docs, sheets, bases and files that you already have permission to view.",
     },
     feature: "documents",
+    required: true,
+  },
+  {
+    id: "edit",
+    title: { "zh-CN": "修改文档", "en-US": "Edit documents" },
+    description: {
+      "zh-CN": "以你的名义，按你同意的计划修改文档、电子表格和多维表格。",
+      "en-US": "Change docs, sheets and bases as you, following a plan you approve.",
+    },
+    feature: "edit",
+    required: true,
+  },
+  {
+    id: "comments",
+    title: { "zh-CN": "评论", "en-US": "Comments" },
+    description: {
+      "zh-CN": "读取文档和电子表格里的评论，按你同意的计划回复、标成已解决。",
+      "en-US":
+        "Read comments on docs and sheets, and reply to or resolve them following a plan you approve.",
+    },
+    feature: "comments",
     required: true,
   },
   {

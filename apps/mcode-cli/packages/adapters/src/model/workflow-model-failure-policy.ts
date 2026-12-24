@@ -276,6 +276,22 @@ export function inspectWorkflowModelFailure(
   return inspection;
 }
 
+/** 欠费：只有主对话和 workflow 之外的调用方要分开说，策略表照旧按不认识的业务码处理。 */
+const OVERDUE_PROVIDER_CODE = "1113";
+
+/** 欠费、套餐或额度用完：充值或换模型才有用，等一会儿再试没有用。和策略表读同一份业务码。 */
+export function isModelBalanceExhausted(error: unknown): boolean {
+  const found =
+    readAdapterError(error) ?? readAdapterError((error as { cause?: unknown } | undefined)?.cause);
+  if (found === undefined) return false;
+  const providerCode = codeValue(found.context.providerCode);
+  return (
+    found.context.statusCode === 402 ||
+    (providerCode !== undefined &&
+      (providerCode === OVERDUE_PROVIDER_CODE || WORKFLOW_QUOTA_PROVIDER_CODES.has(providerCode)))
+  );
+}
+
 function readAdapterError(
   error: unknown,
 ): { context: Record<string, unknown>; code: string; message: string } | undefined {

@@ -6,6 +6,7 @@ export const connectorFeishuModule = {
   id: "connector-feishu",
   requires: [
     "connectors-shared",
+    "document-assistant-shared",
     "connectors-service",
     "library-shared",
     "library-service",

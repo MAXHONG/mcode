@@ -12,7 +12,7 @@ const BUILT_IN_PARENT_DOMAINS = ["feishu.cn", "larksuite.com", "larkoffice.com"]
 
 /**
  * 这些域名下的官方主机：登录、授权、开放平台、应用目录和官网，不属于某家企业。
- * 登录和授权只在系统浏览器里进行，不能因为域名相同就当成公司网址。
+ * 登录和授权由连接账号的流程打开，不能因为域名相同就当成公司网址。
  */
 const OFFICIAL_HOST_LABELS = new Set([
   "accounts",

@@ -72,7 +72,8 @@ export interface ConnectorIssue {
   retryAt?: number;
 }
 
-export type ConnectorFeature = "documents" | "messages" | "send";
+/** edit：修改文档；comments：读评论、回复评论。都不包含读正文，读正文归 documents。 */
+export type ConnectorFeature = "documents" | "messages" | "send" | "edit" | "comments";
 
 /** 用户可以单独授权的一项。 */
 export interface ConnectorGrant {
@@ -91,6 +92,8 @@ export interface ConnectorCapabilities {
     changes: "poll" | "push";
     /** 提问时能用平台自己的搜索；会把检索词发给平台，核心据此在连接前说明。 */
     search?: true;
+    /** 能用在公司文档助手里：打开、修改、处理评论。没有这一项的只能同步和读取。 */
+    editing?: true;
   } | null;
   messages: {
     receive: "poll" | "push";
@@ -121,6 +124,11 @@ export interface ConnectorDescriptor {
   grants: ConnectorGrant[];
   /** 登录和授权只打开这些域名（含子域名）的 https 页面。 */
   loginHosts: string[];
+  /**
+   * 桌面版可以把官方登录页直接显示在登录窗口里，和公司网址共用一份登录。
+   * 只给内置的连接器：插件的 loginHosts 是它自己写的，它的登录链接只用系统浏览器打开。
+   */
+  signInInApp?: true;
   /** 后台隔多少分钟重新列一次目录；不填按 60 分钟。 */
   syncIntervalMinutes?: number;
 }

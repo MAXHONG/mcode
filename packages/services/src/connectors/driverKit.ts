@@ -1,9 +1,10 @@
 import { isIP } from "node:net";
 import { ConnectorError } from "@mcode/shared";
+import type { EditPlaceNow } from "./editingData.js";
 
 export { untilAborted } from "./abort.js";
 
-/** 驱动共用的小工具：限速、读取响应、下载附件、生成表格。都不认识具体产品。 */
+/** 驱动共用的小工具：限速、读取响应、下载附件、生成表格、核对删除。都不认识具体产品。 */
 
 export type RequestPriority = "interactive" | "background";
 
@@ -237,4 +238,26 @@ function dateFormatter(timeZone: string): Intl.DateTimeFormat {
   } catch {
     return new Intl.DateTimeFormat("en-CA", { ...options, timeZone: "Asia/Shanghai" });
   }
+}
+
+/** 官方说明：写完马上读，可能还是写之前的样子，隔一会儿再读。 */
+const READ_AGAIN_MS = [250, 500, 1_000, 2_000];
+
+/**
+ * 核对按行号、序号删的几处。平台说删了（removed）、读几次都还在，删掉的就是别的：比对完到平台动手之间，
+ * 有人在前面插了内容。
+ */
+export async function settledRemoval(
+  removed: boolean,
+  wait: (ms: number) => Promise<void>,
+  read: () => Promise<EditPlaceNow[]>,
+): Promise<EditPlaceNow[]> {
+  let places = await read();
+  if (!removed) return places;
+  for (const waitMs of READ_AGAIN_MS) {
+    if (places.every(({ state }) => state !== "as-before")) return places;
+    await wait(waitMs);
+    places = await read();
+  }
+  return places.map((now) => (now.state === "as-before" ? { state: "unclear" } : now));
 }

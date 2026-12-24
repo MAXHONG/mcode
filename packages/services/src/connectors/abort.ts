@@ -1,10 +1,20 @@
-/** 对方不响应 signal 时，取消后也立即返回，不等它结束。 */
-export function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+/**
+ * 对方不响应 signal 时，取消后也立即返回，不等它结束。graceMs 是取消后再给对方多少时间自己收尾：写请求可能
+ * 已经发出去了，只有它知道结果。
+ */
+export function untilAborted<T>(work: Promise<T>, signal: AbortSignal, graceMs = 0): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const abort = () => reject(signal.reason);
+    let timer: NodeJS.Timeout | undefined;
+    const abort = () => {
+      if (graceMs === 0) reject(signal.reason);
+      else timer = setTimeout(() => reject(signal.reason), graceMs);
+    };
     if (signal.aborted) abort();
     else signal.addEventListener("abort", abort, { once: true });
-    void work.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+    void work.then(resolve, reject).finally(() => {
+      signal.removeEventListener("abort", abort);
+      clearTimeout(timer);
+    });
   });
 }
 

@@ -6,6 +6,8 @@ export const connectorsServiceModule = {
   id: "connectors-service",
   requires: [
     "connectors-shared",
+    "document-assistant-shared",
+    "library-parse",
     "library-shared",
     "library-service",
     "services",
@@ -13,5 +15,14 @@ export const connectorsServiceModule = {
     "sqlite-migrations",
   ],
   provides: ["connectors-service"],
-  publicEntrypoints: ["index.ts", "contract.ts", "driver.ts", "driverKit.ts", "messages.ts"],
+  publicEntrypoints: [
+    "index.ts",
+    "contract.ts",
+    "driver.ts",
+    "driverKit.ts",
+    "editing.ts",
+    "editingData.ts",
+    "gridRows.ts",
+    "messages.ts",
+  ],
 } as const;

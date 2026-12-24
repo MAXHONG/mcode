@@ -110,6 +110,7 @@ function ConnectorFacts({ connector }: { connector: ConnectorDescriptor }) {
             <p>{message(`listing.${documents.listing}`)}</p>
             {/* 定时检查的说明带着具体间隔，由服务写在“注意”里。 */}
             {documents.changes === "push" ? <p>{message("changes.push")}</p> : null}
+            {documents.editing ? <p>{message("editing.yes")}</p> : null}
           </Fact>
         ) : null}
         {messages ? (

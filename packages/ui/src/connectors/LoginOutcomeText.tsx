@@ -18,7 +18,7 @@ const PARTIAL_ISSUES: Partial<Record<ConnectorIssueCode, string>> = {
 };
 
 /**
- * 登录成功后要说的话：消息去哪里看、少了哪些授权和原因、不能确认是谁、平台给的说明。都没有时不显示。
+ * 登录成功后要说的话：没有增加账号、消息去哪里看、少了哪些授权和原因、不能确认是谁、平台给的说明。都没有时不显示。
  */
 export function LoginOutcomeText({
   connector,
@@ -42,6 +42,7 @@ export function LoginOutcomeText({
   const partialIssue = outcome.issue ? PARTIAL_ISSUES[outcome.issue.code] : undefined;
   return (
     <>
+      {outcome.alreadyConnected ? <p className="mt-1">{text("login.alreadyConnected")}</p> : null}
       {outcome.openInbox ? <p className="mt-1">{text("login.messagesReady")}</p> : null}
       {reviewing.length > 0 ? <p className="mt-1">{text("grant.reviewing", reviewing)}</p> : null}
       {missing.length > 0 ? <p className="mt-1">{text("login.missingGrants", missing)}</p> : null}

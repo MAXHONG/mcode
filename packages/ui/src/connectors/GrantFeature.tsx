@@ -1,10 +1,5 @@
 import { useId, type ReactNode } from "react";
-import type {
-  ConnectorAccount,
-  ConnectorFeature,
-  ConnectorGrant,
-  ConnectorGrantState,
-} from "@mcode/shared";
+import type { ConnectorFeature, ConnectorGrant, ConnectorGrantState } from "@mcode/shared";
 import {
   TID_CONNECTIONS_GRANT,
   TID_CONNECTIONS_GRANT_FEATURE,
@@ -14,6 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PanelChip } from "@/panel-kit/index.js";
 import {
+  featureStateOf,
   grantsOf,
   grantStateOf,
   isActive,
@@ -43,7 +39,7 @@ export function GrantFeature({
   const grants = grantsOf(connector, feature);
   const active = grants.filter((grant) => isActive(choice, grant));
   const inUse = active.some((grant) => !chosen.has(grant.id));
-  const state = account ? featureState(account, grants) : null;
+  const state = account ? featureStateOf(account, grants) : null;
 
   return (
     <div className="px-3 py-2.5">
@@ -112,12 +108,12 @@ function FeatureDescription({
   const own = only && others.length === 0 ? text(only.description) : null;
 
   if (feature === "documents") return own ?? message("documentsDescription");
-  if (feature === "send") {
-    const notice = connector.capabilities.messages?.send?.notice;
+  if (feature !== "messages") {
+    const notice = feature === "send" ? connector.capabilities.messages?.send?.notice : undefined;
     return (
       <div className="flex flex-col gap-1">
         {own ? <p>{own}</p> : null}
-        <p>{message("sendDescription")}</p>
+        <p>{message(`${feature}Description`)}</p>
         {notice ? <p>{text(notice)}</p> : null}
       </div>
     );
@@ -194,14 +190,4 @@ function GrantStateChip({ state }: { state: GrantState | "required" | "optional"
       {intl.formatMessage({ id: `connections.grantState.${state}` })}
     </PanelChip>
   );
-}
-
-/** 一组里几项状态不同时，先说需要用户留意的；必须的没有拿到，这一组就还不能用。 */
-function featureState(account: ConnectorAccount, grants: readonly ConnectorGrant[]): GrantState {
-  const states = grants.map((grant) => grantStateOf(account, grant.id));
-  if (states.includes("expired")) return "expired";
-  if (grants.some((grant, index) => grant.required && states[index] === "missing")) {
-    return "missing";
-  }
-  return (["pending-review", "granted"] as const).find((s) => states.includes(s)) ?? "missing";
 }
