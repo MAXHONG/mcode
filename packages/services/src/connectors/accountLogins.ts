@@ -20,6 +20,7 @@ import {
   recordMessagesBlocked,
   requireAccount,
   resolveAccount,
+  setSourcesPending,
 } from "./accountStore.js";
 import type { CredentialVault } from "./credentialVault.js";
 import type { ConnectorsDatabase } from "./database.js";
@@ -31,7 +32,7 @@ import type {
   ConnectorSignInResult,
 } from "./driver.js";
 import { driverLogger, failureFields, toConnectorError } from "./failure.js";
-import { canReceive, isChosen, isGranted, omitsRequired, untriedInitial } from "./grants.js";
+import { canReceive, isChosen, isGranted, listingGrants, omitsRequired } from "./grants.js";
 import type { ChooseInitialSources } from "./initialSources.js";
 import { LoginFlow } from "./loginFlow.js";
 
@@ -59,8 +60,6 @@ interface StoredSignIn {
   unverified: boolean;
   /** 这次登录以前，从来没有选过同步文档。 */
   firstDocuments: boolean;
-  /** 这次登录以前还没有拿到过的、第一次连接就要的可选项，见 untriedInitial。 */
-  untried: ReadonlySet<string>;
 }
 
 /** 一次登录里已经存下来的部分。分几步授权的，每存一步更新一次。 */
@@ -299,7 +298,7 @@ export class AccountLogins {
     const { stored } = progress;
     const { key } = result.identity;
     const digest = key === null ? null : identityDigest(connectorId, key);
-    const { accountId, firstDocuments, untried } = await database.create((db) => {
+    const { accountId, firstDocuments } = await database.create((db) => {
       const now = Date.now();
       // 后面几步都归第一步认出来的那个账号。
       const known = stored?.accountId ?? input.accountId;
@@ -311,7 +310,6 @@ export class AccountLogins {
       return {
         accountId: id,
         firstDocuments: stored?.firstDocuments ?? !isChosen(descriptor, row, "documents"),
-        untried: stored?.untried ?? untriedInitial(descriptor, row),
       };
     });
     const offered = new Set(descriptor.grants.map((grant) => grant.id));
@@ -322,10 +320,15 @@ export class AccountLogins {
       grants: result.grants.filter((grant) => offered.has(grant.id)),
       messages: messagingGrants(descriptor, input.grants).length > 0,
     };
+    const asksListing = listingGrants(descriptor).some((id) => input.grants.includes(id));
     let revision = 0;
     const commit = async () => {
       await vault.merge(accountId, result.secrets);
-      revision = await database.create((db) => completeSignIn(db, accountId, login, Date.now()));
+      revision = await database.create((db) => {
+        // 和登录一起记下：后面几步没做完就退出程序的，以后接着授权时照样替他选知识库。
+        if (!stored && firstDocuments && asksListing) setSourcesPending(db, accountId, true);
+        return completeSignIn(db, accountId, login, Date.now());
+      });
     };
     if (directory && (await directories.isUsed(directory)))
       await sessions.replacing(accountId, () => directories.adopt(directory, accountId, commit));
@@ -335,7 +338,6 @@ export class AccountLogins {
       accountId,
       revision,
       firstDocuments,
-      untried,
       granted: new Set(granted.map((grant) => grant.id)),
       // 驱动说不用核对的听它的，例如只在本机同意、没有重新登录。
       unverified: result.unverified ?? (input.accountId !== null && key === null),
@@ -387,13 +389,16 @@ export class AccountLogins {
     const account = { connector: input.connectorId, accountId };
     await this.deps.onSignedIn(account);
     if (kept) await this.forgetKept(input.connectorId);
-    // 第一次登录停在半路，后来才补上“列出知识库”的，也替他选；选过别的来源的由 chooseSources 跳过。
-    const isFirstListing = [...stored.untried].some((grant) => granted.has(grant));
+    // 第一次登录停在半路，后来才补上“列出知识库”的，也替他选；用户自己动过来源的不算，见 sources_pending。
+    const listed =
+      row.sources_pending === 1 && listingGrants(driver.descriptor).some((id) => granted.has(id));
     const chooses =
-      (stored.firstDocuments || isFirstListing) &&
+      (stored.firstDocuments || listed) &&
       driver.descriptor.grants.some((grant) => grant.initial) &&
       isGranted(driver.descriptor, row, "documents");
     const sources = chooses ? await this.chooseSources(flow, account, unverified) : null;
+    if (listed && !this.closing.signal.aborted)
+      await this.deps.database.write((db) => setSourcesPending(db, accountId, false), undefined);
     flow.finish({
       kind: "succeeded",
       accountId,

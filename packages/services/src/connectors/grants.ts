@@ -96,23 +96,11 @@ export function readingGrants(
   }));
 }
 
-/**
- * 还没有拿到过的、第一次连接就要的可选项，例如列出知识库：第一次登录只做了一半，还没有替用户选过知识库。
- * 过期的、在等审核的是拿到过或申请过的，不算。
- */
-export function untriedInitial(
-  descriptor: ConnectorDescriptor,
-  account: GrantHolder,
-): ReadonlySet<string> {
-  const recorded = statesOf(account);
-  return new Set(
-    grantsFor(descriptor, "documents")
-      .filter(({ id, initial, required }) => {
-        const state = recorded.get(id) ?? "missing";
-        return initial === true && !required && state === "missing";
-      })
-      .map(({ id }) => id),
-  );
+/** 第一次连接就要、又可以不同意的文档授权，例如列出知识库：拿到了才能替用户选知识库。 */
+export function listingGrants(descriptor: ConnectorDescriptor): string[] {
+  return grantsFor(descriptor, "documents")
+    .filter(({ initial, required }) => initial === true && !required)
+    .map(({ id }) => id);
 }
 
 function lackingGrants(

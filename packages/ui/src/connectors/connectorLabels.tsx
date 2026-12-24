@@ -5,6 +5,7 @@ import { ConnectorIcon } from "./ConnectorIcon.js";
 import { grantStateOf } from "./connectorGrants.js";
 import { useConnectorsOverview } from "./connectorsOverviewStore.js";
 import { useAccountName, useConnectorText } from "./connectorText.js";
+import { isLoginOngoing } from "./connectorView.js";
 
 /** 账号 id 换成姓名；还没读到，或账号已经移除时为 null。 */
 export function useConnectorAccountName(): (
@@ -88,6 +89,18 @@ export function useHasGrants(): (request: ConnectorSignInRequest) => boolean {
       return grants.length > 0 && grants.every((id) => grantStateOf(account, id) === "granted");
     },
     [accounts],
+  );
+}
+
+/** 这个账号的登录还没有走完。每同意一项就存一次，第一项存好时账号已经登录着，后面几项还没有轮到。 */
+export function useIsLoggingIn(): (accountId: string | null) => boolean {
+  const { state } = useConnectorsOverview();
+  const logins = state.overview?.logins;
+  return useCallback(
+    (accountId) =>
+      accountId !== null &&
+      (logins?.some((login) => login.accountId === accountId && isLoginOngoing(login)) ?? false),
+    [logins],
   );
 }
 

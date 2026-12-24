@@ -26,5 +26,5 @@
 - 能收消息、还没有开启的账号由 `useMessagesCandidates` 给出，开启的引导归收件箱；
 - 升级前连接的账号没有修改授权，只在账号下面如实写“未授权”，不当作问题提醒；
 - 错误的说法只有一份：其他页面用 `connectorIssueText`（一句话）或 `ConnectorIssueText`（带重试时间、追踪号和转发给管理员的话），不另写文案。转发给管理员的话共用 `AdminRequest`，文字和“多久生效”由调用方给，因为读写文档和收发消息要点的地方不一样；
-- 别的页面要登录或补授权时用 `ConnectorSignIn` 打开同一套弹窗，不另做一份；补授权成功、没有要用户处理的就自己关掉，认不出是谁登录的只弹一句提醒，不挡住已经接着做的事；某处内容只差一项授权时，用 `useGrantRequest` 得到要补的那一项，用 `useHasGrants` 看补好了没有，`grants` 是 null 时看的是有没有重新登录；账号姓名、授权名称和产品图标用 `useConnectorAccountName`、`useConnectorGrantNames`、`ConnectorMark`；
+- 别的页面要登录或补授权时用 `ConnectorSignIn` 打开同一套弹窗，不另做一份；补授权成功、没有要用户处理的就自己关掉，认不出是谁登录的只弹一句提醒，不挡住已经接着做的事；某处内容只差一项授权时，用 `useGrantRequest` 得到要补的那一项，用 `useHasGrants` 看补好了没有，`grants` 是 null 时看的是有没有重新登录，要等整个登录走完再接着做的，另看 `useIsLoggingIn`；账号姓名、授权名称和产品图标用 `useConnectorAccountName`、`useConnectorGrantNames`、`ConnectorMark`；
 - 当前连接没有连接器服务时不显示入口。

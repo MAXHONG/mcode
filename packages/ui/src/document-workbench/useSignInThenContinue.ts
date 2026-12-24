@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useHasGrants, type ConnectorSignInRequest } from "@/connectors/index.js";
+import { useHasGrants, useIsLoggingIn, type ConnectorSignInRequest } from "@/connectors/index.js";
 
 /** 授权好以后接着做的事。 */
 export interface AfterGrant {
@@ -12,6 +12,7 @@ export interface AfterGrant {
 /** 在对话里登录、补授权，好了就接着做刚才点的那一下，不用重新说。 */
 export function useSignInThenContinue(refresh: () => void) {
   const hasGrants = useHasGrants();
+  const isLoggingIn = useIsLoggingIn();
   const [request, setRequest] = useState<ConnectorSignInRequest | null>(null);
   const waiting = useRef<(AfterGrant & { request: ConnectorSignInRequest }) | null>(null);
 
@@ -36,11 +37,13 @@ export function useSignInThenContinue(refresh: () => void) {
     },
     [finish, refresh],
   );
-  // 登录窗口关掉以后不再回调，只能看账号有没有变。
+  // 登录窗口关掉以后不再回调，只能看账号有没有变。要等这一次登录整个走完：只同意了第一项就去读，后面才授权的
+  // 表格会读不到。
   useEffect(() => {
     const after = waiting.current;
-    if (after?.readsOnly && hasGrants(after.request)) finish([]);
-  }, [finish, hasGrants]);
+    if (!after?.readsOnly || isLoggingIn(after.request.accountId)) return;
+    if (hasGrants(after.request)) finish([]);
+  }, [finish, hasGrants, isLoggingIn]);
 
   return { request, open, handleSucceeded };
 }

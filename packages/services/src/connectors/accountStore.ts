@@ -48,6 +48,8 @@ export interface AccountRow {
   next_messages_at: number | null;
   /** 最近一次有人在看收件箱，任何进程都会写。 */
   watched_at: number | null;
+  /** 1：第一次连接还没有替用户选过知识库，补上“列出知识库”以后要选。 */
+  sources_pending: number;
   created_at: number;
   updated_at: number;
 }
@@ -121,6 +123,11 @@ export function resolveAccount(
 /** 写凭证之前先记一笔：中途退出时，以后能发现并清掉没人用的凭证。 */
 export function markCredentialStored(db: ConnectorsDb, id: string, now: number): void {
   db.prepare("UPDATE accounts SET credential_stored = 1, updated_at = ? WHERE id = ?").run(now, id);
+}
+
+/** 自动选过，或用户自己加过、改过、删过来源以后就清掉：再自动选会把用户不要的加回来。 */
+export function setSourcesPending(db: ConnectorsDb, id: string, pending: boolean): void {
+  db.prepare("UPDATE accounts SET sources_pending = ? WHERE id = ?").run(Number(pending), id);
 }
 
 /** 用户退出或移除了；登录还没有完成的也是这样。 */
@@ -235,7 +242,7 @@ export function endAccount(
       credential_revision = credential_revision + 1,
       sync_requested_at = NULL, sync_request = NULL, next_sync_at = NULL, synced_at = NULL,
       messages_state = 'stopped', messages_issue = NULL, messages_failures = 0,
-      next_messages_at = NULL,
+      next_messages_at = NULL, sources_pending = 0,
       updated_at = :now${reset}
     WHERE id = :id`,
   ).run({ id, state, grants: JSON.stringify(grants), now });

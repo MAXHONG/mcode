@@ -95,15 +95,20 @@ export async function runToolbox(session: TaskSession): Promise<Toolbox> {
   });
 }
 
-/** 开始以后查资料，遇到还没有授权的一篇，不停下来请用户授权，只告诉模型没有读。problem 的参数是哪一篇。 */
+/**
+ * 开始以后查资料，遇到还没有授权的一篇，不停下来请用户授权，只告诉模型没有读。problem 的参数是哪一篇。给了 only
+ * 时，只有这几个编号这样处理，别的照旧停下。
+ */
 export async function runGranted(
   run: () => Promise<string>,
   problem: (what: string) => string,
+  only: ReadonlySet<number> | null = null,
 ): Promise<string> {
   try {
     return await run();
   } catch (error) {
     if (!(error instanceof ReadingGrantNeeded)) throw error;
+    if (only && !only.has(error.document.number)) throw error;
     throw new ToolInputError(problem(numberText(error.document)));
   }
 }

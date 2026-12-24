@@ -73,12 +73,17 @@ export class Composer {
   private async ask(item: ItemRow, batch: WriteBatch): Promise<void> {
     const { session, toolbox } = this;
     const accounts = await session.parts.editing.accounts();
-    const facts = await session.read((db, task) => ({
-      words: userWords(db, task.thread_id),
-      // 计划里写明了没有用到的，不列给模型，免得它又去读。
-      documents: listDocuments(db, task.id).filter((row) => !isUngranted(accounts, row)),
-      samples: samplesOf(db, item),
-    }));
+    const { unread, ...facts } = await session.read((db, task) => {
+      const all = listDocuments(db, task.id);
+      const unread = all.filter((row) => isUngranted(accounts, row));
+      return {
+        words: userWords(db, task.thread_id),
+        // 计划里写明了没有用到的，不列给模型，免得它又去读。
+        documents: all.filter((row) => !unread.includes(row)),
+        samples: samplesOf(db, item),
+        unread: new Set(unread.map(({ number }) => number)),
+      };
+    });
     const work = workOf(item);
     const how = work && "how" in work ? work.how : "";
     const content = writeTurn({ ...facts, text: item.text, how, batch });
@@ -92,10 +97,11 @@ export class Composer {
       tools: batch.tools,
       thinking: "least",
       run: async (name, input, { maxChars }) => {
-        if (name === "read_document" || name === "find_rows")
-          return {
-            text: await runGranted(() => toolbox.run(name, input, maxChars), ungrantedSource),
-          };
+        if (name === "read_document" || name === "find_rows") {
+          const read = () => toolbox.run(name, input, maxChars);
+          // 别的几篇这时才发现没有授权的照旧停下：计划可能要照着它写，不能编。
+          return { text: await runGranted(read, ungrantedSource, unread) };
+        }
         tries += 1;
         const problems = batch.accept(input);
         const left = batch.missing();

@@ -7,7 +7,7 @@ import {
   type ConnectorText,
 } from "@mcode/shared";
 import type { ServiceLogger } from "#src/logger/serviceLogger.js";
-import type { LibraryRemote } from "#src/library/remote.js";
+import type { LibraryRemote, RemoteScope } from "#src/library/remote.js";
 import type { AccountDirectories } from "./accountDirectories.js";
 import type { AccountLogins } from "./accountLogins.js";
 import type { AccountSessions } from "./accountSessions.js";
@@ -24,6 +24,7 @@ import {
   requireSignedIn,
   setMonthlyBudget,
   setPlatformSearch,
+  setSourcesPending,
 } from "./accountStore.js";
 import type { IConnectorsService } from "./contract.js";
 import type { CredentialVault } from "./credentialVault.js";
@@ -119,13 +120,17 @@ export function createConnectorsService(deps: ConnectorsServiceDependencies): IC
 
   const refOf = (row: AccountRow) => ({ connector: row.connector_id, accountId: row.id });
 
-  async function requireSource(sourceId: string): Promise<void> {
-    const scopes = await library.listScopes();
-    if (!scopes.some((scope) => scope.id === sourceId)) throw new ConnectorError("not-found");
+  async function requireSource(sourceId: string): Promise<RemoteScope> {
+    const scope = (await library.listScopes()).find(({ id }) => id === sourceId);
+    if (!scope) throw new ConnectorError("not-found");
+    return scope;
   }
 
   async function editSource(edit: ConnectorSourceEdit): Promise<void> {
-    await requireSource(edit.sourceId);
+    const { accountId } = await requireSource(edit.sourceId);
+    // 先记下用户自己动过来源，以后接着授权时不再替他选。
+    if (edit.kind !== "read-all")
+      await database.write((db) => setSourcesPending(db, accountId, false), undefined);
     if (edit.kind === "read-policy") await library.setReadPolicy(edit.sourceId, edit.readPolicy);
     else if (edit.kind === "read-all")
       await library.requestReading({ scopeId: edit.sourceId }, "user");
@@ -246,7 +251,10 @@ export function createConnectorsService(deps: ConnectorsServiceDependencies): IC
             await library.addScope({ ...refOf(row), ...source, readPolicy });
         } finally {
           // 中途出错时，前面已经加上的也要开始同步。
-          await change((db) => requestSync(db, row.id, "new", Date.now())).catch((error: unknown) =>
+          await change((db) => {
+            setSourcesPending(db, row.id, false);
+            requestSync(db, row.id, "new", Date.now());
+          }).catch((error: unknown) =>
             logger.warn(undefined, "connector sync not requested", failureFields(error)),
           );
         }
