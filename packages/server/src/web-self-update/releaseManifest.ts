@@ -6,7 +6,10 @@
  * scripts/mcode-distribution/self-update.mjs 完全一致（启动器是零依赖脚本，不能 import 本文件），
  * scripts/mcode-distribution.test.mjs 对两侧跑同一组用例。
  */
-import { checkReleaseManifestSignature } from "@mcode/shared/update-signature";
+import {
+  checkReleaseManifestSignature,
+  checkReleaseNotesSignature,
+} from "@mcode/shared/update-signature";
 import type { ReleaseManifest, ReleaseManifestCheck } from "./contract.js";
 
 const MAX_VERSION_LENGTH = 64;
@@ -132,6 +135,31 @@ export function admitReleaseManifest(
   const { signature } = raw as { signature?: unknown };
   const signed = checkReleaseManifestSignature(base, checked.manifest, signature, trustedKeys);
   return signed.ok ? checked : signed;
+}
+
+/**
+ * 读取已准入清单里的更新要点（Markdown），用于在更新按钮上展示。
+ * 没有要点、格式不对或签名无效都返回 undefined：要点缺失不能妨碍更新，来历不明的文字也不能展示。
+ */
+export function readReleaseNotes(
+  base: string,
+  raw: unknown,
+  version: string,
+  trustedKeys?: readonly string[],
+): string | undefined {
+  const { releaseNotes, releaseNotesSignature } = raw as {
+    releaseNotes?: unknown;
+    releaseNotesSignature?: unknown;
+  };
+  if (typeof releaseNotes !== "string" || !releaseNotes.trim()) return undefined;
+  const signed = checkReleaseNotesSignature(
+    base,
+    version,
+    releaseNotes,
+    releaseNotesSignature,
+    trustedKeys,
+  );
+  return signed.ok ? releaseNotes : undefined;
 }
 
 export function normalizeUpdateBaseUrl(base: string): string {

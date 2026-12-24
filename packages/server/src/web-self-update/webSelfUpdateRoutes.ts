@@ -27,7 +27,7 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
-import type { UpdateStatePayload } from "@mcode/shared";
+import type { PostUpdateReleaseNotesPayload, UpdateStatePayload } from "@mcode/shared";
 import type { Hono } from "hono";
 import type { ReleaseManifest, WebSelfUpdateError, WebSelfUpdateRouteOptions } from "./contract.js";
 import {
@@ -35,6 +35,7 @@ import {
   isNewerVersion,
   isStrictSemver,
   normalizeUpdateBaseUrl,
+  readReleaseNotes,
   resolveArchiveUrl,
 } from "./releaseManifest.js";
 
@@ -52,6 +53,12 @@ const DOWNLOAD_MAX_BYTES = 1024 * 1024 * 1024;
 
 interface PendingRelease extends ReleaseManifest {
   base: string;
+  releaseNotes?: PostUpdateReleaseNotesPayload;
+}
+
+/** 各更新阶段都带上版本和要点：页面在任何阶段刷新，更新按钮都能显示这一版更新了什么。 */
+function describeRelease({ version, releaseNotes }: PendingRelease) {
+  return { version, ...(releaseNotes ? { releaseNotes } : {}) };
 }
 
 function errorMessage(error: unknown): string {
@@ -196,14 +203,23 @@ export function registerWebSelfUpdateRoutes(app: Hono, options: WebSelfUpdateRou
           signal: AbortSignal.timeout(MANIFEST_TIMEOUT_MS),
         });
         if (!res.ok) continue;
-        const checked = admitReleaseManifest(base, await res.json());
+        const raw: unknown = await res.json();
+        const checked = admitReleaseManifest(base, raw);
         if (!checked.ok) {
           log("web self-update: rejected release manifest", base, checked.reason);
           continue;
         }
-        if (isNewerVersion(checked.manifest.version, currentVersion)) {
-          pendingRelease = { base, ...checked.manifest };
-          state = { kind: "update-available", enabled: true, version: checked.manifest.version };
+        const { version } = checked.manifest;
+        if (isNewerVersion(version, currentVersion)) {
+          const markdown = readReleaseNotes(base, raw, version);
+          pendingRelease = {
+            base,
+            ...checked.manifest,
+            ...(markdown
+              ? { releaseNotes: { version, title: `Mcode v${version}`, markdown } }
+              : {}),
+          };
+          state = { kind: "update-available", enabled: true, ...describeRelease(pendingRelease) };
         } else {
           pendingRelease = null;
           state = { kind: "idle", enabled: true };
@@ -223,7 +239,12 @@ export function registerWebSelfUpdateRoutes(app: Hono, options: WebSelfUpdateRou
       return;
     }
     const archiveUrl = resolveArchiveUrl(target.base, target);
-    state = { kind: "download-progress", enabled: true, version: target.version, progress: "0" };
+    state = {
+      kind: "download-progress",
+      enabled: true,
+      ...describeRelease(target),
+      progress: "0",
+    };
     const tempDir = await mkdtemp(join(tmpdir(), "mcode-web-update-"));
     const archivePath = join(tempDir, target.tarball);
     const releasesDir = join(installDir, "releases");
@@ -238,7 +259,7 @@ export function registerWebSelfUpdateRoutes(app: Hono, options: WebSelfUpdateRou
           state = {
             kind: "download-progress",
             enabled: true,
-            version: target.version,
+            ...describeRelease(target),
             progress: String(pct),
             transferredBytes,
             ...(totalBytes > 0 ? { totalBytes } : {}),
@@ -289,7 +310,7 @@ export function registerWebSelfUpdateRoutes(app: Hono, options: WebSelfUpdateRou
         log("web self-update: failed to prune old releases", errorMessage(error));
       }
       lastError = null;
-      state = { kind: "update-downloaded", enabled: true, version: target.version };
+      state = { kind: "update-downloaded", enabled: true, ...describeRelease(target) };
     } finally {
       await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
       if (stageDir) await rm(stageDir, { recursive: true, force: true }).catch(() => undefined);
@@ -321,7 +342,7 @@ export function registerWebSelfUpdateRoutes(app: Hono, options: WebSelfUpdateRou
             at: Date.now(),
           };
           state = pendingRelease
-            ? { kind: "update-available", enabled: true, version: pendingRelease.version }
+            ? { kind: "update-available", enabled: true, ...describeRelease(pendingRelease) }
             : { kind: "idle", enabled: true };
         })
         .finally(() => {

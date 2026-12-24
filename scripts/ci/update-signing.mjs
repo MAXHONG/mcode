@@ -21,9 +21,11 @@ import {
 } from "../mcode-distribution/self-update.mjs";
 import {
   TRUSTED_UPDATE_PUBLIC_KEYS,
+  checkReleaseNotesSignature,
   checkUpdateManifestSignature,
   joinUpdateManifest,
   releaseManifestPayload,
+  releaseNotesPayload,
   splitUpdateManifest,
   updateManifestPayload,
 } from "../mcode-distribution/update-signature.mjs";
@@ -102,6 +104,15 @@ export async function verifyManifests(dir, trustedKeys = TRUSTED_UPDATE_PUBLIC_K
     const raw = JSON.parse(await readFile(join(dir, name), "utf8"));
     const checked = admitReleaseManifest(DEFAULT_UPDATE_BASE_URLS[0], raw, trustedKeys);
     if (!checked.ok) throw new Error(`${name}: ${checked.reason}`);
+    if (raw.releaseNotes === undefined) continue;
+    const notes = checkReleaseNotesSignature(
+      DEFAULT_UPDATE_BASE_URLS[0],
+      raw.version,
+      raw.releaseNotes,
+      raw.releaseNotesSignature,
+      trustedKeys,
+    );
+    if (!notes.ok) throw new Error(`${name}: releaseNotes: ${notes.reason}`);
   }
   return [...desktop, ...release];
 }
@@ -123,11 +134,14 @@ export async function signManifests(dir, pem, trustedKeys = TRUSTED_UPDATE_PUBLI
     // 空信任列表只做格式校验：签名前不可能已有有效签名。
     const checked = admitReleaseManifest(DEFAULT_UPDATE_BASE_URLS[0], raw, []);
     if (!checked.ok) throw new Error(`${name}: ${checked.reason}`);
-    const signature = sign(null, releaseManifestPayload(checked.manifest), privateKey);
-    await writeFile(
-      path,
-      JSON.stringify({ ...raw, signature: signature.toString("base64") }, null, 2),
-    );
+    const signText = (payload) => sign(null, payload, privateKey).toString("base64");
+    const signed = { ...raw, signature: signText(releaseManifestPayload(checked.manifest)) };
+    if (raw.releaseNotes !== undefined) {
+      signed.releaseNotesSignature = signText(
+        releaseNotesPayload(checked.manifest.version, raw.releaseNotes),
+      );
+    }
+    await writeFile(path, JSON.stringify(signed, null, 2));
   }
   return await verifyManifests(dir, trustedKeys);
 }
