@@ -3,12 +3,12 @@ import { TID_LIBRARY_DETAIL_SOURCE } from "@mcode/shared/test-ids";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { formatAttachmentSize } from "@/lib/chatAttachmentMetadata.js";
 import { formatLibraryDay, formatLibraryMinute, libraryLocationLabel } from "./libraryFormat.js";
-import { useLibraryProductName } from "./useLibraryProductName.js";
+import { useLibrarySourceLabel } from "./useLibraryProductName.js";
 
 /** 标题下面的来历：文件写文件名和大小；在线文档写产品、所在的知识库、更新和确认时间。 */
 export function LibraryDocumentOrigin({ document }: { document: LibraryDocument }) {
   const { intl, locale } = useMcodeIntl();
-  const productName = useLibraryProductName();
+  const sourceLabel = useLibrarySourceLabel();
   const { remote } = document;
   const text = (id: string, date: string) =>
     intl.formatMessage({ id: `library.detail.${id}` }, { date });
@@ -41,7 +41,7 @@ export function LibraryDocumentOrigin({ document }: { document: LibraryDocument 
       data-testid={TID_LIBRARY_DETAIL_SOURCE}
     >
       <div className="flex min-w-0 gap-2">
-        <span className="shrink-0 font-medium">{productName(remote.connector)}</span>
+        <span className="shrink-0 font-medium">{sourceLabel(remote.connector)}</span>
         {remote.locations.length > 0 ? (
           <ul className="flex min-w-0 flex-col gap-0.5">
             {remote.locations.map((location) => (

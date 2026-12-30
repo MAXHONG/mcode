@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button.js";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog.js";
 import { resolvePluginUiSurfaceTitle } from "@/plugin-ui/index.js";
 import { ExtensionPermissionsSection } from "@/extension-slots/index.js";
+import { openPluginConnectors, usePluginConnectorStage } from "@/connectors/index.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { useOptionalPlatform } from "@/hooks/usePlatform.js";
 import { PluginStoreAvatar } from "@/settings/PluginStoreAvatar.js";
@@ -34,6 +35,7 @@ import documentsIconUrl from "@/assets/document-skill-icons/documents@2x.png";
 import pdfIconUrl from "@/assets/document-skill-icons/pdf@2x.png";
 import spreadsheetsIconUrl from "@/assets/document-skill-icons/spreadsheets@2x.png";
 import {
+  PluginStoreConnectorBadge,
   PluginStoreInstallButton,
   PluginStoreItemMenu,
   PluginStorePaidPlanBadge,
@@ -44,6 +46,8 @@ import {
   type PluginStoreActions,
 } from "@/settings/PluginStoreCard.js";
 import {
+  isConnectorOnlyPluginItem,
+  isConnectorPluginItem,
   isItemBusy,
   isStoreItemInstallBlocked,
   isTrustedImageUrl,
@@ -106,6 +110,7 @@ export function PluginStoreDetailView({
   describeEntry,
   onRetryDescribe,
   onUsePrompt,
+  connectors,
   advanced,
 }: {
   item: StorePluginItem;
@@ -114,6 +119,7 @@ export function PluginStoreDetailView({
   onRetryDescribe: () => void;
   /** 试用：标准新建任务并预填 canonical Plugin 引用 + 示例提示词（不自动发送）；未安装时先引导安装。 */
   onUsePrompt: (item: StorePluginItem, prompt: string) => void;
+  connectors: PluginConnectorPlace;
   /** 高级折叠区（rootPath/Hook 明细/配置项），仅已安装且有运行时信息时由父级注入。 */
   advanced?: ReactNode;
 }) {
@@ -151,6 +157,7 @@ export function PluginStoreDetailView({
             <h1 className="min-w-0 break-words text-ui-xl font-medium text-foreground">
               {displayName}
             </h1>
+            <PluginStoreConnectorBadge item={item} />
             <PluginStorePaidPlanBadge item={item} />
             <PluginStoreTrustPendingBadge item={item} />
           </div>
@@ -169,7 +176,7 @@ export function PluginStoreDetailView({
                 {/* 只有会话右侧市场提供 onOpenUi；主导航详情保留普通插件的「立即试用」。 */}
                 {isUiPluginItem(item) && actions.onOpenUi ? (
                   <PluginStoreOpenUiButton item={item} actions={actions} size="lg" />
-                ) : (
+                ) : isConnectorOnlyPluginItem(item) ? null : (
                   <Button
                     type="button"
                     variant="default"
@@ -216,6 +223,8 @@ export function PluginStoreDetailView({
           </p>
         ) : null}
       </div>
+
+      <PluginStoreConnectorNotice item={item} place={connectors} />
 
       {/* Hero 区：横幅图上垂直堆叠示例提示词胶囊；无图但有提示词 → 纯胶囊列表；两者皆无 → 不渲染。 */}
       {isTrustedImageUrl(heroImage) || examplePrompts.length > 0 ? (
@@ -639,6 +648,61 @@ function PluginStoreExtensionNotice({ item }: { item: StorePluginItem }) {
       <p className="mt-2 text-ui-sm text-foreground-subtle">
         {intl.formatMessage({ id: "settings.plugins.store.extension.consentNote" })}
       </p>
+    </section>
+  );
+}
+
+/**
+ * 在哪里允许和登录插件里的连接器：here 就在这里的 设置 › 连接；onComputer 手机远程控制里没有这一页；
+ * remoteHost 管理的是远程主机上的插件，连接器在那里用不了。
+ */
+export type PluginConnectorPlace = "here" | "onComputer" | "remoteHost";
+
+/** 连接器装好以后还不能用，要到 设置 › 连接 里允许并登录。 */
+function PluginStoreConnectorNotice({
+  item,
+  place,
+}: {
+  item: StorePluginItem;
+  place: PluginConnectorPlace;
+}) {
+  const { intl, locale } = useMcodeIntl();
+  const { stage, accounts } = usePluginConnectorStage(item.id);
+  if (!isConnectorPluginItem(item)) return null;
+  const step =
+    place !== "here"
+      ? place
+      : !item.installed
+        ? "beforeInstall"
+        : item.info?.enabled === false
+          ? "off"
+          : stage === null || stage === "review"
+            ? "installed"
+            : stage;
+  return (
+    <section
+      data-testid="plugin-store-connector-notice"
+      data-plugin-id={item.id}
+      className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl bg-surface px-4 py-3"
+    >
+      <p className="min-w-0 flex-[1_1_14rem] text-ui-base text-foreground">
+        {intl.formatMessage(
+          { id: `settings.plugins.store.connector.${step}` },
+          { count: new Intl.NumberFormat(locale).format(accounts) },
+        )}
+      </p>
+      {/* 没装好时那一页里还没有它，点过去什么也找不到。 */}
+      {place === "here" && item.installed ? (
+        <Button
+          type="button"
+          variant="outline"
+          data-testid="plugin-store-connector-open"
+          onClick={openPluginConnectors}
+        >
+          {intl.formatMessage({ id: "settings.plugins.store.connector.open" })}
+          <ArrowRight className="size-3.5" aria-hidden="true" />
+        </Button>
+      ) : null}
     </section>
   );
 }

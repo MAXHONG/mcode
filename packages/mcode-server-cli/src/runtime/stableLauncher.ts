@@ -9,14 +9,19 @@ export interface StableLauncherBootstrap {
   entry: string;
 }
 
+/**
+ * Node 收到 SIGUSR1 会打开调试端口，同一台电脑上的其他程序就能读出进程里的凭据。后台进程启动时都带上它。
+ */
+export const IGNORE_DEBUGGER_SIGNAL = "--disable-sigusr1";
+
 function quoteShell(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
 function stablePosixLauncher(bootstrap?: StableLauncherBootstrap): string {
   const fallback = bootstrap
-    ? `exec ${quoteShell(bootstrap.command)} ${quoteShell(bootstrap.entry)} "$@"`
-    : "echo \"No current Mcode Server release\" >&2; exit 1";
+    ? `exec ${quoteShell(bootstrap.command)} ${IGNORE_DEBUGGER_SIGNAL} ${quoteShell(bootstrap.entry)} "$@"`
+    : 'echo "No current Mcode Server release" >&2; exit 1';
   // Bug 原因：远端以 "$HOME/.mcode/server/bin/mcode" 调用本脚本，NAS 等环境的 $HOME 经过符号链接
   // （/var/services/homes -> /volume1/homes）。update 写 current.json 时 releaseDir 基于 realpath 后的
   // canonical root，这里原来用逻辑 cd/pwd 计算 ROOT，前缀不同使合法 release 被判越界。改用 cd -P/pwd -P，
@@ -29,7 +34,7 @@ if [ -n "$RELEASE_DIR" ]; then
     "$ROOT/releases"/*) ;;
     *) echo "Invalid current Mcode Server release" >&2; exit 1 ;;
   esac
-  exec "$RELEASE_DIR/runtime/node" "$RELEASE_DIR/runtime/server-cli.js" "$@"
+  exec "$RELEASE_DIR/runtime/node" ${IGNORE_DEBUGGER_SIGNAL} "$RELEASE_DIR/runtime/server-cli.js" "$@"
 fi
 ${fallback}
 `;
@@ -41,7 +46,7 @@ function quoteBatch(value: string): string {
 
 function stableWindowsLauncher(bootstrap?: StableLauncherBootstrap): string {
   const fallback = bootstrap
-    ? `${quoteBatch(bootstrap.command)} ${quoteBatch(bootstrap.entry)} %*\r\n`
+    ? `${quoteBatch(bootstrap.command)} ${IGNORE_DEBUGGER_SIGNAL} ${quoteBatch(bootstrap.entry)} %*\r\n`
     : "echo No current Mcode Server release 1>&2\r\nexit /b 1\r\n";
   return `@echo off\r
 set "ROOT=%~dp0.."\r
@@ -53,7 +58,7 @@ if errorlevel 1 (\r
 )\r
 for /f "delims=" %%I in ('powershell -NoProfile -Command "$path=Join-Path $env:MCODE_SERVER_ROOT 'current.json'; if (Test-Path -LiteralPath $path) { $j=Get-Content -Raw -LiteralPath $path ^| ConvertFrom-Json; $j.releaseDir }"') do set "RELEASE_DIR=%%I"\r
 if not "%RELEASE_DIR%"=="" (\r
-  "%RELEASE_DIR%\\runtime\\node.exe" "%RELEASE_DIR%\\runtime\\server-cli.js" %*\r
+  "%RELEASE_DIR%\\runtime\\node.exe" ${IGNORE_DEBUGGER_SIGNAL} "%RELEASE_DIR%\\runtime\\server-cli.js" %*\r
   exit /b %ERRORLEVEL%\r
 )\r
 ${fallback}`;

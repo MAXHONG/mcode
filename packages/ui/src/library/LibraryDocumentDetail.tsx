@@ -9,6 +9,7 @@ import {
 import { TID_LIBRARY_DETAIL, TID_LIBRARY_DETAIL_BACK } from "@mcode/shared/test-ids";
 import { Button } from "@/components/ui/button.js";
 import { cn } from "@/components/lib/utils.js";
+import { spaceLatin } from "@/connectors/index.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PanelEmpty, PanelIconButton } from "@/panel-kit/index.js";
@@ -122,7 +123,9 @@ export function LibraryDocumentDetail({
     const confirmed = await requestConfirmation({
       title: intl.formatMessage({ id: "library.detail.removeTitle" }, { title: document.title }),
       description: product
-        ? intl.formatMessage({ id: "library.detail.removeOnlineDescription" }, { product })
+        ? spaceLatin(
+            intl.formatMessage({ id: "library.detail.removeOnlineDescription" }, { product }),
+          )
         : text(
             document.sourceKind === "upload"
               ? "detail.removeUploadDescription"

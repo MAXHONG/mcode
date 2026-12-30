@@ -11,7 +11,7 @@
 - 手机远控没有资料库服务，侧栏入口和开关都不显示；
 - 答案里的出处只认 `parseLibraryCitationHref` 能还原的站内锚点；
 - `AnswerMarkdown` 给没有出处的回答用（文档助手）：链接只当文字，字面和地址不同时写出地址，图片不加载；
-- 在线文档不按产品分支：产品名、来源和是否接过账号只来自 `connectors-ui` 的 `useConnectorsSummary`，查不到名称时用统称，不显示内部编号；
+- 在线文档不按产品分支：产品名、来源和是否接过账号只来自 `connectors-ui` 的 `useConnectorsSummary`，查不到名称时用统称，不显示内部编号；带来它的插件卸载了的（`isUninstalled`），来源写明，提示和按钮去插件市场，不去没有它的 设置 › 连接；
 - 在线文档的链接由来源决定，只读；本机文件的原文地址才能改；
 - 原文链接都从 `useLibraryLinks` 打开：是公司网址就交给 `company-sites-ui`，其余用系统浏览器；
 - 文档助手由外层作为 `workbench` 传进来，传了才有这个标签；详情里的“AI 改过什么”由 `renderAiChanges` 画，“AI 阅读”由 `renderRead` 画。这里都不引用 `document-workbench-ui`（它依赖这里）；

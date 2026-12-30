@@ -8,8 +8,10 @@ import type {
 
 export interface ConnectorGroup {
   id: string;
-  /** 连接器被停用或移除后为 null，已有账号仍要能退出和移除。 */
+  /** 查不到说明时为 null，已有账号仍要能退出和移除。 */
   connector: ConnectorDescriptor | null;
+  /** 见 isAvailable。 */
+  available: boolean;
   accounts: ConnectorAccount[];
   login: ConnectorLogin | null;
 }
@@ -22,6 +24,7 @@ export function groupByConnector(overview: ConnectorsOverview): ConnectorGroup[]
   const group = (id: string, connector: ConnectorDescriptor | null): ConnectorGroup => ({
     id,
     connector,
+    available: isAvailable(overview, id),
     accounts: overview.accounts.filter((account) => account.connectorId === id),
     login: overview.logins.find((login) => login.connectorId === id) ?? null,
   });
@@ -31,14 +34,28 @@ export function groupByConnector(overview: ConnectorsOverview): ConnectorGroup[]
   ];
 }
 
+/** 不是的不能登录，也不运行：带来它的插件停用了、等用户允许或已经卸载。 */
+export function isAvailable(
+  { connectors, unavailable }: ConnectorsOverview,
+  connectorId: string,
+): boolean {
+  return connectors.some(({ id }) => id === connectorId) && !unavailable?.includes(connectorId);
+}
+
 /** 到了用户自己设的每月上限，不是平台的额度；服务用同一个错误码，靠 detail 区分。 */
 export function isOwnBudget(issue: ConnectorIssue): boolean {
   return issue.code === "quota-exceeded" && issue.detail === "budget";
 }
 
-/** 平台限流、要求等的时间还没到，点“立即同步”也不提前。平台额度用完时服务允许试一次，不在此列。 */
-export function isHeldByPlatform({ issue }: ConnectorAccount): boolean {
-  return issue?.code === "rate-limited" && (issue.retryAt ?? 0) > Date.now();
+/**
+ * 平台限流、要求等的时间还没到，或者插件里的连接器反复出错被停下：点“立即同步”也不提前。
+ * 平台额度用完时服务允许试一次，不在此列。
+ */
+export function isHeld({ issue }: ConnectorAccount): boolean {
+  return (
+    (issue?.code === "rate-limited" || issue?.code === "connector-disabled") &&
+    (issue.retryAt ?? 0) > Date.now()
+  );
 }
 
 /** 用户自己退出的。登录失效时服务会带上原因，两种情况要说的话不一样。 */

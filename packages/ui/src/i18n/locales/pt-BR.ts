@@ -6186,7 +6186,7 @@ const ptBR: Record<string, string> = {
   "settings.plugins.store.info.privacyPolicy": "Política de privacidade",
   "settings.plugins.store.info.termsOfService": "Termos de serviço",
   "settings.plugins.store.personalEmpty":
-    "Ainda não há plugins de fontes pessoais. Use Criar para adicionar uma fonte de marketplace.",
+    "Ainda não há plugins de fontes pessoais. Use Adicionar para adicionar uma fonte de marketplace.",
   "settings.plugins.filter.label": "Filtro de status",
   "settings.plugins.footerSummary": "{total} plugins · {enabled} ativados",
   "settings.plugins.searchPlaceholder": "Pesquisar plugins...",

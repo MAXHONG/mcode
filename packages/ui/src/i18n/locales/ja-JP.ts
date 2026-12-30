@@ -5711,7 +5711,7 @@ const jaJP: Record<string, string> = {
   "settings.plugins.store.info.privacyPolicy": "プライバシーポリシー",
   "settings.plugins.store.info.termsOfService": "利用規約",
   "settings.plugins.store.personalEmpty":
-    "個人ソースのプラグインはまだありません。「作成」からマーケットプレイスのソースを追加してください。",
+    "個人ソースのプラグインはまだありません。「追加」からマーケットプレイスのソースを追加してください。",
   "settings.plugins.filter.label": "ステータスで絞り込み",
   "settings.plugins.footerSummary": "{total} 個のプラグイン · {enabled} 個が有効",
   "settings.plugins.searchPlaceholder": "プラグインを検索...",

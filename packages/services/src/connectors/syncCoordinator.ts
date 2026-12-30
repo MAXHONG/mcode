@@ -10,11 +10,12 @@ import {
   hasLeftoverCredential,
   listAccounts,
   markCredentialDeleted,
+  resumeConnector,
 } from "./accountStore.js";
 import { AccountWorker } from "./accountWorker.js";
+import type { ConnectorRegistry } from "./connectorRegistry.js";
 import type { CredentialVault } from "./credentialVault.js";
 import type { ConnectorsDatabase } from "./database.js";
-import type { ConnectorDriver } from "./driver.js";
 import { failureFields } from "./failure.js";
 import { canReceive, isChosen } from "./grants.js";
 import { type LeaseRow, listLeases, liveAccounts, liveHolder } from "./leaseStore.js";
@@ -22,12 +23,13 @@ import { libraryAccountState } from "./libraryIssues.js";
 import type { InboxLink } from "./inboxLink.js";
 import type { MessageSink } from "./messages.js";
 import { isSyncDue, syncIntervalMinutes } from "./schedule.js";
+import { signOutAccount } from "./signOut.js";
 import { takeOverAccount } from "./syncStore.js";
 import type { ConnectorsTimings } from "./timings.js";
 import type { UsageMeter } from "./usageMeter.js";
 
 interface SyncCoordinatorDependencies {
-  drivers: ReadonlyMap<string, ConnectorDriver>;
+  registry: ConnectorRegistry;
   database: ConnectorsDatabase;
   library: LibraryRemote;
   sessions: AccountSessions;
@@ -52,7 +54,11 @@ export class SyncCoordinator {
   readonly holder = randomUUID();
   private readonly workers = new Map<string, AccountWorker>();
   private readonly toldLibrary = new Map<string, string>();
+  /** 刚变过、还没有处理的连接器。 */
+  private readonly changedConnectors = new Set<string>();
   private started = false;
+  /** 启动的延迟过了，已经看过一次库。 */
+  private warmedUp = false;
   private closed = false;
   private pollTimer: NodeJS.Timeout | null = null;
   private heartbeatTimer: NodeJS.Timeout | null = null;
@@ -102,6 +108,23 @@ export class SyncCoordinator {
     this.pollAfter(0);
   }
 
+  /**
+   * 插件带来的连接器装上、停用、换版本或卸载了。用旧驱动做到一半的立即作废：它们接下来的失败
+   * 不能记到账号上。其余的在看库时处理；刚启动时不提前看库，否则内置连接器的启动延迟也跟着没有了。
+   */
+  connectorsChanged(connectorIds: readonly string[]): void {
+    for (const id of connectorIds) this.changedConnectors.add(id);
+    for (const [accountId, worker] of this.workers)
+      if (connectorIds.includes(worker.descriptor.id))
+        this.stopAccount(accountId).catch((error: unknown) =>
+          this.deps.logger.warn(undefined, "connector account not stopped", {
+            account: accountId,
+            ...failureFields(error),
+          }),
+        );
+    if (this.warmedUp) this.wake();
+  }
+
   /** 停下本进程对这个账号的后台请求。别的进程在下一次看库时停下。 */
   async stopAccount(accountId: string): Promise<void> {
     const worker = this.workers.get(accountId);
@@ -121,6 +144,7 @@ export class SyncCoordinator {
   private pollAfter(ms: number): void {
     if (this.pollTimer) clearTimeout(this.pollTimer);
     this.pollTimer = setTimeout(() => {
+      this.warmedUp = true;
       this.ticking = this.tick()
         .then(
           () => {
@@ -152,6 +176,7 @@ export class SyncCoordinator {
 
   private async tick(): Promise<void> {
     const { database, inbox, sessions, timings } = this.deps;
+    await this.applyConnectorChanges();
     const state = await database.read(
       (db) => ({ rows: listAccounts(db), leases: listLeases(db) }),
       null,
@@ -171,6 +196,37 @@ export class SyncCoordinator {
     await this.tellLibrary(rows);
   }
 
+  /**
+   * 只在刚变过的时候做一次：卸载后又装回来、重新登录的账号，不能被看到得晚的进程再退出一遍。
+   * 停用的什么都不删，再启用时马上接着同步。换版本时被打断的请求可能让资料库以为账号用不了，因此能用的
+   * 都重新告诉它一次。
+   */
+  private async applyConnectorChanges(): Promise<void> {
+    const { database, registry } = this.deps;
+    for (const id of this.changedConnectors) {
+      const rows = await database.read(listAccounts, []);
+      const own = rows.filter((row) => row.connector_id === id);
+      if (registry.drivers.has(id)) {
+        await database.write((db) => resumeConnector(db, id), undefined);
+        for (const row of own) this.toldLibrary.delete(row.id);
+      } else if (registry.isUninstalled(id))
+        for (const row of own) if (!hasEnded(row)) await this.signOutUninstalled(row);
+      this.changedConnectors.delete(id);
+    }
+  }
+
+  /** 插件卸载之后没有人能再用这份登录信息。凭证暂时删不掉的，之后由 deleteLeftovers 补上。 */
+  private async signOutUninstalled(row: AccountRow): Promise<void> {
+    try {
+      await signOutAccount({ ...this.deps, coordinator: this }, row);
+    } catch (error) {
+      this.deps.logger.warn(undefined, "connector account not signed out", {
+        account: row.id,
+        ...failureFields(error),
+      });
+    }
+  }
+
   /** 换到了一个没有连接过账号的数据目录。原来的租约在旧库里，过一会儿自己失效。 */
   private async leaveDatabase(): Promise<void> {
     this.stopTimers();
@@ -184,8 +240,8 @@ export class SyncCoordinator {
   }
 
   private async tend(row: AccountRow, lease: LeaseRow | undefined): Promise<void> {
-    const { database, drivers, logger, timings } = this.deps;
-    const descriptor = drivers.get(row.connector_id)?.descriptor;
+    const { database, registry, logger, timings } = this.deps;
+    const descriptor = registry.drivers.get(row.connector_id)?.descriptor;
     const wanted = this.wantedFor(row);
     if (!descriptor || (!wanted.documents && !wanted.sink)) return this.stopAccount(row.id);
     const intervalMs = syncIntervalMinutes(descriptor) * timings.minuteMs;
@@ -226,7 +282,7 @@ export class SyncCoordinator {
 
   /** 这个账号现在有哪些后台的事要做。文档和消息分开授权，互不牵连。 */
   private wantedFor(row: AccountRow): { documents: boolean; sink: MessageSink | null } {
-    const descriptor = this.deps.drivers.get(row.connector_id)?.descriptor;
+    const descriptor = this.deps.registry.drivers.get(row.connector_id)?.descriptor;
     if (!descriptor || row.state !== "signed-in" || row.paused === 1)
       return { documents: false, sink: null };
     const { documents, messages } = descriptor.capabilities;
@@ -238,9 +294,13 @@ export class SyncCoordinator {
 
   /** 每个进程都要告诉自己的资料库；没告诉成功的下次再说一遍。 */
   private async tellLibrary(rows: readonly AccountRow[]): Promise<void> {
+    const { registry } = this.deps;
     for (const row of rows) {
       if (row.state === "removed" && !this.toldLibrary.has(row.id)) continue;
-      const { state, retryAt } = libraryAccountState(row, Date.now());
+      const disabled = registry.isDisabled(row.connector_id);
+      // 插件还没有读完，说不准能不能用：等知道了再说，免得每次启动都先停一下。
+      if (!disabled && !registry.drivers.has(row.connector_id)) continue;
+      const { state, retryAt } = libraryAccountState(row, disabled, Date.now());
       // 上限变了也说一遍：资料库据此马上接着自动整理，不用等到下个月。
       const told = `${state} ${retryAt ?? ""} ${row.monthly_budget ?? ""}`;
       if (this.toldLibrary.get(row.id) === told) continue;

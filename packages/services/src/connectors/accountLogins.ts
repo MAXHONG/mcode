@@ -12,7 +12,9 @@ import type { ServiceLogger } from "#src/logger/serviceLogger.js";
 import type { AccountDirectories } from "./accountDirectories.js";
 import type { AccountSessions } from "./accountSessions.js";
 import {
+  type AccountRow,
   completeSignIn,
+  endAccount,
   getAccount,
   hasEnded,
   identityDigest,
@@ -22,6 +24,7 @@ import {
   resolveAccount,
   setSourcesPending,
 } from "./accountStore.js";
+import type { ConnectorRegistry } from "./connectorRegistry.js";
 import type { CredentialVault } from "./credentialVault.js";
 import type { ConnectorsDatabase } from "./database.js";
 import type {
@@ -37,7 +40,7 @@ import type { ChooseInitialSources } from "./initialSources.js";
 import { LoginFlow } from "./loginFlow.js";
 
 interface AccountLoginsDependencies {
-  drivers: ReadonlyMap<string, ConnectorDriver>;
+  registry: ConnectorRegistry;
   database: ConnectorsDatabase;
   vault: CredentialVault;
   sessions: AccountSessions;
@@ -50,6 +53,7 @@ interface AccountLoginsDependencies {
   onChanged(): void;
   onSignedIn(account: { connector: string; accountId: string }): Promise<void>;
   chooseSources: ChooseInitialSources;
+  signOut(row: AccountRow): Promise<void>;
 }
 
 interface StoredSignIn {
@@ -103,9 +107,12 @@ export class AccountLogins {
   }
 
   async begin(input: ConnectorLoginInput): Promise<ConnectorLogin> {
-    const { database, drivers, vault } = this.deps;
-    const driver = drivers.get(input.connectorId);
-    if (!driver) throw new ConnectorError("not-found");
+    const { database, registry, vault } = this.deps;
+    const driver = registry.drivers.get(input.connectorId);
+    if (!driver)
+      throw new ConnectorError(
+        registry.descriptors.has(input.connectorId) ? "connector-disabled" : "not-found",
+      );
     const offered = new Set(driver.descriptor.grants.map((grant) => grant.id));
     if (input.grants.some((grant) => !offered.has(grant)))
       throw new ConnectorError("invalid-request");
@@ -292,23 +299,28 @@ export class AccountLogins {
     progress: SignInProgress,
     directory: string | null,
   ): Promise<StoredSignIn> {
-    const { database, vault, sessions, directories } = this.deps;
+    const { database, registry, vault, sessions, directories } = this.deps;
     const { descriptor } = driver;
     const { connectorId } = input;
     const { stored } = progress;
+    // 登录期间插件停用或卸载了：不留下没人能用、也没人会清理的凭证。
+    if (!registry.drivers.has(connectorId)) throw new ConnectorError("connector-disabled");
     const { key } = result.identity;
     const digest = key === null ? null : identityDigest(connectorId, key);
-    const { accountId, firstDocuments } = await database.create((db) => {
+    const { accountId, isNew, firstDocuments } = await database.create((db) => {
       const now = Date.now();
       // 后面几步都归第一步认出来的那个账号。
       const known = stored?.accountId ?? input.accountId;
       const id = resolveAccount(db, { connectorId, accountId: known, digest }, now);
       const row = getAccount(db, id);
-      // 存过一步之后，用户又退出或移除了这个账号，不能让它活过来。
-      if (!row || (stored && hasEnded(row))) throw new ConnectorError("interrupted");
+      if (!row) throw new ConnectorError("interrupted");
+      // 登录到一半，用户移除了这个账号，或者存过一步之后又退出了，都不能让它活过来。
+      if (stored ? hasEnded(row) : known !== null && row.state === "removed")
+        throw new ConnectorError("interrupted");
       markCredentialStored(db, id, now);
       return {
         accountId: id,
+        isNew: row.state === "removed",
         firstDocuments: stored?.firstDocuments ?? !isChosen(descriptor, row, "documents"),
       };
     });
@@ -333,6 +345,10 @@ export class AccountLogins {
     if (directory && (await directories.isUsed(directory)))
       await sessions.replacing(accountId, () => directories.adopt(directory, accountId, commit));
     else await commit();
+    if (await registry.isGone(connectorId)) {
+      await this.undo(accountId, isNew);
+      throw new ConnectorError("connector-disabled");
+    }
     const granted = login.grants.filter((grant) => grant.state === "granted");
     progress.stored = {
       accountId,
@@ -381,8 +397,13 @@ export class AccountLogins {
     outcome: SignInOutcome,
   ): Promise<void> {
     const { accountId, granted, unverified } = stored;
-    const row = await this.deps.database.read((db) => getAccount(db, accountId), null);
-    if (!row || hasEnded(row)) throw new ConnectorError("interrupted");
+    const { database, registry } = this.deps;
+    const row = await database.read((db) => getAccount(db, accountId), null);
+    // 存过一步之后插件卸载了：账号由 SyncCoordinator 退出登录，可能还没有轮到，这里不能说成已经连上。
+    if (!row || hasEnded(row) || registry.isUninstalled(input.connectorId))
+      throw new ConnectorError(
+        registry.drivers.has(input.connectorId) ? "interrupted" : "connector-disabled",
+      );
     const missingGrants = input.grants.filter((grant) => !granted.has(grant));
     const missing = missingGrants.length;
     flow.report(missing > 0 ? { kind: "partial", missing } : { kind: "connected" });
@@ -440,6 +461,15 @@ export class AccountLogins {
     } catch (error) {
       this.deps.logger.warn(undefined, "connector draft not deleted", failureFields(error));
     }
+  }
+
+  /** 存凭证的时候插件正好卸载了：卸载时的清理看不到还没登录成的账号，在这里补上，不留下凭证。 */
+  private async undo(accountId: string, isNew: boolean): Promise<void> {
+    const { database, signOut } = this.deps;
+    const row = await database.read((db) => getAccount(db, accountId), null);
+    if (row && !hasEnded(row)) await signOut(row);
+    if (isNew)
+      await database.write((db) => endAccount(db, accountId, "removed", Date.now()), undefined);
   }
 }
 

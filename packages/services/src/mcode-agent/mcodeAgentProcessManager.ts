@@ -92,8 +92,8 @@ export interface McodeAgentProcessManagerOptions {
   lane?: string;
   /**
    * 空闲回收阈值：连接上没有请求在飞持续超过该时长，就主动回收整棵进程树，
-   * 下次 getClient 透明重新拉起。只给 mcp-status 这类“按需探测、进程内挂着 MCP 子进程”
-   * 的控制面 lane 使用；chat / plugin 缺省不回收。
+   * 下次 getClient 透明重新拉起。只给 mcp-status、插件管理这类按需使用的控制面 lane 使用；
+   * chat 不回收。
    */
   idleTimeoutMs?: number;
   /**
@@ -444,13 +444,18 @@ export function resolveDefaultMcodeAgentCommand(
 ): McodeAgentCommand | null {
   const command = process.env.MCODE_AGENT_SERVER_COMMAND?.trim();
   if (command) {
-    return applyPresentationSurfaceToCommand(
-      {
-        command,
-        args: parseArgsJson(process.env.MCODE_AGENT_SERVER_ARGS_JSON) ?? ["app-server", "--stdio"],
-        cwd: process.env.MCODE_AGENT_SERVER_CWD?.trim() || context.workspacePath,
-      },
-      context.presentationSurface,
+    return ignoreDebuggerSignal(
+      applyPresentationSurfaceToCommand(
+        {
+          command,
+          args: parseArgsJson(process.env.MCODE_AGENT_SERVER_ARGS_JSON) ?? [
+            "app-server",
+            "--stdio",
+          ],
+          cwd: process.env.MCODE_AGENT_SERVER_CWD?.trim() || context.workspacePath,
+        },
+        context.presentationSurface,
+      ),
     );
   }
 
@@ -459,12 +464,23 @@ export function resolveDefaultMcodeAgentCommand(
   const bundled =
     resolveBundledWorkspaceMcodeAgentCommand(context) ??
     resolveElectronRuntimeMcodeAgentCommand(context);
-  return applyPresentationSurfaceToCommand(
-    bundled
-      ? { ...bundled, supportsStorageStartup: true }
-      : resolveDeployedMcodeAgentBinaryCommand(context),
-    context.presentationSurface,
+  return ignoreDebuggerSignal(
+    applyPresentationSurfaceToCommand(
+      bundled
+        ? { ...bundled, supportsStorageStartup: true }
+        : resolveDeployedMcodeAgentBinaryCommand(context),
+      context.presentationSurface,
+    ),
   );
+}
+
+/**
+ * Node 收到 SIGUSR1 会打开调试端口，这台电脑上的其他程序就能读出进程里的凭据，因此启动时关掉。
+ * 开发时自己加的 --inspect 不受影响；不是用当前 Node 启动的命令不认识这个参数，保持原样。
+ */
+function ignoreDebuggerSignal(command: McodeAgentCommand | null): McodeAgentCommand | null {
+  if (command?.command !== process.execPath) return command;
+  return { ...command, args: ["--disable-sigusr1", ...(command.args ?? [])] };
 }
 
 function applyPresentationSurfaceToCommand(

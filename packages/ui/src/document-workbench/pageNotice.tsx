@@ -5,12 +5,15 @@ import {
   openConnectionsSettings,
   useConnectorAccountName,
   useConnectorsSummary,
+  useSourceTrouble,
   type ConnectorSignInRequest,
 } from "@/connectors/index.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
+import { requestPluginStoreOpen } from "@/lib/pluginStoreNavigation.js";
 import type { PageDocument } from "./assistantPages.js";
 import { BlockedByAdmin } from "./BlockedByAdmin.js";
 import { IssueNote } from "./IssueNote.js";
+import type { WorkbenchMention } from "./workbenchMemory.js";
 import { useWorkbenchText } from "./workbenchText.js";
 
 type Unavailable = Extract<AssistantPage, { state: "unavailable" }>;
@@ -46,23 +49,31 @@ export interface PageNotice {
   tone: "neutral" | "loading" | "warning";
   message: ReactNode;
   action: ReactNode;
+  /** 只能参考的这一篇已经点名或在任务里了：输入框上面有它的名字，那里不再说一遍。 */
+  referenced?: boolean;
 }
 
 /** 网页里没有能问的文档，或者能问、网页却还停在登录页时，写明原因和下一步。开场和输入框上面用同一份，不会说得不一样。 */
 export function usePageNotice({
   page: { status, page, refresh, choosing, chooseAccount },
   signingIn,
+  referenced,
   onSignIn,
+  onReference,
 }: {
   page: PageDocument;
   /** 旁边的网页停在登录页。 */
   signingIn: boolean;
+  /** 已经点名，或者任务里已经在用的文档。 */
+  referenced: readonly { libraryId: string | null }[];
   onSignIn(request: ConnectorSignInRequest): void;
+  onReference(document: WorkbenchMention): void;
 }): PageNotice | null {
   const { intl } = useMcodeIntl();
   const { text, count } = useWorkbenchText();
   const { nameOf } = useConnectorsSummary();
   const accountName = useConnectorAccountName();
+  const troubleOf = useSourceTrouble();
   const button = (label: string, run: () => void) => (
     <Button type="button" variant="outline" onClick={run}>
       {label}
@@ -104,7 +115,33 @@ export function usePageNotice({
         </div>
       ),
     };
-  const { reason, connector, issue, needs } = page;
+  const { reason, connector, issue, needs, reference } = page;
+  // 插件带来的文档，在资料库里：改不了，但能参考，不是读不了。
+  if (reference) {
+    const { libraryId, title } = reference;
+    // 读不到原文时点名没有用，先请用户去处理；已经点名过的也要说。
+    const trouble = troubleOf(reference.connector, reference.accountId);
+    if (trouble)
+      return {
+        tone: "warning",
+        message: text(`page.reference.${trouble}`),
+        action:
+          trouble === "uninstalled"
+            ? button(intl.formatMessage({ id: "connections.plugins.action.store" }), () =>
+                requestPluginStoreOpen(),
+              )
+            : button(text("page.openConnections"), openConnectionsSettings),
+      };
+    const isReferenced = referenced.some((document) => document.libraryId === libraryId);
+    return {
+      tone: "neutral",
+      message: text("page.reference"),
+      action: isReferenced
+        ? null
+        : button(text("rail.mention"), () => onReference({ libraryId, title })),
+      referenced: isReferenced,
+    };
+  }
   const signIn = (label: string) =>
     connector
       ? button(label, () => onSignIn({ connectorId: connector, accountId: null, grants: null }))

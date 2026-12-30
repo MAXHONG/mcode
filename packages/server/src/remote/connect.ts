@@ -406,7 +406,8 @@ function buildRemoteServerCommand(
       );
     }
   }
-  return `${envParts.join(" ")} ~/.mcode/server/node ~/.mcode/server/mcode-server.cjs --prepare-credentials`;
+  // 不响应 SIGUSR1：Node 默认会因此打开调试端口，远端的其他程序就能读出进程里的凭据。
+  return `${envParts.join(" ")} ~/.mcode/server/node --disable-sigusr1 ~/.mcode/server/mcode-server.cjs --prepare-credentials`;
 }
 
 export function toRemoteContractEnvKey(key: string): string {

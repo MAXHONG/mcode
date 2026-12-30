@@ -16,7 +16,7 @@ import {
   skipReady,
   undoableSteps,
 } from "./ledgerStore.js";
-import { hasAccounts, pageKey, registeredIn } from "./pageAccounts.js";
+import { pageKey, registeredIn } from "./pageAccounts.js";
 import type { AssistantParts } from "./parts.js";
 import { currentCard, findCard, listItems, voidCards, voidItems } from "./planStore.js";
 import { rememberedAccount } from "./settingsStore.js";
@@ -46,13 +46,12 @@ export class TaskActions {
   ) {}
 
   async send(input: AssistantSendInput): Promise<AssistantTask> {
-    const { database, editing, gateway } = this.parts;
+    const { database, gateway } = this.parts;
     const digest = digestOf([input.threadId, input.text, input.documents]);
     const known = await database.read((db) => repeatedRequest(db, input.requestId, digest), null);
     if (known) return this.view(known);
     // 没有指定模型时在这里就抛错，什么都不存。
     const { ref: model } = await gateway.describe("assist");
-    if (!(await hasAccounts(editing))) throw new ConnectorError("signed-out");
     const named = await this.namedFrom(input.documents);
     await this.stopAbandoned();
     const { taskId, isClaimed } = await database.create((db) => {

@@ -615,6 +615,12 @@ jobs:
           MCODE_UPDATE_SIGNING_KEY: ${{ secrets.MCODE_UPDATE_SIGNING_KEY }}
         run: node scripts/ci/update-signing.mjs sign dist-release
 
+      # 新版客户端会读插件市场，这里提前看一眼它是否正常。应用发布不依赖它：有问题只给出警告。
+      - name: Probe the plugin marketplace
+        continue-on-error: true
+        timeout-minutes: 3
+        run: node scripts/plugins/probe.mjs
+
       - name: Publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

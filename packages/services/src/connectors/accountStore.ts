@@ -62,6 +62,14 @@ export function listAccounts(db: ConnectorsDb): AccountRow[] {
     .all() as unknown as AccountRow[];
 }
 
+/** 有账号的连接器。移除过的不算。 */
+export function listConnectorsInUse(db: ConnectorsDb): string[] {
+  return db
+    .prepare("SELECT DISTINCT connector_id AS id FROM accounts WHERE state != 'removed'")
+    .all()
+    .map(({ id }) => String(id));
+}
+
 export function getAccount(db: ConnectorsDb, id: string): AccountRow | null {
   const row = db.prepare("SELECT * FROM accounts WHERE id = ?").get(id);
   return (row as unknown as AccountRow | undefined) ?? null;
@@ -169,6 +177,7 @@ export function completeSignIn(
   const grants = mergeGrants(signedIn ? readGrants(row) : [], login.grants, login.requested);
   const blocked =
     signedIn && !login.messages && readMessagesIssue(row)?.code === "blocked-by-admin";
+  // credential_stored 要再写一次：存凭证的时候用户正好点了退出，退出会把它清掉，以后退出就不删凭证了。
   db.prepare(
     `UPDATE accounts SET state = 'signed-in', issue = NULL, sync_failures = 0,
       messages_issue = :messagesIssue, messages_failures = 0, next_messages_at = NULL,
@@ -176,7 +185,7 @@ export function completeSignIn(
       name = COALESCE(:name, name), organization = COALESCE(:organization, organization),
       created_at = CASE state WHEN 'removed' THEN :now ELSE created_at END,
       grants = :grants, credential_revision = credential_revision + 1,
-      sync_requested_at = :now, sync_request = 'all', updated_at = :now
+      credential_stored = 1, sync_requested_at = :now, sync_request = 'all', updated_at = :now
     WHERE id = :id`,
   ).run({
     id,
@@ -337,6 +346,23 @@ export function setMonthlyBudget(
   if (readMessagesIssue(row)?.detail === BUDGET_DETAIL) resumeMessages(db, id);
 }
 
+/**
+ * 连接器又能用了，或者换了版本：因为它停下、出错的账号马上继续，不等原来安排的时间。没有写原因的
+ * 失败是个别来源没列成，也马上再试一次。
+ */
+export function resumeConnector(db: ConnectorsDb, connectorId: string): void {
+  db.prepare(
+    `UPDATE accounts SET issue = NULL, sync_failures = 0, next_sync_at = NULL
+    WHERE connector_id = ? AND (issue ->> '$.code' IN ('connector-disabled', 'connector-failed')
+      OR (issue IS NULL AND sync_failures > 0))`,
+  ).run(connectorId);
+  db.prepare(
+    `UPDATE accounts SET messages_issue = NULL, messages_failures = 0, next_messages_at = NULL
+    WHERE connector_id = ?
+      AND messages_issue ->> '$.code' IN ('connector-disabled', 'connector-failed')`,
+  ).run(connectorId);
+}
+
 /** 停下来的原因没有了，马上再收，不等原来安排的时间。 */
 export function resumeMessages(db: ConnectorsDb, id: string): void {
   db.prepare(
@@ -368,7 +394,7 @@ function parseIssue(value: string | null): ConnectorIssue | null {
   return value ? (JSON.parse(value) as ConnectorIssue) : null;
 }
 
-/** 限流和额度到期就算过去了，不用等下一次同步来清除。 */
+/** 到了可以再试的时间就算过去了，不用等下一次同步来清除。 */
 export function currentIssue(row: Pick<AccountRow, "issue">, now: number): ConnectorIssue | null {
   return unlessOver(readIssue(row), now);
 }
@@ -385,8 +411,10 @@ function unlessOver(issue: ConnectorIssue | null, now: number): ConnectorIssue |
   return issue && over && isThrottled(issue) ? null : issue;
 }
 
-export function isThrottled(issue: ConnectorIssue): boolean {
-  return issue.code === "rate-limited" || issue.code === "quota-exceeded";
+/** 要等到某个时间才有必要再试的：限流、额度用完，以及插件反复出错被停下。 */
+export function isThrottled({ code, retryAt }: ConnectorIssue): boolean {
+  if (code === "connector-disabled") return retryAt !== undefined;
+  return code === "rate-limited" || code === "quota-exceeded";
 }
 
 export function readGrants(row: Pick<AccountRow, "grants">): ConnectorGrantState[] {

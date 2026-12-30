@@ -61,6 +61,7 @@ import type { IDocumentAssistantService } from "./document-assistant/contract.js
 import type { IAssistantDocumentsService } from "./document-assistant/documentsContract.js";
 import type { ILibraryService } from "./library/contract.js";
 import type { IConnectorsService } from "./connectors/contract.js";
+import type { IConnectorPluginsService } from "./connector-plugins/contract.js";
 import type { IInboxAgentsService } from "./inbox/agentsContract.js";
 import type { IInboxService } from "./inbox/contract.js";
 import type { IInboxSettingsService } from "./inbox/settingsContract.js";
@@ -165,6 +166,8 @@ export interface IServiceAccessor {
   readonly assistantDocumentsService?: IAssistantDocumentsService;
   /** 连接管理与资料库在同一处；手机远控没有。 */
   readonly connectorsService?: IConnectorsService;
+  /** 插件带来的连接器；手机远控没有。 */
+  readonly connectorPluginsService?: IConnectorPluginsService;
   /** 收件箱；手机远控只开放其中一部分方法。 */
   readonly inboxService?: IInboxService;
   readonly inboxSettingsService?: IInboxSettingsService;

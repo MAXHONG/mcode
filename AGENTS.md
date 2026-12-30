@@ -56,6 +56,7 @@ App 业务单测已退役，不新增或恢复 App 业务单测 test/spec 或 `c
 - `packages/services`：业务服务；`packages/rpc`：RPC 框架。
 - `packages/shared`：共享协议与类型；`packages/client`：Agent 客户端 SDK。
 - `apps/mcode-cli`：Agent CLI 与运行时。
+- `connector-plugins/`：上架到插件市场的连接器插件源码；发布步骤见 `docs/plugins/connector-marketplace-publishing.md`。
 - `CONTEXT.md`：插件商店领域词汇；修改相关 UI 前阅读。
 - `DESIGN.md`：UI 设计规范；修改 UI 前阅读。
 

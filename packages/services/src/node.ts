@@ -590,6 +590,12 @@ import { createLibrary } from "./library/index.js";
 import { ILibraryService } from "./library/contract.js";
 import { createConnectors } from "./connectors/index.js";
 import { IConnectorsService } from "./connectors/contract.js";
+import { IConnectorPluginsService } from "./connector-plugins/contract.js";
+import {
+  type ConnectorPlugins,
+  createConnectorPlugins,
+  createPluginConnectorRuntime,
+} from "./connector-plugins/index.js";
 import { IDocumentAssistantService } from "./document-assistant/contract.js";
 import { IAssistantDocumentsService } from "./document-assistant/documentsContract.js";
 import { createDocumentAssistant } from "./document-assistant/index.js";
@@ -3085,6 +3091,17 @@ export function createLocalServices(options: {
   const marketingAssets = createMarketingAssetRegistry({
     allowLoopback: MCODE_ENV === "test" || process.env.NODE_ENV === "development",
   });
+  let connectorPlugins: ConnectorPlugins | null = null;
+  // 设置页插件管理薄服务——plugins/* 旧协议词的 host 侧唯一消费点。
+  const pluginManagementService = createPluginManagementService({
+    zcodeAgentService,
+    reportTelemetryEvent: options?.reportPluginTelemetryEvent,
+    onMutationSucceeded: (event) => {
+      // 读失败时 connector-plugins 自己会再试。
+      connectorPlugins?.source.refresh().catch(() => {});
+      options?.onPluginManagementMutated?.(event);
+    },
+  });
   const services = new ServiceCollection()
     .register(
       IMarketingTouchService,
@@ -3386,15 +3403,7 @@ export function createLocalServices(options: {
     // 数据同步：子智能体 / 命令 / 钩子共用的用户配置同步通道，本机与远端 Host 都经此注册。
     .register(IUserConfigSyncService, createUserConfigSyncService())
     .register(IPluginsService, createPluginsService({ isDesktopRuntime: true }))
-    // 设置页插件管理薄服务——plugins/* 旧协议词的 host 侧唯一消费点。
-    .register(
-      IPluginManagementService,
-      createPluginManagementService({
-        zcodeAgentService,
-        reportTelemetryEvent: options?.reportPluginTelemetryEvent,
-        onMutationSucceeded: options?.onPluginManagementMutated,
-      }),
-    )
+    .register(IPluginManagementService, pluginManagementService)
     .register(ISubagentsService, subagentsService)
     .register(ICommandsService, createCommandsService({ isDesktopRuntime: true }))
     .register(
@@ -3502,9 +3511,18 @@ export function createLocalServices(options: {
     services
       .register(ILibraryService, library.service)
       .register(ILibraryAnswerService, answers.service);
-    const connectors = options.connectors
+    if (options.connectors)
+      connectorPlugins = createConnectorPlugins({
+        runtime: createPluginConnectorRuntime({ executable: process.execPath }),
+        pluginManagement: pluginManagementService,
+        connectorsInUse: async () => (await connectors?.connectorsInUse()) ?? new Set(),
+        locale: async () => (await settingService.get()).locale,
+        broadcast: (channel) => void broadcastService.send({ channel, payload: {} }),
+      });
+    const connectors = connectorPlugins
       ? createConnectors({
           drivers: [createDingtalkDriver(), createFeishuDriver()],
+          source: connectorPlugins.source,
           library: library.remote,
           credentials: credentialService,
           fetch: hostApiNetworkTransport.fetch,
@@ -3536,10 +3554,11 @@ export function createLocalServices(options: {
           broadcast: (channel) => void broadcastService.send({ channel, payload: {} }),
         })
       : null;
-    if (connectors && inbox && assistant) {
+    if (connectors && connectorPlugins && inbox && assistant) {
       services
         .register(IDocumentAssistantService, assistant.service)
         .register(IAssistantDocumentsService, assistant.documents)
+        .register(IConnectorPluginsService, connectorPlugins.service)
         .register(IConnectorsService, connectors.service)
         .register(IInboxService, inbox.service)
         .register(IInboxSettingsService, inbox.settings)
@@ -3560,11 +3579,14 @@ export function createLocalServices(options: {
       const connectorsUntil = Date.now() + CONNECTORS_STOP_MS;
       await stop(assistant, ASSISTANT_STOP_MS);
       await stop(connectors, connectorsUntil - Date.now());
+      // 第三方进程最后才停：换到一半的新令牌要先存下来。它有自己的时限，不耽误后面的。
+      const pluginsStopped = connectorPlugins?.dispose().catch(() => {});
       await stop(inbox, INBOX_STOP_MS);
       // 先停问答再停整理：两者共用资料库的数据库和解析线程。
       await answers.disposeAllAndWait();
       await library.disposeAllAndWait();
       await parser.dispose();
+      await pluginsStopped;
     });
   }
   // 见 sharedSqliteRepos 声明处注释：登记全部 tasks-index sqlite 句柄，dispose 链统一关闭

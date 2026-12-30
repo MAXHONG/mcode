@@ -12,7 +12,7 @@ import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PanelEmpty } from "@/panel-kit/index.js";
 import { libraryLocationLabel, splitLibraryQuery } from "./libraryFormat.js";
 import { LibraryHighlight, LibraryStatusChip } from "./LibraryParts.js";
-import { useLibraryProductName } from "./useLibraryProductName.js";
+import { useLibrarySourceLabel } from "./useLibraryProductName.js";
 
 const MAX_MATCHES = 2;
 
@@ -37,14 +37,14 @@ export function LibraryDocumentList({
   onClearFilters: () => void;
 }) {
   const { intl } = useMcodeIntl();
-  const productName = useLibraryProductName();
+  const sourceLabel = useLibrarySourceLabel();
   const terms = splitLibraryQuery(query);
   // 同一篇可能在几个知识库里：正在筛选其中一个时显示那一个。
   const sourceOf = ({ remote }: LibraryListItem) => {
     if (!remote) return null;
     const location =
       remote.locations.find(({ scopeId }) => scopeId === sourceScopeId) ?? remote.locations[0];
-    return [productName(remote.connector), location ? libraryLocationLabel(location) : null]
+    return [sourceLabel(remote.connector), location ? libraryLocationLabel(location) : null]
       .filter(Boolean)
       .join(" · ");
   };

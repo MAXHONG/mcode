@@ -2158,7 +2158,9 @@ export function SettingsPage({
                                 onOpenLibrary={
                                   onBack &&
                                   ((attention) => {
-                                    requestLibraryOpen(attention && { tab: "documents", attention });
+                                    requestLibraryOpen(
+                                      attention && { tab: "documents", attention },
+                                    );
                                     onBack();
                                   })
                                 }
@@ -2166,6 +2168,13 @@ export function SettingsPage({
                                   onBack &&
                                   (() => {
                                     requestInboxOpen();
+                                    onBack();
+                                  })
+                                }
+                                onOpenPluginStore={
+                                  onBack &&
+                                  (() => {
+                                    requestPluginStoreOpen({ returnScopeKey: "user" });
                                     onBack();
                                   })
                                 }

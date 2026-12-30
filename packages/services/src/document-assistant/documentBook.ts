@@ -8,6 +8,7 @@ import type {
 } from "#src/connectors/editingData.js";
 import type { GridSnapshot, LabeledRow } from "./gridSnapshot.js";
 import { Labels, type Latest, plainRef } from "./labels.js";
+import { ToolInputError } from "./toolInput.js";
 
 /** 任务里打开过的一篇。online 为 null 的是资料库里的资料，只能读。 */
 export interface OpenDocument {
@@ -26,6 +27,12 @@ export interface OnlineDocument {
   canComment: EditAccess;
   /** 所有者禁止复制或下载：不读，也不改。 */
   restricted: boolean;
+}
+
+/** 平台上的那一篇；资料库里的资料没有。 */
+export function requireOnline({ online, number }: OpenDocument): OnlineDocument {
+  if (!online) throw new ToolInputError(`文档 ${number} 是资料库里的资料，只能读，不能改。`);
+  return online;
 }
 
 export interface LabeledBlock {

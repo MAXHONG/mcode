@@ -3,14 +3,15 @@ import { ExternalLinkIcon, FileIcon, FileTextIcon, XIcon } from "lucide-react";
 import type { LibraryDocument, LibraryIssueCode, LibraryOriginalView } from "@mcode/shared";
 import { TID_LIBRARY_ORIGINAL, TID_LIBRARY_ORIGINAL_CLOSE } from "@mcode/shared/test-ids";
 import { Button } from "@/components/ui/button.js";
-import { openConnectionsSettings, useConnectorsSummary } from "@/connectors/index.js";
+import { useConnectorsSummary } from "@/connectors/index.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PanelIconButton, PanelNotice } from "@/panel-kit/index.js";
+import { LibraryConnectionButton } from "./LibraryConnectionButton.js";
 import { libraryIssueText, reportLibraryFailure } from "./libraryErrors.js";
 import { formatLibraryDay } from "./libraryFormat.js";
 import { LibraryOriginalBlocks } from "./LibraryOriginalBlocks.js";
 import { useLibraryLinks } from "./useLibraryLinks.js";
-import { useLibraryProductName } from "./useLibraryProductName.js";
+import { useLibrarySourceLabel } from "./useLibraryProductName.js";
 import { useLibraryServices } from "./useLibraryServices.js";
 
 export interface LibraryOriginalTarget {
@@ -19,9 +20,10 @@ export interface LibraryOriginalTarget {
   anchor: string | null;
 }
 
-/** 要到“连接”里重新登录或补授权。 */
+/** 要到“连接”里重新登录、补授权，或处理停下的连接器。 */
 const CONNECTION_ISSUES: ReadonlySet<LibraryIssueCode> = new Set([
   "source-signed-out",
+  "source-disabled",
   "source-not-authorized",
 ]);
 
@@ -61,8 +63,8 @@ export function LibraryOriginalPanel({
   const { intl, locale } = useMcodeIntl();
   const { library } = useLibraryServices();
   const links = useLibraryLinks();
-  const { available: canConnect } = useConnectorsSummary();
-  const productName = useLibraryProductName();
+  const { available: canConnect, isUninstalled } = useConnectorsSummary();
+  const sourceLabel = useLibrarySourceLabel();
   const [state, setState] = useState<OriginalState | null>(null);
   const [attempt, setAttempt] = useState(0);
   const panel = useRef<HTMLElement>(null);
@@ -119,6 +121,9 @@ export function LibraryOriginalPanel({
   const source = loaded?.document ?? null;
   const issue = loaded?.issue ?? "internal";
   const online = source?.remote != null;
+  const needsConnection = CONNECTION_ISSUES.has(issue);
+  const uninstalled =
+    needsConnection && source?.remote != null && isUninstalled(source.remote.connector);
   return (
     <aside
       ref={panel}
@@ -143,7 +148,7 @@ export function LibraryOriginalPanel({
             ) : null}
             {source ? (
               <p className="text-ui-sm text-foreground-subtle">
-                {source.remote ? `${productName(source.remote.connector)} · ` : null}
+                {source.remote ? `${sourceLabel(source.remote.connector)} · ` : null}
                 {intl.formatMessage(
                   { id: source.remote ? "library.detail.updatedAt" : "library.detail.contentAsOf" },
                   { date: formatLibraryDay(source.sourceModifiedAt, locale) },
@@ -210,10 +215,8 @@ export function LibraryOriginalPanel({
             tone="warning"
             role="alert"
             action={
-              CONNECTION_ISSUES.has(issue) && canConnect ? (
-                <Button type="button" variant="outline" onClick={openConnectionsSettings}>
-                  {intl.formatMessage({ id: "library.connections.open" })}
-                </Button>
+              needsConnection && canConnect ? (
+                <LibraryConnectionButton uninstalled={uninstalled} />
               ) : RETRYABLE.has(issue) ? (
                 <Button type="button" variant="outline" onClick={retry}>
                   {intl.formatMessage({ id: "common.retry" })}
@@ -221,7 +224,7 @@ export function LibraryOriginalPanel({
               ) : null
             }
           >
-            {libraryIssueText(intl, issue, online)}
+            {uninstalled ? text("uninstalled") : libraryIssueText(intl, issue, online)}
           </PanelNotice>
         )}
       </div>

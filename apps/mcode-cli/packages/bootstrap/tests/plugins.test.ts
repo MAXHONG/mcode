@@ -791,6 +791,9 @@ describe("Mcode plugins", () => {
             id: "zcode-plugins-official",
           }),
           expect.objectContaining({
+            id: "mcode-plugins",
+          }),
+          expect.objectContaining({
             id: "claude-plugins-official",
           }),
         ],

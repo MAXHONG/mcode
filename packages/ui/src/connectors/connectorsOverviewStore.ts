@@ -91,6 +91,7 @@ export function useConnectorsSummary(): ConnectorsSummary {
   const { status, overview } = state;
   return useMemo(() => {
     const connectors = overview?.connectors ?? [];
+    const formerOf = (id: string) => overview?.former?.find((connector) => connector.id === id);
     const connectorOf = (id: string) => connectors.find((connector) => connector.id === id) ?? null;
     // 只用来收消息的账号没有文档可以同步，资料库不该催着它选知识库。
     const accounts = (overview?.accounts ?? []).filter((account) =>
@@ -102,6 +103,7 @@ export function useConnectorsSummary(): ConnectorsSummary {
       return {
         id: connector.id,
         name: text(connector.title),
+        editing: connector.capabilities.documents?.editing === true,
         accounts: own.length,
         signedIn: own.filter((account) => account.signedIn).length,
         sources: own.flatMap((account) => account.sources.map(({ id, name }) => ({ id, name }))),
@@ -110,9 +112,10 @@ export function useConnectorsSummary(): ConnectorsSummary {
     return {
       available: status === "ready" || status === "failed",
       nameOf: (connectorId) => {
-        const connector = connectorOf(connectorId);
-        return connector ? text(connector.title) : connectorId;
+        const known = connectorOf(connectorId) ?? formerOf(connectorId);
+        return known ? text(known.title) : connectorId;
       },
+      isUninstalled: (connectorId) => formerOf(connectorId)?.installed === false,
       accounts: accounts.length,
       products,
     };

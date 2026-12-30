@@ -221,7 +221,7 @@ export class RemoteOriginals {
     signal?.throwIfAborted();
     if (!remote) throw new LibraryError("not-found");
     const reader = this.readers.get(remote.connector);
-    if (!reader) throw new LibraryError("source-signed-out");
+    if (!reader) throw new LibraryError("source-disabled");
     const known = this.cache.remote(documentId);
     // 同步刚登记了别的版本时，内存里的那份已经过时。
     const isFresh = known && this.now() - known.checkedAt < FRESH_MS;
@@ -403,11 +403,11 @@ export class RemoteOriginals {
     }
   }
 
-  /** 用户点开的只有一篇，网络可能刚恢复，照常去试；没有登录时试了也没用。 */
+  /** 用户点开的只有一篇，网络可能刚恢复，照常去试；没有登录、连接器停用时试了也没用。 */
   private assertReachable(account: RemoteAccountRef, purpose: Purpose): void {
     const issue = this.availability.blockedBy(account);
-    if (issue && (purpose !== "view" || issue === "source-signed-out"))
-      throw new LibraryError(issue);
+    const pointless = issue === "source-signed-out" || issue === "source-disabled";
+    if (issue && (purpose !== "view" || pointless)) throw new LibraryError(issue);
   }
 
   private slotsOf(connector: string): OpenSlots {

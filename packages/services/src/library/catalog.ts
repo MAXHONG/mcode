@@ -61,6 +61,8 @@ export interface LibraryDocumentPage extends LibraryListResult {
   noAccess: number;
   /** noAccess 里只差授权的数量。 */
   unauthorized: number;
+  /** unauthorized 里知道差哪一项、用户自己就能补的数量；其余的可能要公司的管理员开通。 */
+  grantable: number;
 }
 
 export interface LibraryOriginalHit {
@@ -220,7 +222,13 @@ export interface LibraryCatalog {
    * 在线文档查不完时先问平台自己的搜索，只用来决定先查哪几份；命中数都以打开原文后的统计为准。
    */
   searchOriginals(
-    query: LibraryScope & { terms: readonly string[]; limit: number; signal?: AbortSignal },
+    query: LibraryScope & {
+      terms: readonly string[];
+      /** 其中可以发给平台搜索的；不填就是全部，为空时不问平台。 */
+      platformTerms?: readonly string[];
+      limit: number;
+      signal?: AbortSignal;
+    },
   ): Promise<LibraryOriginalSearchResult>;
   readSection(input: LibrarySectionInput, signal?: AbortSignal): Promise<LibrarySectionText>;
   queryTable(query: LibraryTableQuery, signal?: AbortSignal): Promise<LibraryTableResult>;
@@ -249,6 +257,8 @@ export interface LibraryRemoteIndex {
   find(
     document: Pick<RemoteDocumentRef, "connector" | "remoteId">,
   ): Promise<Array<{ accountId: string; document: LibraryDocument }>>;
+  /** 登记时平台给的网址和它一字不差的一篇；没有时为 null。 */
+  findByUrl(url: string): Promise<LibraryDocument | null>;
 }
 
 export interface LibraryModelInfo {

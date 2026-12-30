@@ -1,0 +1,38 @@
+{
+  "name": "@mcode-dev/connector-sdk",
+  "version": "1.0.0",
+  "description": "Write a connector plugin that brings your company's documents and messages into Mcode.",
+  "keywords": [
+    "connector",
+    "plugin",
+    "mcode"
+  ],
+  "license": "Apache-2.0",
+  "bin": {
+    "mcode-connector-check": "./dist/check.mjs"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.mjs"
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsup"
+  },
+  "devDependencies": {
+    "tsup": "^8.5.0",
+    "typescript": "^6.0.2"
+  }
+}

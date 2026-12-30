@@ -43,6 +43,7 @@ import { restoreDenied } from "./remoteStore.js";
 
 const ISSUE_OF_STATE: Record<Exclude<RemoteAccountState, "ready">, LibraryIssueCode> = {
   "signed-out": "source-signed-out",
+  disabled: "source-disabled",
   offline: "source-offline",
   limited: "source-rate-limited",
 };

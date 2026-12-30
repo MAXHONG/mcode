@@ -2,7 +2,6 @@ import { useState } from "react";
 import type { LibraryDocument } from "@mcode/shared";
 import {
   TID_LIBRARY_DETAIL,
-  TID_LIBRARY_DETAIL_CONNECTIONS,
   TID_LIBRARY_DETAIL_ORGANIZE,
   TID_LIBRARY_DETAIL_STATE,
   testId,
@@ -10,13 +9,14 @@ import {
 import { Button } from "@/components/ui/button.js";
 import {
   ConnectorSignIn,
-  openConnectionsSettings,
+  spaceLatin,
   useConnectorsSummary,
   useGrantRequest,
   type ConnectorSignInRequest,
 } from "@/connectors/index.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PanelNotice } from "@/panel-kit/index.js";
+import { LibraryConnectionButton } from "./LibraryConnectionButton.js";
 import { libraryIssueText } from "./libraryErrors.js";
 import {
   canOrganizeLibraryDocument,
@@ -54,7 +54,7 @@ function DocumentNotice({
   onAuthorize,
 }: LibraryDocumentNoticeProps & { onAuthorize: (request: ConnectorSignInRequest) => void }) {
   const { intl, locale } = useMcodeIntl();
-  const { available: canConnect } = useConnectorsSummary();
+  const { available: canConnect, isUninstalled } = useConnectorsSummary();
   const productName = useLibraryProductName();
   const grantRequest = useGrantRequest();
   const state = libraryDocumentState(document);
@@ -63,6 +63,7 @@ function DocumentNotice({
   const pending = status === "queued" || status === "reading";
   const pausedHere = status === "queued" && paused;
   const detached = state.messageId === "library.status.detached";
+  const uninstalled = remote !== null && isUninstalled(remote.connector);
   const listed = state.messageId === "library.status.listed";
   const noAccess = sourceState === "no-access" && !pending;
   // 读不到原文时，之前整理留下的原因已经不重要了。
@@ -76,13 +77,18 @@ function DocumentNotice({
       ? issue.code
       : null;
 
+  const stopped = reason === "source-signed-out" || reason === "source-disabled";
+
   const hintId = () => {
     if (lacking) return "library.notice.lacking";
     if (pausedHere) return "library.notice.paused";
     if (sourceState === "missing" && remote) return "library.status.missing.onlineHint";
     if (state.messageId === "library.status.changed" && remote)
       return "library.status.changed.onlineHint";
-    if (detached && document.pointCount === 0) return "library.status.detached.emptyHint";
+    if (detached) {
+      const hint = document.pointCount === 0 ? "emptyHint" : "hint";
+      return `library.status.detached.${uninstalled ? "uninstalled." : ""}${hint}`;
+    }
     return `${state.messageId}.hint`;
   };
   const rereadId = noAccess
@@ -99,9 +105,7 @@ function DocumentNotice({
   const needsConnection =
     canConnect &&
     !lacking &&
-    (detached ||
-      reason === "source-signed-out" ||
-      state.messageId === "library.status.notAuthorized");
+    (detached || stopped || state.messageId === "library.status.notAuthorized");
   // 补上授权会自动重新读，没补之前再试也没有用。
   const canReread =
     !lacking &&
@@ -131,16 +135,7 @@ function DocumentNotice({
               {intl.formatMessage({ id: "library.notice.authorize" }, { grant: lacking.name })}
             </Button>
           ) : null}
-          {needsConnection ? (
-            <Button
-              type="button"
-              variant="outline"
-              data-testid={TID_LIBRARY_DETAIL_CONNECTIONS}
-              onClick={openConnectionsSettings}
-            >
-              {intl.formatMessage({ id: "library.connections.open" })}
-            </Button>
-          ) : null}
+          {needsConnection ? <LibraryConnectionButton uninstalled={uninstalled} /> : null}
           {canReread ? (
             <Button
               type="button"
@@ -156,16 +151,20 @@ function DocumentNotice({
     >
       <p className="font-medium">{intl.formatMessage({ id: state.messageId })}</p>
       <p>
-        {reason
-          ? libraryIssueText(intl, reason, remote !== null)
-          : intl.formatMessage(
-              { id: hintId() },
-              {
-                product: remote ? productName(remote.connector) : "",
-                grant: lacking?.name ?? "",
-                date: formatLibraryDay(document.sourceModifiedAt, locale),
-              },
-            )}
+        {stopped && uninstalled
+          ? intl.formatMessage({ id: "library.original.uninstalled" })
+          : reason
+            ? libraryIssueText(intl, reason, remote !== null)
+            : spaceLatin(
+                intl.formatMessage(
+                  { id: hintId() },
+                  {
+                    product: remote ? productName(remote.connector) : "",
+                    grant: lacking?.name ?? "",
+                    date: formatLibraryDay(document.sourceModifiedAt, locale),
+                  },
+                ),
+              )}
       </p>
     </PanelNotice>
   );

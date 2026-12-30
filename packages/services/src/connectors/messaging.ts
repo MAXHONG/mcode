@@ -4,8 +4,8 @@ import type { ServiceLogger } from "#src/logger/serviceLogger.js";
 import { untilAborted } from "./abort.js";
 import type { AccountSessions } from "./accountSessions.js";
 import { listAccounts } from "./accountStore.js";
+import type { ConnectorRegistry } from "./connectorRegistry.js";
 import type { ConnectorsDatabase } from "./database.js";
-import type { ConnectorDriver } from "./driver.js";
 import { failureFields, toConnectorError } from "./failure.js";
 import type { InboxLink } from "./inboxLink.js";
 import { listLeases, liveAccounts } from "./leaseStore.js";
@@ -28,7 +28,7 @@ const CONFIRM_TIMEOUT_SECONDS = 5;
 const MAX_REFRESH = 50;
 
 interface MessagingDependencies {
-  drivers: ReadonlyMap<string, ConnectorDriver>;
+  registry: ConnectorRegistry;
   database: ConnectorsDatabase;
   sessions: AccountSessions;
   inbox: InboxLink;
@@ -42,7 +42,7 @@ type MessagesTask<T> = (messages: ConnectorMessages, signal: AbortSignal) => Pro
 
 /** 收件箱用到的那一面。收消息由 SyncCoordinator 驱动；这里的都是用户发起、直接执行的。 */
 export function createConnectorMessaging(deps: MessagingDependencies): ConnectorMessaging {
-  const { drivers, database, sessions, inbox, timings, logger } = deps;
+  const { registry, database, sessions, inbox, timings, logger } = deps;
   const secondMs = timings.minuteMs / 60;
   let watchedAt = 0;
 
@@ -155,8 +155,9 @@ export function createConnectorMessaging(deps: MessagingDependencies): Connector
           (db) => ({ rows: listAccounts(db), leases: listLeases(db) }),
           { rows: [], leases: [] },
         );
+        await Promise.all(rows.map((row) => registry.settled(row.connector_id)));
         return messagingAccounts(
-          drivers,
+          registry,
           rows,
           liveAccounts(leases, timings.leaseStaleMs),
           Date.now(),

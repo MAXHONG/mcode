@@ -284,7 +284,8 @@ async function serve(options) {
   };
 
   const spawnServer = () => {
-    const child = spawn(process.execPath, [serverEntry], {
+    // 不响应 SIGUSR1：Node 默认会因此打开调试端口，这台电脑上的其他程序就能读出进程里的凭据。
+    const child = spawn(process.execPath, ["--disable-sigusr1", serverEntry], {
       cwd: options.workspace,
       env: serverEnv,
       stdio: ["ignore", "pipe", "pipe"],
@@ -414,6 +415,8 @@ async function serve(options) {
     );
     forceKillTimer.unref();
   };
+  // 启动器自己也拿着访问令牌。它由用户的命令启动，加不了启动参数，改为接管这个信号。
+  process.on("SIGUSR1", () => {});
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
   process.on("SIGHUP", shutdown);

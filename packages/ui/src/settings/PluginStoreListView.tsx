@@ -22,7 +22,10 @@ import {
   type PersonalMarketplaceGroup,
   type StorePluginItem,
 } from "@/settings/pluginStoreListing.js";
-import { resolveMarketplaceDisplayName } from "@/settings/pluginSourceLabel.js";
+import {
+  marketplaceRefreshFailureKind,
+  resolveMarketplaceDisplayName,
+} from "@/settings/pluginSourceLabel.js";
 
 // 分类/市场分组手动收起后的展示数量；默认完整展示，避免较少的插件又被自动隐藏。
 const CATEGORY_VISIBLE_LIMIT = 6;
@@ -102,9 +105,6 @@ export function PluginStoreListView({
 
   // 个人分段：按市场分组，最近刷新的市场排最前（见 sortPersonalMarketplaceGroups）。
   const personalGroups = useMemo(() => {
-    const claudeCodePlugins = intl.formatMessage({
-      id: "settings.plugins.marketplace.claudeCodePlugins",
-    });
     const groups = new Map<string, StorePluginItem[]>();
     for (const item of personalItems) {
       const group = groups.get(item.marketplace) ?? [];
@@ -114,7 +114,9 @@ export function PluginStoreListView({
     const titled: PersonalMarketplaceGroup[] = [...groups.entries()].map(
       ([marketplace, groupItems]) => ({
         marketplace,
-        title: resolveMarketplaceDisplayName(marketplace, marketplaces, claudeCodePlugins),
+        title: resolveMarketplaceDisplayName(marketplace, marketplaces, (id) =>
+          intl.formatMessage({ id }),
+        ),
         items: groupItems.toSorted((left, right) =>
           resolveItemDisplayName(left, locale).localeCompare(
             resolveItemDisplayName(right, locale),
@@ -137,6 +139,11 @@ export function PluginStoreListView({
         ),
       );
   }, [segmentItems, keyword, locale]);
+
+  // 有市场从来没读到过时，页面上面已经写明；这里不能再说“没有插件”。
+  const unread = marketplaces.some(
+    (marketplace) => marketplaceRefreshFailureKind(marketplace) === "unread",
+  );
 
   const toggleGroup = (key: string) => {
     setExpandedGroups((current) => ({ ...current, [key]: !(current[key] ?? true) }));
@@ -222,7 +229,7 @@ export function PluginStoreListView({
         </StoreSection>
       ) : segment !== "personal" ? (
         <>
-          {segment === "community" && segmentItems.length === 0 && !loading ? (
+          {segment === "community" && segmentItems.length === 0 && !loading && !unread ? (
             <p
               data-testid="plugin-store-community-empty"
               className="py-8 text-center text-ui-base text-foreground-subtle"
@@ -233,7 +240,7 @@ export function PluginStoreListView({
           {loading ||
           categoryGroups.length > 0 ||
           featuredItems.length > 0 ||
-          (segment === "public" && uiItems.length === 0) ? (
+          (segment === "public" && uiItems.length === 0 && !unread) ? (
             <PublicSegment
               actions={actions}
               categoryGroups={categoryGroups}

@@ -180,7 +180,7 @@ export async function downloadAttachment(
 }
 
 /** 只看域名本身，不解析它指向哪里：解析结果和真正连接时的可能不同，查了也不算数。 */
-function isPublicHttpsUrl(value: string): boolean {
+export function isPublicHttpsUrl(value: string): boolean {
   let url: URL;
   try {
     url = new URL(value);

@@ -2,6 +2,7 @@ import { ConnectorError } from "@mcode/shared";
 import type { ServiceLogger } from "#src/logger/serviceLogger.js";
 import type { RemoteDocumentReader } from "#src/library/remote.js";
 import type { AccountSessions } from "./accountSessions.js";
+import type { ConnectorRegistry } from "./connectorRegistry.js";
 import { listAccounts } from "./accountStore.js";
 import type { ConnectorsDatabase } from "./database.js";
 import { toConnectorError } from "./failure.js";
@@ -10,6 +11,7 @@ import { budgetIssue } from "./schedule.js";
 import type { UsageMeter } from "./usageMeter.js";
 
 interface RemoteReaderDependencies {
+  registry: ConnectorRegistry;
   database: ConnectorsDatabase;
   sessions: AccountSessions;
   usage: UsageMeter;
@@ -22,8 +24,13 @@ interface RemoteReaderDependencies {
  */
 export function createRemoteReader(
   connectorId: string,
-  { database, sessions, usage, logger }: RemoteReaderDependencies,
+  { registry, database, sessions, usage, logger }: RemoteReaderDependencies,
 ): RemoteDocumentReader {
+  const libraryError = (error: unknown, operation: string) =>
+    toLibraryError(
+      toConnectorError(error, operation, logger),
+      registry.descriptors.get(connectorId)?.grants.map(({ id }) => id) ?? [],
+    );
   async function run<T>(
     operation: string,
     signal: AbortSignal,
@@ -34,17 +41,27 @@ export function createRemoteReader(
     } catch (error) {
       // 调用方自己取消的，原因要原样带回去。
       if (signal.aborted) throw signal.reason;
-      throw toLibraryError(toConnectorError(error, operation, logger));
+      throw libraryError(error, operation);
     }
   }
 
   return {
     open: (ref, options) =>
-      run("open-document", options.signal, () => {
+      run("open-document", options.signal, async () => {
         if (ref.connector !== connectorId) throw new ConnectorError("not-found");
-        return sessions.documents(ref.accountId, (documents) =>
-          documents.open({ remoteId: ref.remoteId, remoteType: ref.remoteType }, options),
-        );
+        const { remoteId, remoteType } = ref;
+        const open = () =>
+          sessions.documents(ref.accountId, (documents) =>
+            documents.open({ remoteId, remoteType }, options),
+          );
+        try {
+          return await open();
+        } catch (error) {
+          // 插件换了版本、账号重新登录时，正在用的会话会关掉。换到新的会话再读一次就好。
+          const isInterrupted = error instanceof ConnectorError && error.code === "interrupted";
+          if (!isInterrupted || options.signal.aborted) throw error;
+          return open();
+        }
       }),
     search: ({ accountId, terms, limit, signal }) =>
       run("search-documents", signal, () =>
@@ -68,7 +85,7 @@ export function createRemoteReader(
           issue ? [{ accountId: rows[index]!.id, until: issue.retryAt }] : [],
         );
       } catch (error) {
-        throw toLibraryError(toConnectorError(error, "check-budget", logger));
+        throw libraryError(error, "check-budget");
       }
     },
   };

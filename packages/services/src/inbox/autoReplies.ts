@@ -12,7 +12,7 @@ import type {
   MessagingAccountRef,
 } from "#src/connectors/messages.js";
 import type { ServiceLogger } from "#src/logger/serviceLogger.js";
-import { findAccount, requireSending, sendingOf } from "./accountState.js";
+import { findAccount, isDisabled, requireSending, sendingOf } from "./accountState.js";
 import { isAnswerable, ruleEditSchema } from "./autoReplyConditions.js";
 import {
   accountsWithRules,
@@ -247,9 +247,10 @@ export class AutoReplies {
 
 const NO_ACCOUNTS: ReadonlySet<string> = new Set();
 
-/** 用户没有动过规则，但账号不能再替他说话了。只是停用收取的不算，恢复后接着用。 */
+/** 用户没有动过规则，但账号不能再替他说话了。只是停用收取、停用插件的不算，恢复后接着用。 */
 function lostAccess(account: MessagingAccount | undefined): InboxIssue | null {
   if (account && !account.signedIn) return { code: "connector", connector: { code: "signed-out" } };
+  if (account && isDisabled(account)) return null;
   if (!account?.send) return { code: "connector", connector: { code: "permission-missing" } };
   return null;
 }

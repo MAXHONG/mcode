@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { IChannelServer, IServerChannel } from "@mcode/rpc";
 import {
   IAssistantDocumentsService,
+  IConnectorPluginsService,
   IConnectorsService,
   ICredentialService,
   IDocumentAssistantService,
@@ -18,6 +19,7 @@ function channelsFor(clientMode: "web-remote-replayable" | "desktop-continuous")
   const channels = new Map<string, IServerChannel<string>>();
   const services = new ServiceCollection()
     .register(IConnectorsService, {} as IConnectorsService)
+    .register(IConnectorPluginsService, {} as IConnectorPluginsService)
     .register(IDocumentAssistantService, {} as IDocumentAssistantService)
     .register(IAssistantDocumentsService, {} as IAssistantDocumentsService)
     .register(ICredentialService, {
@@ -39,11 +41,12 @@ function channelsFor(clientMode: "web-remote-replayable" | "desktop-continuous")
 }
 
 describe("connectors over remote control", () => {
-  it("手机连接时不发布 connectors 和公司文档助手，本机桌面照常发布", () => {
+  it("手机连接时不发布 connectors、connectorPlugins 和公司文档助手，本机桌面照常发布", () => {
     expect(channelsFor("web-remote-replayable")).toEqual([ICredentialService.channelName]);
     expect(channelsFor("desktop-continuous")).toEqual(
       expect.arrayContaining([
         IConnectorsService.channelName,
+        IConnectorPluginsService.channelName,
         IDocumentAssistantService.channelName,
         IAssistantDocumentsService.channelName,
       ]),

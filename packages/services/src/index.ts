@@ -249,6 +249,7 @@ export { IFavoritesService } from "./favorites/contract.js";
 export { ILibraryService, LIBRARY_BROADCAST_CHANNEL } from "./library/contract.js";
 // Connectors service — 钉钉、飞书等产品的连接管理。
 export { CONNECTORS_BROADCAST_CHANNEL, IConnectorsService } from "./connectors/contract.js";
+export { IConnectorPluginsService } from "./connector-plugins/contract.js";
 // Inbox services — 收件箱、它的设置和问公司智能体。
 export { IInboxAgentsService } from "./inbox/agentsContract.js";
 export { IInboxService, INBOX_BROADCAST_CHANNEL } from "./inbox/contract.js";

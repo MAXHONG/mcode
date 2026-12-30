@@ -1,0 +1,16 @@
+{
+  // 不在 pnpm workspace 里：辅助库用 paths 指到仓库里的源码，构建时和自己的代码打包成一个文件。
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "out/tsc",
+    "tsBuildInfoFile": "out/tsc/tsconfig.tsbuildinfo",
+    "lib": ["es2024", "dom", "dom.asynciterable"],
+    "types": ["node"],
+    "paths": {
+      "@mcode-dev/connector-sdk": ["../../packages/connector-sdk/src/index.ts"]
+    }
+  },
+  "include": ["src"],
+  "references": [{ "path": "../../packages/connector-sdk" }]
+}

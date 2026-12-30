@@ -42,6 +42,7 @@ export function RailItem({
   document,
   active,
   mentioned,
+  readOnly,
   onOpen,
   onMention,
   onToggleStar,
@@ -50,12 +51,21 @@ export function RailItem({
   /** 网页正停在这一篇。 */
   active: boolean;
   mentioned: boolean;
+  /** 所属的连接器不支持修改，例如插件带来的。 */
+  readOnly: boolean;
   onOpen(url: string): void;
   onMention(document: LibraryDocument): void;
   onToggleStar(document: LibraryDocument): void;
 }) {
   const { text, title } = useWorkbenchText();
   const { url, library, connector } = document;
+  // 没有网址的只能参考；平台的文档不是本机文件，要分开说。
+  const limit =
+    url === null && connector === null
+      ? text("rail.localFile")
+      : url === null || readOnly
+        ? text("rail.readOnly")
+        : null;
   const body = (
     <>
       {connector ? (
@@ -75,11 +85,9 @@ export function RailItem({
             />
           ) : null}
         </span>
-        {document.detail || url === null ? (
+        {document.detail || limit ? (
           <span className="truncate text-ui-sm text-foreground-subtle">
-            {[url === null ? text("rail.localFile") : null, document.detail]
-              .filter(Boolean)
-              .join(" · ")}
+            {[limit, document.detail].filter(Boolean).join(" · ")}
           </span>
         ) : null}
       </span>
@@ -124,7 +132,7 @@ export function RailItem({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-56">
-            {mentioned || active ? null : (
+            {mentioned || (active && !readOnly) ? null : (
               <DropdownMenuItem onSelect={() => onMention(library)}>
                 <PlusIcon className="size-4" aria-hidden="true" />
                 {text("rail.mention")}

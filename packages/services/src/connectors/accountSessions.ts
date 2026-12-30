@@ -11,6 +11,7 @@ import {
   recordGrants,
   requireSignedIn,
 } from "./accountStore.js";
+import type { ConnectorRegistry } from "./connectorRegistry.js";
 import type { CredentialVault } from "./credentialVault.js";
 import type { ConnectorsDatabase } from "./database.js";
 import type {
@@ -34,7 +35,7 @@ const CLOSE_GRACE_MS = 1_000;
 const GRANT_STATES = new Set(["granted", "missing", "pending-review", "expired"]);
 
 interface AccountSessionsDependencies {
-  drivers: ReadonlyMap<string, ConnectorDriver>;
+  registry: ConnectorRegistry;
   database: ConnectorsDatabase;
   vault: CredentialVault;
   usage: UsageMeter;
@@ -48,6 +49,8 @@ interface AccountSessionsDependencies {
 
 interface OpenSession {
   revision: number;
+  /** 插件换了版本、停用后又启用，驱动就不是原来那个了，旧会话不能再用。 */
+  driver: ConnectorDriver;
   session: ConnectorSession;
   controller: AbortController;
   /** 正在修改凭证（多半是刷新令牌）的操作。 */
@@ -147,8 +150,9 @@ export class AccountSessions {
   /** 从库里重读：账号还登录着，这一类授权也还在。别的进程里退出登录，这里要过几秒才会关掉会话。 */
   async assertEditable(account: EditingAccountRef, feature: EditingFeature): Promise<void> {
     const row = await this.deps.database.read((db) => requireSignedIn(db, account.accountId), null);
-    const driver = row && this.deps.drivers.get(row.connector_id);
-    if (!row || !driver) throw new ConnectorError("not-found");
+    if (!row) throw new ConnectorError("not-found");
+    const driver = this.deps.registry.drivers.get(row.connector_id);
+    if (!driver) throw new ConnectorError("connector-disabled");
     assertEditable(driver, row, account, feature);
   }
 
@@ -179,13 +183,16 @@ export class AccountSessions {
     if (entry && entry.revision < revision) await this.close(accountId);
   }
 
-  /** 账号已经退出、移除或在别的进程换过凭证时，关掉用旧凭证打开的会话。 */
+  /** 账号已经退出、移除、在别的进程换过凭证，或者连接器换过驱动时，关掉原来打开的会话。 */
   closeOutdated(rows: readonly AccountRow[]): void {
     const current = new Map(rows.map((row) => [row.id, row]));
     for (const [accountId, entry] of this.sessions) {
       const row = current.get(accountId);
-      if (row?.state !== "signed-in" || row.credential_revision !== entry.revision)
-        void this.close(accountId);
+      const isCurrent =
+        row?.state === "signed-in" &&
+        row.credential_revision === entry.revision &&
+        this.deps.registry.drivers.get(row.connector_id) === entry.driver;
+      if (!isCurrent) void this.close(accountId);
     }
   }
 
@@ -212,7 +219,7 @@ export class AccountSessions {
 
   /** 凭证已经从本机删除之后，用取出来的这一份去平台撤销授权。 */
   async revoke(row: AccountRow, secrets: ConnectorSecrets, timeoutMs: number): Promise<void> {
-    const driver = this.deps.drivers.get(row.connector_id);
+    const driver = this.deps.registry.drivers.get(row.connector_id);
     if (!driver) return;
     const { logger } = this.deps;
     const scope = { connector: row.connector_id, account: row.id };
@@ -251,8 +258,9 @@ export class AccountSessions {
       await this.replacements.get(accountId);
       const row = await this.deps.database.read((db) => requireSignedIn(db, accountId), null);
       if (!row) throw new ConnectorError("not-found");
-      const driver = this.deps.drivers.get(row.connector_id);
-      if (!driver) throw new ConnectorError("not-found");
+      await this.deps.registry.settled(row.connector_id);
+      const driver = this.deps.registry.drivers.get(row.connector_id);
+      if (!driver) throw new ConnectorError("connector-disabled");
       // 读库期间可能刚开始换目录。
       if (!this.replacements.has(accountId))
         return { row, driver, entry: this.sessionOf(row, driver) };
@@ -261,7 +269,8 @@ export class AccountSessions {
 
   private sessionOf(row: AccountRow, driver: ConnectorDriver): OpenSession {
     const existing = this.sessions.get(row.id);
-    if (existing?.revision === row.credential_revision) return existing;
+    if (existing?.revision === row.credential_revision && existing.driver === driver)
+      return existing;
     if (existing) void this.close(row.id);
     const controller = new AbortController();
     const updates = new Set<Promise<unknown>>();
@@ -270,8 +279,16 @@ export class AccountSessions {
       logger: driverLogger(this.deps.logger, { connector: row.connector_id, account: row.id }),
       secrets: this.secretsFor(row.id, updates),
       reportGrants: (states) => this.reportGrants(row, driver, states),
+      countCalls: (calls) => this.deps.usage.count(row.id, calls),
     });
-    const entry = { revision: row.credential_revision, session, controller, updates, editing: 0 };
+    const entry = {
+      revision: row.credential_revision,
+      driver,
+      session,
+      controller,
+      updates,
+      editing: 0,
+    };
     this.sessions.set(row.id, entry);
     return entry;
   }

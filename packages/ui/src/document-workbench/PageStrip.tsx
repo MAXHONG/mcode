@@ -108,7 +108,7 @@ export function PageStrip({
       {page.ready?.canEdit === "no" && (chosen || inTask) ? (
         <Line warning>{text("page.readOnly")}</Line>
       ) : null}
-      {notice && !(page.status === "none" && hasFirstLine) ? (
+      {notice && !notice.referenced && !(page.status === "none" && hasFirstLine) ? (
         <Line
           className={noticeClassName}
           icon={

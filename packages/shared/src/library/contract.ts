@@ -59,6 +59,8 @@ export type LibraryIssueCode =
   /** 平台这次没能给出这一篇，会隔一会儿再试；不代表别的文档也打不开。 */
   | "open-failed"
   | "source-signed-out"
+  /** 带来它的插件停用、卸载或反复出错被停下，恢复后继续。 */
+  | "source-disabled"
   | "source-offline"
   | "source-rate-limited"
   | "source-quota-exceeded"

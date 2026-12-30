@@ -6241,7 +6241,7 @@ const esES: Record<string, string> = {
   "settings.plugins.store.info.privacyPolicy": "Política de privacidad",
   "settings.plugins.store.info.termsOfService": "Términos del servicio",
   "settings.plugins.store.personalEmpty":
-    "Aún no hay plugins de fuentes personales. Usa Crear para añadir una fuente de marketplace.",
+    "Aún no hay plugins de fuentes personales. Usa Añadir para añadir una fuente de marketplace.",
   "settings.plugins.filter.label": "Filtro de estado",
   "settings.plugins.footerSummary": "{total} plugins · {enabled} activados",
   "settings.plugins.searchPlaceholder": "Buscar plugins...",

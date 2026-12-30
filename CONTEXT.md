@@ -7,8 +7,12 @@
 ### 市场与来源
 
 **Official Marketplace（官方市场）**:
-Mcode 官方运营的唯一分发渠道，市场 id 为 `zcode-plugins-official`，内容 = 内置插件 + CDN 插件。是"分发渠道"而非"作者归属"——其中可以收录社区作者的插件。
-_Avoid_: 把 claude-plugins-official 称作"官方市场"；"官方"泛指一切受信市场
+内置插件和 CDN 插件的分发渠道，市场 id 为 `zcode-plugins-official`。是"分发渠道"而非"作者归属"——其中可以收录社区作者的插件。
+_Avoid_: 把 claude-plugins-official 或 mcode-plugins 称作"官方市场"；"官方"泛指一切受信市场
+
+**Mcode Plugins（Mcode 插件市场）**:
+由 Mcode 仓库打包、签名发布的默认市场，id 为 `mcode-plugins`，目前收录连接器插件。清单必须通过签名和版次校验才会采用，规则见 `docs/plugins/mcode-plugins-marketplace.md`。界面上叫“Mcode 插件”。
+_Avoid_: 官方市场（那是 `zcode-plugins-official`，两边的目录和插件 id 不混用）
 
 **Builtin Plugin（内置插件）**:
 随应用包一起分发、启动时播种进官方市场的插件。是官方插件的子集。
@@ -23,7 +27,7 @@ _Avoid_: 网络插件、在线插件
 _Avoid_: 第三方市场（claude-plugins-official 也归此类，"第三方"名不副实）
 
 **Catalog Auto-Refresh（目录自动刷新）**:
-进入商店页时对 Official Marketplace 目录的节流后台刷新，用户无感知；只覆盖官方市场。
+进入商店页时对目录的节流后台刷新，用户无感知；只覆盖 Official Marketplace 和 Mcode Plugins。
 _Avoid_: 与 Manual Refresh 混用；把它称作"检查更新"（更新角标只是刷新的副产物）
 
 **Manual Refresh（手动刷新）**:
@@ -37,18 +41,18 @@ _Avoid_: 刷新、检查更新（口语可用，文档统一"手动刷新"）
 ### 商店页结构
 
 **Public Segment（公开）**:
-商店列表页的分段之一，展示官方市场中由产品团队维护的条目；发布字段 `publisherType` 为 `official`，旧目录未提供时默认公开。
+商店列表页的分段之一，展示 Official Marketplace 和 Mcode Plugins 中由产品团队维护的条目；发布字段 `publisherType` 为 `official`，旧目录未提供时默认公开。
 _Avoid_: 官方 tab、商店 tab
 
 **Community Segment（社区）**:
-官方市场收录的外部维护插件；从 `external_plugins/` 发布为 `publisherType: community`，与用途分类独立。
+Official Marketplace 和 Mcode Plugins 收录的外部维护插件，发布字段为 `publisherType: community`（官方市场从 `external_plugins/` 发布），与用途分类独立。
 
 **Personal Segment（个人）**:
 商店列表页的另一分段，展示全部个人来源的目录，按市场分组。
 _Avoid_: 第三方 tab、我的 tab
 
 **Featured（精选）**:
-公开分段顶部的策展区，名单由官方 CDN 目录的 `featured` 字段远程控制。仅存在于公开分段。
+公开分段顶部的策展区，名单由各市场目录的 `featured` 字段远程控制，只能指本市场的插件。仅存在于公开分段。
 _Avoid_: 与 Recommended 混用
 
 **Recommended（推荐）**:
@@ -60,6 +64,10 @@ _Avoid_: 与 Featured 混用
 
 **UI Plugin（界面插件）**:
 清单声明有效的 `ui.surfaces`，发布目录携带 `componentTypes: ["ui", …]`。未安装时使用目录能力，安装后以实际清单为准；暂停不改变分类。归属、用途和 UI 能力是独立维度。UI 专区和搜索均限定当前来源分段。
+
+**Connector Plugin（连接器插件）**:
+清单声明了 `connectors` 的插件，给 设置 › 连接 增加一种可以接入的产品；发布目录携带 `componentTypes: ["connector"]`。安装后不会运行，要在 设置 › 连接 里允许并登录。只带连接器的插件不能在对话里 @ 引用，也不显示“立即试用”。
+_Avoid_: 与 UI Plugin 或扩展（`extension`）混用；"装好就能用"
 
 **Default UI Recommendations（默认界面推荐）**:
 Side Pane 的独立精选名单，由客户端配置接口的 `uiPluginRecommendations` 下发，关联完整市场目录展示，未安装、未启用也可推荐；点击后分别安装、启用或打开真实面板。开发安装和用户安装不自动加入，与市场内完整 UI 专区不同。

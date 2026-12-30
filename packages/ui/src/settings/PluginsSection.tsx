@@ -32,6 +32,12 @@ import {
   PluginHookDetails,
   PluginWarningList,
 } from "@/settings/InstalledPluginManagement.js";
+import {
+  useLocalPluginHost,
+  usePluginConnectorNames,
+  usePluginConnectorReminder,
+} from "@/connectors/index.js";
+import { useFocusAfterAction } from "@/panel-kit/index.js";
 import { PluginConfigControls } from "@/settings/PluginConfigControls.js";
 import {
   PluginStoreAdvancedSection,
@@ -177,6 +183,11 @@ function PluginList({
   // 会把 B 的路径发往 A 的 host。插件读写必须和 Scope target 共用同一服务解析结果。
   const { pluginManagementService } = targetServiceResolution.services;
   const usePluginManagementStore = useScopedPluginManagementStore(pluginManagementService);
+  const localPlugins = useLocalPluginHost(pluginManagementService);
+  const connectorPlace = isWebRemoteControl ? "onComputer" : localPlugins ? "here" : "remoteHost";
+  const remindConnector = usePluginConnectorReminder();
+  const connectorNames = usePluginConnectorNames();
+  const focusAfter = useFocusAfterAction();
   const plugins = usePluginManagementStore((state) => state.plugins);
   const installedPlugins = usePluginManagementStore((state) => state.installedPlugins);
   const marketplaces = usePluginManagementStore((state) => state.marketplaces);
@@ -236,10 +247,12 @@ function PluginList({
           installedPlugins,
           plugins,
           restorableBuiltins,
+          connectorNames,
         }).map((item) => [item.id, item]),
       ),
     [
       availablePlugins,
+      connectorNames,
       installedPlugins,
       marketplaceAvailabilityKnown,
       marketplaces,
@@ -448,8 +461,15 @@ function PluginList({
       await updatePlugin(pluginId, pluginManagementService);
       if (usePluginManagementStore.getState().error) return;
       await refreshAfterPluginChange();
+      if (localPlugins) await remindConnector([pluginId]);
     },
-    [pluginManagementService, refreshAfterPluginChange, updatePlugin],
+    [
+      localPlugins,
+      pluginManagementService,
+      refreshAfterPluginChange,
+      remindConnector,
+      updatePlugin,
+    ],
   );
   const [updatingAll, setUpdatingAll] = useState(false);
   const updateAllAbortRef = useRef<AbortController | null>(null);
@@ -530,11 +550,21 @@ function PluginList({
               ),
           failed.length === 0 ? undefined : { variant: "warning" },
         );
+        if (localPlugins) await remindConnector(succeeded);
       } finally {
         setUpdatingAll(false);
       }
     },
-    [intl, locale, pluginManagementService, storeItemById, updatePlugin, usePluginManagementStore],
+    [
+      intl,
+      locale,
+      localPlugins,
+      pluginManagementService,
+      remindConnector,
+      storeItemById,
+      updatePlugin,
+      usePluginManagementStore,
+    ],
   );
   const selectedPlugin = plugins.find((plugin) => plugin.id === selectedPluginId) ?? null;
   // 插件自身 warning 诊断（如声明的技能路径扫描为空）：详情高级区展示，避免静默失败。
@@ -626,7 +656,7 @@ function PluginList({
         configScope === "workspace"
           ? (pluginId) => void handleResetPluginConfig(pluginId)
           : undefined,
-      onUpdate: (pluginId) => void handleUpdatePlugin(pluginId),
+      onUpdate: (pluginId) => void focusAfter(() => handleUpdatePlugin(pluginId)),
       // 项目目录插件只在「项目」视图里出现，信任也只在这里提供。
       onTrustWorkspacePlugin:
         configScope === "workspace"
@@ -637,6 +667,7 @@ function PluginList({
     }),
     [
       configScope,
+      focusAfter,
       handleResetPluginConfig,
       handleTrustWorkspacePlugin,
       handleSetEnabled,
@@ -751,6 +782,7 @@ function PluginList({
           item={selectedStoreItem}
           actions={actions}
           onRetryDescribe={() => {}}
+          connectors={connectorPlace}
           onUsePrompt={(item, prompt) => {
             if (!onCreateTask) return;
             onCreateTask({
@@ -823,9 +855,13 @@ function PluginList({
                 )
               : ""
           }
+          localItem={
+            localPlugins ? storeItemById.get(uninstall.pendingPlugin?.id ?? "") : undefined
+          }
           pending={uninstall.uninstalling}
           onCancel={uninstall.cancelUninstall}
           onConfirm={() => void uninstall.confirmUninstall()}
+          onClosed={uninstall.returnDialogFocus}
         />
       </section>
     );
@@ -877,7 +913,7 @@ function PluginList({
               items={updateAllItems}
               actions={actions}
               pending={updatingAll}
-              onUpdateAll={(pluginIds) => void handleUpdateAll(pluginIds)}
+              onUpdateAll={(pluginIds) => void focusAfter(() => handleUpdateAll(pluginIds))}
             />
             <SettingsResourceHeaderActions onRefresh={() => void refreshAfterPluginChange()} />
             {configScope === "user" && onAdd ? (
@@ -886,6 +922,7 @@ function PluginList({
                   type="button"
                   variant="outline"
                   data-testid={TID_PLUGIN_STORE_BROWSE}
+                  data-focus-fallback
                   onClick={onAdd}
                 >
                   {intl.formatMessage({ id: "chat.plugins.browseMarketplace" })}
@@ -980,9 +1017,11 @@ function PluginList({
               )
             : ""
         }
+        localItem={localPlugins ? storeItemById.get(uninstall.pendingPlugin?.id ?? "") : undefined}
         pending={uninstall.uninstalling}
         onCancel={uninstall.cancelUninstall}
         onConfirm={() => void uninstall.confirmUninstall()}
+        onClosed={uninstall.returnDialogFocus}
       />
       {dataSync.dialog}
     </section>

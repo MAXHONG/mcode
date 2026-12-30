@@ -33,16 +33,27 @@ function collectDeclaredSubagentNames(plugin: PluginMetadata): string[] {
   return [...names].sort();
 }
 
+/** 只带连接器的插件不给对话提供任何内容，引用它没有意义；停用的插件要看声明，不能看运行态。 */
+function isConnectorOnly(plugin: PluginMetadata): boolean {
+  return (
+    plugin.declaresConnectors === true &&
+    plugin.components.every((group) => group.items.length === 0) &&
+    plugin.declaredMcpServerNames.length === 0 &&
+    !plugin.uiSurfaces?.length
+  );
+}
+
 /**
  * 从 plugin loader 的权威 metadata 构建身份 catalog。
- * - 所有已发现 Plugin（含 disabled）都进入 catalog：disabled 条目支撑
+ * - 除了只带连接器的，所有已发现 Plugin（含 disabled）都进入 catalog：disabled 条目支撑
  *   `disabled_in_session` 诊断与 Picker 过滤，不可被引用。
  * - 冲突定义：同 manifest.name 的多个 enabled Plugin 互相标记 conflictingPluginIds
  *   （V1 fail closed 的机器可读依据）。disabled 条目不参与冲突——runtime 名字空间里没有它。
  */
 export function buildPluginReferenceCatalog(
-  plugins: readonly PluginMetadata[],
+  discovered: readonly PluginMetadata[],
 ): PluginReferenceCatalog {
+  const plugins = discovered.filter((plugin) => !isConnectorOnly(plugin));
   const enabledIdsByName = new Map<string, string[]>();
   for (const plugin of plugins) {
     if (!plugin.enabled) continue;

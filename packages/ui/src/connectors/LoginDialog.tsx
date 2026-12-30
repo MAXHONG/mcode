@@ -21,12 +21,12 @@ import { useConnections, usePending } from "./connectionsController.js";
 import { ConnectorIcon } from "./ConnectorIcon.js";
 import { useConnectorText } from "./connectorText.js";
 import { hasRemarks, loginOutcome, type LoginOutcome } from "./connectorGrants.js";
-import { canRetryLogin, isLoginOngoing, isOfficialLoginUrl } from "./connectorView.js";
+import { canRetryLogin, isAvailable, isLoginOngoing, isOfficialLoginUrl } from "./connectorView.js";
 import { DialogScroll } from "./DialogScroll.js";
 import { IssueDiagnostics } from "./IssueDiagnostics.js";
-import { IssueText } from "./IssueText.js";
 import { LoginBrowserStep } from "./LoginBrowserStep.js";
 import { LoginConfirmStep } from "./LoginConfirmStep.js";
+import { LoginFailureText } from "./LoginFailureText.js";
 import { LoginFormStep } from "./LoginFormStep.js";
 import { LoginIntro, LoginIntroActions, startsWithoutFacts } from "./LoginIntro.js";
 import { LoginCountdown } from "./LoginLink.js";
@@ -37,6 +37,7 @@ import { LoginScanStep } from "./LoginScanStep.js";
 import { LoginWorkingStep } from "./LoginWorkingStep.js";
 import { useSignsInInApp } from "./useSignsInInApp.js";
 import { WaitingText } from "./WaitingText.js";
+import { spaceLatin } from "./spaceLatin.js";
 
 /**
  * 窗口矮到、或窄到放不下完整的说明和二维码。笔记本的 1366×768、缩放到 150% 的 1080p 都在里面，
@@ -55,6 +56,7 @@ export function LoginDialog({
   const { intl } = useMcodeIntl();
   const text = useConnectorText();
   const { overview, close } = useConnections();
+  const [typed, setTyped] = useState<Record<string, string>>({});
   const current = overview.logins.find((login) => login.id === initialLogin.id);
   const login = current ?? initialLogin;
   // 连接另一个账号，登录的却还是原来的人时，服务会并进原来的账号，要说清楚没有增加。
@@ -72,7 +74,6 @@ export function LoginDialog({
   useContinueToSources(connector, login, outcome);
 
   const { step } = login;
-  const name = text(connector.title);
   const inApp = useSignsInInApp(connector);
   // 弹窗按登录 id 挂载，几项授权之间一直有效；关掉窗口再回来就重新开始。
   // 系统浏览器正停在这一页的，再回来时还是请他去浏览器，不在这里另外打开一份。
@@ -99,9 +100,11 @@ export function LoginDialog({
     step.kind === "browser" ||
     step.kind === "form" ||
     step.kind === "confirm";
-  const title = intl.formatMessage(
-    { id: login.accountId === null ? "connections.connect.title" : "connections.login.title" },
-    { name },
+  const title = spaceLatin(
+    intl.formatMessage(
+      { id: login.accountId === null ? "connections.connect.title" : "connections.login.title" },
+      { name: text(connector.title) },
+    ),
   );
   const introduced = isLoginOngoing(login) && startsWithoutFacts(connector, login);
   const full = wide && larger;
@@ -160,6 +163,8 @@ export function LoginDialog({
               key={step.fields.map((field) => field.key).join()}
               loginId={login.id}
               step={step}
+              kept={typed}
+              onKeep={(values) => setTyped((previous) => ({ ...previous, ...values }))}
             />
           ) : step.kind === "confirm" ? (
             <LoginConfirmStep key={step.description["en-US"]} loginId={login.id} step={step} />
@@ -179,7 +184,7 @@ export function LoginDialog({
                 aria-hidden="true"
               />
               <div className="min-w-0 flex-1 break-words">
-                <IssueText issue={step.issue} />
+                <LoginFailureText login={login} issue={step.issue} />
                 <IssueDiagnostics connectorId={connector.id} issue={step.issue} />
               </div>
             </div>
@@ -213,7 +218,7 @@ function LoginFooter({
   introActions: boolean;
 }) {
   const { intl } = useMcodeIntl();
-  const { close, beginLogin, dismissLogin } = useConnections();
+  const { overview, close, beginLogin, dismissLogin } = useConnections();
   const [pending, track] = usePending();
   const dismiss = () => {
     close();
@@ -270,7 +275,7 @@ function LoginFooter({
       </DialogFooter>
     );
   }
-  const retryable = canRetryLogin(login);
+  const retryable = canRetryLogin(login) && isAvailable(overview, connector.id);
   return (
     <DialogFooter>
       <Button

@@ -21,7 +21,7 @@ export function trustedRetryAt(
   { code, retryAt }: ConnectorIssue & { retryAt: number },
   now: number,
 ): number {
-  const longest = code === "rate-limited" ? MAX_LIMITED_MS : MAX_QUOTA_MS;
+  const longest = code === "quota-exceeded" ? MAX_QUOTA_MS : MAX_LIMITED_MS;
   return Number.isFinite(retryAt) ? Math.min(Math.max(retryAt, now), now + longest) : now;
 }
 
@@ -96,7 +96,7 @@ export function nextMessagesAt(
   return throttledUntil(input) ?? now + wait * jitter();
 }
 
-/** 平台说了等多久，或额度用完时，什么时候可以再试。 */
+/** 知道要等多久，或额度用完时，什么时候可以再试。 */
 function throttledUntil(input: Pick<NextSyncInput, "now" | "minuteMs" | "issue">): number | null {
   const { now, minuteMs, issue } = input;
   if (!issue || !isThrottled(issue)) return null;

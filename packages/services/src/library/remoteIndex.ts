@@ -2,7 +2,7 @@ import type { ServiceLogger } from "#src/logger/serviceLogger.js";
 import type { LibraryRemoteIndex } from "./catalog.js";
 import type { LibraryDatabase } from "./database.js";
 import { toDocument } from "./documentRows.js";
-import { getRows } from "./documentStore.js";
+import { getRow, getRows } from "./documentStore.js";
 import { toLibraryError } from "./libraryFailure.js";
 
 /** 停止同步的不算：它的账号可能已经移除，内容也停在当时。 */
@@ -63,6 +63,20 @@ export function createLibraryRemoteIndex(
             const row = rows.get(id);
             return row ? [{ accountId, document: toDocument(row) }] : [];
           });
+        }),
+      ),
+
+    findByUrl: (url) =>
+      run("find-remote-url", () =>
+        database.read((db) => {
+          const found = db
+            .prepare(
+              `SELECT d.id FROM documents d JOIN remote_documents r ON r.document_id = d.id
+              WHERE d.source_url = ? LIMIT 1`,
+            )
+            .get(url) as { id: string } | undefined;
+          const row = found && getRow(db, found.id);
+          return row ? toDocument(row) : null;
         }),
       ),
   };

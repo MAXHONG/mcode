@@ -39,7 +39,7 @@ export class AccountWorker {
 
   constructor(
     private readonly hold: LeaseHold,
-    private readonly descriptor: ConnectorDescriptor,
+    readonly descriptor: ConnectorDescriptor,
     private readonly deps: AccountWorkerDependencies,
   ) {}
 

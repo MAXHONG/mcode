@@ -27,6 +27,9 @@ CLI 市场目录 ─────────────────────
 
 > 2026-10-12 更新：市场新增社区分段、UI 能力专区与 Side Pane 入口；管理在市场内完成，并保留项目配置。当前实现边界与验证见 [交互范围](./plugins/plugin-market-interactions-scope.md)。
 
+> 2026-12-23 更新：新增默认市场 `mcode-plugins`，由 Mcode 仓库签名发布，目前收录连接器插件。它是独立的市场，
+> 不是官方市场分片的别名，规则见 [Mcode 插件市场](./plugins/mcode-plugins-marketplace.md)。
+
 ## 背景与目标
 
 列表页与详情页的视觉与交互：
@@ -38,14 +41,14 @@ CLI 市场目录 ─────────────────────
   隐私政策/服务条款）。
 
 公开与社区分段共同使用官方市场 `zcode-plugins-official`（内置插件 + CDN zip 插件，目录源
-`https://cdn-zcode.z.ai/zcode/official-plugin/marketplace.json`），按发布条目 `publisherType` 区分维护归属；个人分段承载其余一切
+`https://cdn-zcode.z.ai/zcode/official-plugin/marketplace.json`）和 `mcode-plugins`，按发布条目 `publisherType` 区分维护归属；个人分段承载其余一切
 个人来源（claude-plugins-official、用户自加市场、inline）。
 
 ### 官方市场单一身份与合并合同
 
 `zcode-plugins-official` 是 Mcode 官方市场唯一 id。内置插件和 CDN 插件不是两个市场，
-而是同一市场的两个目录分片；不得再注册、展示或生成 `mcode-plugins` 市场及
-`<name>@mcode-plugins` 插件 id。
+而是同一市场的两个目录分片，插件 id 一律是 `<name>@zcode-plugins-official`。后来新增的
+`mcode-plugins` 是另一个市场，不参与这里的合并，也不能用来指官方市场的插件。
 
 ```text
 应用内置目录分片 ─┐
@@ -55,13 +58,13 @@ CDN 目录分片 ─────┘                    └─ 所有插件 id: <
 
 边界决策（2026-07-15 用户确认）：
 
-| 边界     | 决策                                                      | 剪枝 / 非目标                                  |
-| -------- | --------------------------------------------------------- | ---------------------------------------------- |
-| 市场身份 | 内置与 CDN 统一使用 `zcode-plugins-official`              | 不保留 `mcode-plugins` alias，不迁移旧测试数据 |
-| 刷新语义 | 刷新官方市场只替换 CDN 分片，再与当前应用内置分片重新合并 | CDN 刷新不得删除或改写内置插件缓存             |
-| 同名冲突 | CDN 市场条目优先，忽略内置分片中的同名目录条目            | 仅改变合并目录选择，不删除或改写应用内置缓存   |
-| 更新来源 | 内置分片随应用版本更新；CDN 分片由市场刷新更新            | 不把内置插件二进制改成 CDN 热更新              |
-| UI       | 市场源管理只显示一个可刷新的 Mcode 官方市场               | 不显示独立的内置 source 行或 CDN source 行     |
+| 边界     | 决策                                                      | 剪枝 / 非目标                                |
+| -------- | --------------------------------------------------------- | -------------------------------------------- |
+| 市场身份 | 内置与 CDN 统一使用 `zcode-plugins-official`              | 不给官方市场设别名，不迁移旧测试数据         |
+| 刷新语义 | 刷新官方市场只替换 CDN 分片，再与当前应用内置分片重新合并 | CDN 刷新不得删除或改写内置插件缓存           |
+| 同名冲突 | CDN 市场条目优先，忽略内置分片中的同名目录条目            | 仅改变合并目录选择，不删除或改写应用内置缓存 |
+| 更新来源 | 内置分片随应用版本更新；CDN 分片由市场刷新更新            | 不把内置插件二进制改成 CDN 热更新            |
+| UI       | 市场源管理只显示一个可刷新的 Mcode 官方市场               | 不显示独立的内置 source 行或 CDN source 行   |
 
 状态所有权与持久化：
 
@@ -149,7 +152,8 @@ flowchart TD
 
 - 标题与操作组同一行：左侧标题，右侧操作组；窄宽度时换行。全部按钮使用 `secondary`，纯图标按钮 `icon-lg`，文字按钮 `lg`。顺序如下：
   - **刷新**（Manual Refresh）：触发 `plugins/marketplace/update(null)`（全部市场），复用现有 loading 态；不受自动刷新节流限制。
-  - **目录自动刷新**（Catalog Auto-Refresh）：进入商店页后只刷新 `zcode-plugins-official`，
+  - **目录自动刷新**（Catalog Auto-Refresh）：进入商店页后只刷新 `zcode-plugins-official` 和
+    `mcode-plugins`，两个市场各自计时、依次刷新，
     判据为 `now - max(lastUpdated, lastAttemptAt) >= 10 分钟`。`lastUpdated` 来自 Host 用户级
     目录持久化；`lastAttemptAt` 是 Renderer 模块内的尝试时间，发起时占位，跨页面重新挂载保留，
     进程重启清零。窗口内的失败、在途请求不因重进页面重复发起；成功的手动刷新会更新持久时间。
@@ -158,7 +162,8 @@ flowchart TD
     桌面与 Web 共用此 UI 和服务，不改变 user inventory、workspaceIdentity 或请求路由。
   - **齿轮**：进入**市场源管理**——现有 marketplace source 管理能力换位置（列出已有源：
     更新/校验/删除/诊断）。「添加」不放这里。
-    市场源行按以下规则排序：`zcode-plugins-official`、`claude-plugins-official` 固定置顶；
+    市场源行按以下规则排序：`zcode-plugins-official`、`mcode-plugins`、`claude-plugins-official`
+    固定置顶，都不能删除；
     其余自定义源按 `lastUpdated` 倒序排列；缺少 `lastUpdated` 的自定义源沉底；同一时间按本地化
     展示名称稳定排序。
   - **添加**：下拉菜单，包含创建插件和添加市场源，收编现有 AddMarketplacePopover 的
@@ -248,6 +253,8 @@ flowchart TD
    操作区不收缩；一句话描述与来源缺失提示独占下一行，不得夹在显示名和操作之间。
    - 「…」菜单：与卡片菜单一致（启用/暂停、卸载）。恢复继承作为独立详情操作。
    - 主按钮：已安装普通插件 → 「立即试用 / Try now」；已安装 UI 插件在会话右侧市场 → 「打开」（暂停态「启用」），在主导航市场 → 「立即试用」；未安装 → 「安装」。
+   - 连接器插件：显示名后加「连接器」标签，头部下面一句「安装后到 设置 › 连接 里允许并登录」和「打开连接设置」按钮；
+     手机远程控制打不开那一页，改成提示去电脑上操作，不显示按钮。只带连接器的插件没有「立即试用」。
    - 卡片与管理页行：整行进入详情，没有独立「详情」按钮；只有会话右侧市场在卡片和管理页行尾部多一个「打开 / 启用」。
      点击「立即试用」复用 Root 标准新建任务动作，只预填
      `[@Plugin](plugin://stable-id)` 结构化 mention，不附加示例文本、不自动发送。
@@ -465,7 +472,7 @@ sequenceDiagram
     Boot-->>UI: 组件「名称 + 描述」/ 诊断降级
 ```
 
-公开/社区/个人分桶规则：官方市场按发布目录 `publisherType` 区分公开与社区，缺省为公开；
+公开/社区/个人分桶规则：官方市场和 `mcode-plugins` 按发布目录 `publisherType` 区分公开与社区，缺省为公开；
 其余（含 `claude-plugins-official`、`inline`、用户自加）→ 个人。
 
 ## 降级矩阵

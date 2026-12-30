@@ -36,7 +36,7 @@ export function SourcePicker({
   purpose: SourcesPurpose;
 }) {
   const { intl } = useMcodeIntl();
-  const { overview, close, run } = useConnections();
+  const { overview, close, run, onOpenLibrary } = useConnections();
   const account = overview.accounts.find(({ id }) => id === accountId) ?? null;
   const grantGap = useGrantGap(connector, account);
   const candidates = useSourceCandidates(accountId);
@@ -71,7 +71,7 @@ export function SourcePicker({
     });
   };
 
-  const submit = async () => {
+  const submit = async (): Promise<boolean> => {
     const sources = [...chosen.values()].map(({ remoteId, name, url }) => ({
       remoteId,
       name,
@@ -85,10 +85,16 @@ export function SourcePicker({
     if (!saved) {
       // 可能已经停掉了几个：重新读一遍，列表不能还显示它们在同步。
       if (removals.length > 0) candidates.reload();
-      return;
+      return false;
     }
     toast(text(changing ? "picker.changed" : "picker.added"), { variant: "success" });
     close();
+    return true;
+  };
+
+  // 离开这个窗口，勾选就没有了，所以先提交；没有提交成功时留在这里。
+  const chooseModel = async () => {
+    if (chosen.size === 0 || (await submit())) onOpenLibrary?.();
   };
 
   return (
@@ -124,7 +130,13 @@ export function SourcePicker({
         />
         {/* 自动选好的都是自动整理；只想登记标题的，在账号里逐个改。 */}
         {changing ? null : (
-          <ReadPolicyChoice value={readPolicy} disabled={pending} onChange={setReadPolicy} />
+          <ReadPolicyChoice
+            value={readPolicy}
+            disabled={pending}
+            onChange={setReadPolicy}
+            chosen={chosen.size > 0}
+            onChooseModel={onOpenLibrary ? () => void track(chooseModel) : null}
+          />
         )}
       </DialogScroll>
       <DialogFooter className="flex-row flex-wrap items-center justify-end">

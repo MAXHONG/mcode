@@ -18,6 +18,7 @@ import {
 } from "@mcode/rpc";
 import {
   IAssistantDocumentsService,
+  IConnectorPluginsService,
   IConnectorsService,
   ICredentialService,
   IDocumentAssistantService,
@@ -153,6 +154,7 @@ export function phoneServiceOverrides(services: ServiceCollection): Map<string, 
     IDocumentAssistantService,
     IAssistantDocumentsService,
     IConnectorsService,
+    IConnectorPluginsService,
     IInboxSettingsService,
     IInboxAgentsService,
   ];

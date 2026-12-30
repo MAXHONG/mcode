@@ -35,6 +35,8 @@ interface OpenedRemote {
 const BLOCK_MS: Partial<Record<LibraryIssueCode, number>> = {
   "source-offline": 60_000,
   "source-rate-limited": 60_000,
+  // 多半是连接器反复出错，先停了一会儿；到时间它又能用，但没有人来通知。
+  "source-disabled": 5 * 60_000,
 };
 const LONG_BLOCK_MS = 60 * 60_000;
 

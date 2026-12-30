@@ -2,9 +2,9 @@ import { ConnectorError } from "@mcode/shared";
 import type { ServiceLogger } from "#src/logger/serviceLogger.js";
 import type { AccountSessions, EditingFeature } from "./accountSessions.js";
 import { type AccountRow, listAccounts } from "./accountStore.js";
+import type { ConnectorRegistry } from "./connectorRegistry.js";
 import type { ConnectorsDatabase } from "./database.js";
 import { DocumentQueue } from "./documentQueue.js";
-import type { ConnectorDriver } from "./driver.js";
 import type {
   ConnectorDocumentReading,
   ConnectorEditing,
@@ -26,7 +26,7 @@ const SETTLE_SECONDS = 5;
 const RETRY_AFTER_SECONDS = 10;
 
 interface DocumentEditingDependencies {
-  drivers: ReadonlyMap<string, ConnectorDriver>;
+  registry: ConnectorRegistry;
   database: ConnectorsDatabase;
   sessions: AccountSessions;
   timings: ConnectorsTimings;
@@ -41,7 +41,8 @@ type EditingTask<T> = (
 
 /** 公司文档助手用到的那一面：找到会话、核对授权、排队，分清一次写入有没有发出去。 */
 export function createDocumentEditing(deps: DocumentEditingDependencies): DocumentEditing {
-  const { drivers, database, sessions, logger } = deps;
+  const { registry, database, sessions, logger } = deps;
+  const { drivers } = registry;
   const secondMs = deps.timings.minuteMs / 60;
   const queue = new DocumentQueue();
 

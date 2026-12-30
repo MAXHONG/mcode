@@ -51,9 +51,18 @@ export class PageLookup {
   constructor(private readonly parts: AssistantParts) {}
 
   async resolve(url: string, wanted: string | null): Promise<AssistantPage> {
-    const { database, editing } = this.parts;
+    const { database, editing, remoteIndex } = this.parts;
     const found = editing.recognize(url);
-    if (!found) return unavailable("not-a-document", null);
+    if (!found) {
+      const page = unavailable("not-a-document", null);
+      const known = await remoteIndex.findByUrl(url);
+      if (!known?.remote) return page;
+      const { connector, accountId } = known.remote;
+      return {
+        ...page,
+        reference: { libraryId: known.id, title: known.title, connector, accountId },
+      };
+    }
     const { connector, remoteId } = found;
     if (found.published) return unavailable("published", connector);
     const accounts = (await editing.accounts()).filter(

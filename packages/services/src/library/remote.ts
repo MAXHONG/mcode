@@ -105,9 +105,11 @@ export const LIBRARY_SOURCE_BLOCKED_ISSUES: ReadonlySet<LibraryIssueCode> = new 
   "source-offline",
   "source-rate-limited",
   "source-quota-exceeded",
+  "source-disabled",
 ]);
 
-export type RemoteAccountState = "ready" | "signed-out" | "offline" | "limited";
+/** disabled：插件带来的连接器停用、卸载了，或反复出错被停下。 */
+export type RemoteAccountState = "ready" | "signed-out" | "disabled" | "offline" | "limited";
 
 export interface RemoteAccountRef {
   connector: string;

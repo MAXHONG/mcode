@@ -218,6 +218,26 @@ modules:
       - packages/shared/src/update-signature/contract.ts
     layers: {app: "."}
     owner: distribution
+  # 插件市场清单签名：CLI、services 与发布脚本共用。
+  - id: plugin-marketplace-signature
+    roots: [packages/shared/src/plugin-marketplace-signature]
+    managed: true
+    requires: [update-signature]
+    publicEntrypoints:
+      - packages/shared/src/plugin-marketplace-signature/index.ts
+      - packages/shared/src/plugin-marketplace-signature/contract.ts
+    layers: {app: "."}
+    owner: distribution
+  # 默认市场的长期状态：用户移除过哪些、mcode-plugins 接受过的最大版次。
+  - id: cli-default-marketplaces
+    roots: [apps/mcode-cli/packages/adapters/src/plugins/default-marketplaces]
+    managed: true
+    requires: [mcode-cli, plugin-marketplace-signature]
+    publicEntrypoints:
+      - apps/mcode-cli/packages/adapters/src/plugins/default-marketplaces/index.ts
+      - apps/mcode-cli/packages/adapters/src/plugins/default-marketplaces/contract.ts
+    layers: {adapters: "."}
+    owner: agent
   - id: conversation-telemetry-engine
     roots: [ packages/shared/src/conversation-telemetry, packages/shared/vitest.config.ts ]
     managed: true
@@ -2448,6 +2468,54 @@ modules:
     publicEntrypoints:
       - packages/ui/src/connectors/index.ts
       - packages/ui/src/connectors/contract.ts
+      - packages/ui/src/connectors/plugins/messages.ts
+    layers:
+      adapters: .
+    owner: connectors
+  - id: connector-protocol
+    roots:
+      - packages/shared/src/connector-protocol
+    managed: true
+    requires: []
+    publicEntrypoints:
+      - packages/shared/src/connector-protocol/index.ts
+      - packages/shared/src/connector-protocol/contract.ts
+    layers:
+      contract: .
+    owner: connectors
+  # connector-sdk：给仓库外开发者写连接器用的 @mcode-dev/connector-sdk 和检查命令。
+  - id: connector-sdk
+    roots:
+      - packages/connector-sdk/src
+      - packages/connector-sdk/tsup.config.ts
+    managed: true
+    requires:
+      - connector-protocol
+      - connectors-shared
+      - library-shared
+    publicEntrypoints:
+      - packages/connector-sdk/src/index.ts
+      - packages/connector-sdk/src/contract.ts
+    layers:
+      adapters: .
+    owner: connectors
+  - id: connector-plugins
+    roots:
+      - packages/services/src/connector-plugins
+    managed: true
+    requires:
+      - connector-protocol
+      - connectors-shared
+      - connectors-service
+      - extension-host-protocol
+      - library-shared
+      - library-service
+      - plugin-marketplace-signature
+      - services
+      - shared
+    publicEntrypoints:
+      - packages/services/src/connector-plugins/index.ts
+      - packages/services/src/connector-plugins/contract.ts
     layers:
       adapters: .
     owner: connectors

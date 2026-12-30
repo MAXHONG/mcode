@@ -87,6 +87,8 @@ export interface ConnectorSessionContext extends ConnectorContext {
   secrets: ConnectorSecretStore;
   /** 使用中发现某项授权失效或恢复时报告，界面据此提示补授权。 */
   reportGrants(states: readonly ConnectorGrantState[]): void;
+  /** 自己联网、不用 fetch 的连接器（插件进程）报告又发了几次请求，计入本月次数。 */
+  countCalls?(calls: number): void;
 }
 
 export interface ConnectorSignInRequest {
@@ -164,6 +166,8 @@ export interface ConnectorPrompter {
   form(step: {
     title: ConnectorText;
     description: ConnectorText;
+    /** 上一次填的内容哪里不对。 */
+    problem?: ConnectorText;
     fields: ConnectorFormField[];
   }): Promise<Record<string, string>>;
   /** 继续之前要用户同意的事；用户同意后返回，取消时抛错。 */

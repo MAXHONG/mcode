@@ -1,7 +1,7 @@
 import { ConnectorError } from "@mcode/shared";
 import type { ServiceLogger } from "#src/logger/serviceLogger.js";
 import type { AccountRow } from "./accountStore.js";
-import type { ConnectorDriver } from "./driver.js";
+import type { ConnectorRegistry } from "./connectorRegistry.js";
 import { failureFields } from "./failure.js";
 import type { MessageSink, MessagingAccount } from "./messages.js";
 import { messagingAccounts } from "./messagingAccounts.js";
@@ -18,7 +18,7 @@ export class InboxLink {
   private seen = digest([]);
 
   constructor(
-    private readonly drivers: ReadonlyMap<string, ConnectorDriver>,
+    private readonly registry: ConnectorRegistry,
     private readonly logger: ServiceLogger,
   ) {}
 
@@ -43,7 +43,7 @@ export class InboxLink {
     const { attached: sink } = this;
     if (!sink) return;
     await this.tellRemoved(sink, rows);
-    const seen = digest(messagingAccounts(this.drivers, rows, live, Date.now()));
+    const seen = digest(messagingAccounts(this.registry, rows, live, Date.now()));
     if (seen === this.seen) return;
     this.seen = seen;
     sink.accountsChanged();

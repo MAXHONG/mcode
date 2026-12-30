@@ -50,12 +50,24 @@ import {
   type PluginLoginRegion,
   type StorePluginItem,
 } from "@/settings/pluginStoreListing.js";
-import { MCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID } from "@mcode/shared";
+import { PUBLIC_STORE_MARKETPLACE_IDS } from "@mcode/shared";
 import { useOAuth } from "@/hooks/useOAuth.js";
 import { useMcodeStore } from "@/store/StoreProvider.js";
 import { PluginUninstallConfirmDialog } from "@/settings/PluginUninstallConfirmDialog.js";
 import { usePluginUninstall } from "@/settings/usePluginUninstall.js";
 import { claimMarketplaceAutoRefresh } from "@/settings/officialMarketplaceAutoRefresh.js";
+import {
+  marketplaceRefreshFailureKind,
+  describeMarketplaceError,
+  resolveMarketplaceDisplayName,
+  unreadMarketplacesText,
+} from "@/settings/pluginSourceLabel.js";
+import {
+  useLocalPluginHost,
+  usePluginConnectorNames,
+  usePluginConnectorReminder,
+} from "@/connectors/index.js";
+import { useFocusAfterAction } from "@/panel-kit/index.js";
 import { consumePluginStoreOpenTarget } from "@/lib/pluginStoreNavigation.js";
 import { SettingsBreadcrumbReporter } from "@/settings/SettingsHeaderBreadcrumb.js";
 import {
@@ -191,26 +203,28 @@ export function PluginStorePage({
     });
   }, [initialize, pluginManagementService, workspaceIdentity, workspacePath]);
 
-  // 目录自动刷新（Catalog Auto-Refresh）：只针对 Mcode 官方市场。每次进入商店页都刷新 CDN 目录，
+  // 目录自动刷新（Catalog Auto-Refresh）：只针对 Mcode 官方市场和 mcode-plugins。每次进入商店页都刷新目录，
   // 否则新上架插件要等用户手动点刷新才可见；以 10 分钟窗口节流，并在发起时占位防抖（失败/在飞不重复），
   // 判据见 officialMarketplaceAutoRefresh。状态放模块级而非组件 ref，因为每次进入都是重新挂载。
   useEffect(() => {
-    const official = marketplaces.find((item) => item.id === MCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID);
-    if (
-      official &&
-      claimMarketplaceAutoRefresh(MCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID, official.lastUpdated)
-    ) {
-      void updateMarketplace(
-        MCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
-        withPluginTelemetry(pluginManagementService, {
-          trigger: "automatic",
-          client_kind: isWebRemoteControl ? "mobile" : "desktop",
-        }),
-      );
-    }
+    const due = PUBLIC_STORE_MARKETPLACE_IDS.filter((id) => {
+      const marketplace = marketplaces.find((item) => item.id === id);
+      return marketplace && claimMarketplaceAutoRefresh(id, marketplace.lastUpdated);
+    });
+    if (due.length === 0) return;
+    const service = withPluginTelemetry(pluginManagementService, {
+      trigger: "automatic",
+      client_kind: isWebRemoteControl ? "mobile" : "desktop",
+    });
+    // 每次更新后都会重载概览，逐个来，免得两次重载互相覆盖。
+    void (async () => {
+      for (const id of due) await updateMarketplace(id, service);
+    })();
   }, [marketplaces, isWebRemoteControl, pluginManagementService, updateMarketplace]);
 
   const { region: loginRegion, pending: loginRegionPending } = usePluginLoginRegion();
+  const connectorNames = usePluginConnectorNames();
+  const focusAfter = useFocusAfterAction();
   // 商店浏览（分段、Featured、分类、UI 专区、搜索、详情定位）只看当前登录区域可见的条目；
   // 已安装条目在 isPluginVisibleForLoginRegion 里保留，管理已安装视图用自己的全集不受影响。
   const items = useMemo(
@@ -222,9 +236,11 @@ export function PluginStorePage({
         installedPlugins,
         plugins,
         restorableBuiltins,
+        connectorNames,
       }).filter((item) => isPluginVisibleForLoginRegion(item, loginRegion)),
     [
       availablePlugins,
+      connectorNames,
       installedPlugins,
       loginRegion,
       marketplaceAvailabilityKnown,
@@ -234,6 +250,15 @@ export function PluginStorePage({
     ],
   );
   const itemById = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
+  const formatSourceMessage = useCallback(
+    (id: string, values?: Record<string, string>) => intl.formatMessage({ id }, values),
+    [intl],
+  );
+  const unreadText = unreadMarketplacesText(marketplaces, formatSourceMessage);
+  const errorText = error && describeMarketplaceError(error, marketplaces, formatSourceMessage);
+  const rejectedMarketplace = marketplaces.find(
+    (marketplace) => marketplaceRefreshFailureKind(marketplace) === "rejected",
+  );
   const detailItem = detailPluginId ? (itemById.get(detailPluginId) ?? null) : null;
   const marketingRequest = useStore(marketingNavigation, (state) => state.request);
   const isMarketingDestinationVisible = useOptionalTabStore((state) => {
@@ -439,6 +464,9 @@ export function PluginStorePage({
     },
   });
 
+  const localPlugins = useLocalPluginHost(pluginManagementService);
+  const remindConnector = usePluginConnectorReminder();
+
   const handleInstall = useCallback(
     async (item: StorePluginItem) => {
       // 示例提示词对未安装条目也走这里：不兼容的版本不能装（§4.3），按钮之外的入口同样挡住。
@@ -449,8 +477,16 @@ export function PluginStorePage({
       // 失败或目标已切换时没有可交付的新能力，不能失效草稿运行时。
       if (!succeeded) return;
       await refreshAfterPluginChange();
+      if (localPlugins) await remindConnector([item.id]);
     },
-    [installPlugin, operationService, refreshAfterPluginChange, restoreBuiltin],
+    [
+      installPlugin,
+      localPlugins,
+      operationService,
+      refreshAfterPluginChange,
+      remindConnector,
+      restoreBuiltin,
+    ],
   );
 
   const handleUpdatePlugin = useCallback(
@@ -462,19 +498,22 @@ export function PluginStorePage({
       // 升级会同时替换 Skill、Command 与 MCP 定义；旧入口只刷新商店列表，
       // 已预热的草稿 session 继续携带旧版本甚至空能力，导致“升级成功”后新会话仍不可用。
       await refreshAfterPluginChange();
+      if (localPlugins) await remindConnector([pluginId]);
     },
-    [operationService, refreshAfterPluginChange, updatePlugin],
+    [localPlugins, operationService, refreshAfterPluginChange, remindConnector, updatePlugin],
   );
 
   const handleCheckForUpdates = useCallback(async () => {
     const succeeded = await updateMarketplace(null, operationService);
-    if (!succeeded) {
-      const message = usePluginManagementStore.getState().error;
-      if (message) {
-        toast(message);
-      }
-      return;
-    }
+    const { error: message, marketplaces: refreshed } = usePluginManagementStore.getState();
+    // 读不到 mcode-plugins 不算刷新失败；但从来没读到过时，不能说“都是最新”。
+    const problem =
+      unreadMarketplacesText(refreshed, formatSourceMessage) ??
+      (succeeded || !message
+        ? null
+        : describeMarketplaceError(message, refreshed, formatSourceMessage));
+    if (problem) toast(problem);
+    if (problem || !succeeded) return;
     const pendingCount = usePluginManagementStore
       .getState()
       .installedPlugins.filter(hasInstallableUpdate).length;
@@ -488,7 +527,7 @@ export function PluginStorePage({
       return;
     }
     toast(intl.formatMessage({ id: "settings.plugins.checkForUpdates.none" }));
-  }, [intl, operationService, updateMarketplace]);
+  }, [formatSourceMessage, intl, operationService, updateMarketplace, usePluginManagementStore]);
 
   const handleAddMarketplace = useCallback(
     async (source: string) => {
@@ -542,13 +581,14 @@ export function PluginStorePage({
       onSetEnabled: (pluginId, enabled) => {
         void setEnabled(pluginId, enabled, operationService, "user");
       },
-      onInstall: (item) => void handleInstall(item),
+      onInstall: (item) => void focusAfter(() => handleInstall(item)),
       onUninstall: uninstall.requestUninstall,
-      onUpdate: (pluginId) => void handleUpdatePlugin(pluginId),
+      onUpdate: (pluginId) => void focusAfter(() => handleUpdatePlugin(pluginId)),
       activeOperations,
       togglingPluginId,
     }),
     [
+      focusAfter,
       handleInstall,
       handleUpdatePlugin,
       openDetail,
@@ -591,7 +631,12 @@ export function PluginStorePage({
         />
       ) : null}
       {view === "detail" ? (
-        <Button variant="ghost" data-testid="plugin-store-detail-back" onClick={backToStore}>
+        <Button
+          variant="ghost"
+          data-testid="plugin-store-detail-back"
+          data-focus-fallback
+          onClick={backToStore}
+        >
           <ArrowLeft className="size-4" aria-hidden="true" />
           {intl.formatMessage({ id: "settings.plugins.store.back" })}
         </Button>
@@ -686,13 +731,28 @@ export function PluginStorePage({
       ) : null}
 
       {/* 来源错误可能带连续长路径；允许断行，避免窄屏内容被错误文本撑宽。 */}
-      {error && !addSourceOpen ? (
+      {errorText && !addSourceOpen ? (
         <div
           className="break-words rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-base text-destructive"
           data-testid="plugin-store-error"
         >
-          {error}
+          {errorText}
         </div>
+      ) : null}
+
+      {unreadText && view === "store" ? (
+        <StoreNotice testId="plugin-store-catalog-unread">{unreadText}</StoreNotice>
+      ) : null}
+      {rejectedMarketplace ? (
+        <StoreNotice testId="plugin-store-catalog-rejected">
+          {formatSourceMessage("settings.plugins.store.catalogRejected", {
+            name: resolveMarketplaceDisplayName(
+              rejectedMarketplace.id,
+              [rejectedMarketplace],
+              formatSourceMessage,
+            ),
+          })}
+        </StoreNotice>
       ) : null}
 
       {view === "manage" ? (
@@ -758,6 +818,7 @@ export function PluginStorePage({
             )
           }
           onUsePrompt={handleUsePrompt}
+          connectors={isWebRemoteControl ? "onComputer" : localPlugins ? "here" : "remoteHost"}
           advanced={
             detailItem.info ? (
               <div className="space-y-4">
@@ -786,7 +847,7 @@ export function PluginStorePage({
                       disabled={activeOperations.some(
                         (operation) => operation.id === `plugin:update:${detailItem.id}`,
                       )}
-                      onClick={() => void handleUpdatePlugin(detailItem.id)}
+                      onClick={() => actions.onUpdate(detailItem.id)}
                     >
                       {intl.formatMessage({ id: "settings.plugins.detail.update" })}
                     </Button>
@@ -883,9 +944,11 @@ export function PluginStorePage({
               )
             : ""
         }
+        localItem={localPlugins ? itemById.get(uninstall.pendingPlugin?.id ?? "") : undefined}
         pending={uninstall.uninstalling}
         onCancel={uninstall.cancelUninstall}
         onConfirm={() => void uninstall.confirmUninstall()}
+        onClosed={uninstall.returnDialogFocus}
       />
       <PluginStoreSourcesDialog
         open={sourcesOpen}
@@ -902,6 +965,18 @@ export function PluginStorePage({
         activeOperations={activeOperations}
         error={addMarketplaceError}
       />
+    </div>
+  );
+}
+
+function StoreNotice({ testId, children }: { testId: string; children: string }) {
+  return (
+    <div
+      role="status"
+      className="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-ui-base text-foreground-subtle"
+      data-testid={testId}
+    >
+      {children}
     </div>
   );
 }

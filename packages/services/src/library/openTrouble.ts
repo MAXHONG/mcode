@@ -4,13 +4,14 @@ import { LIBRARY_SOURCE_BLOCKED_ISSUES } from "./remote.js";
 /** 连着有这么多篇都没读出来，多半是平台有问题，先停一会儿再试。 */
 const FAILED_DOCUMENTS = 3;
 /**
- * 同一篇连着这么多次让账号停下来，多半是它自己的问题：附件太大、每次都下载超时，或者要翻的页太多、
+ * 同一篇连着这么多次没有读成，多半是它自己的问题：附件太大、每次都下载超时，或者要翻的页太多、
  * 每次都被限流。没有登录和额度用完不会是某一篇造成的。
  */
 const STOPS_IN_ROW = 3;
 const MAY_BE_ONE_DOCUMENT: ReadonlySet<LibraryIssueCode> = new Set([
   "source-offline",
   "source-rate-limited",
+  "interrupted",
 ]);
 
 interface Verdict {
@@ -44,7 +45,9 @@ export class OpenTrouble {
     if (MAY_BE_ONE_DOCUMENT.has(issue.code)) {
       const times = this.stopped?.documentId === documentId ? this.stopped.times + 1 : 1;
       this.stopped = { documentId, times };
-      if (times < STOPS_IN_ROW) return { failure: null, blocks: issue.code };
+      // 打开到一半连接器换了版本，或者账号重新登录：账号没有问题，马上再读一次。
+      if (times < STOPS_IN_ROW)
+        return { failure: null, blocks: issue.code === "interrupted" ? null : issue.code };
       this.stopped = null;
       return { failure: { code: "open-failed" }, blocks: null };
     }

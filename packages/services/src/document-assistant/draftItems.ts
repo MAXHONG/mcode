@@ -8,7 +8,7 @@ import {
 import type { EditChange, PreparedChange } from "#src/connectors/editingData.js";
 import { narrowChange, placeKey, type PlaceKey, withNewOptions } from "./changeShape.js";
 import { dangersOfPlace, type DangerSource, mainDanger } from "./dangers.js";
-import type { OpenDocument } from "./documentBook.js";
+import { type OpenDocument, requireOnline } from "./documentBook.js";
 import { type GridSnapshot, type LabeledRow, totalRow } from "./gridSnapshot.js";
 import type { ItemEffect, ItemWork, NewItem, PlannedPlace } from "./planStore.js";
 import { ToolInputError } from "./toolInput.js";
@@ -229,8 +229,8 @@ export function cellSpot(snapshot: GridSnapshot, { row }: LabeledRow, columnId: 
 
 /** 这份文档能不能做这个动作；不能的写明原因，让模型换个办法或告诉用户。 */
 export function requireAction(document: OpenDocument, action: EditAction): void {
-  const { online, number } = document;
-  if (!online) throw new ToolInputError(`文档 ${number} 是资料库里的资料，只能读，不能改。`);
+  const { number } = document;
+  const online = requireOnline(document);
   if (online.restricted)
     throw new ToolInputError(`文档 ${number} 的所有者禁止复制和下载，不能改。`);
   const isComment = action === "reply" || action === "resolve";

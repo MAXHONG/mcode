@@ -2,6 +2,7 @@ import { useCallback } from "react";
 import type { LibraryDocument } from "@mcode/shared";
 import { useCompanySiteLinks } from "@/company-sites/links.js";
 import { toast } from "@/components/ui/toast.js";
+import { spaceLatin } from "@/connectors/index.js";
 import { useOptionalPlatform } from "@/hooks/usePlatform.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { isLibrarySourceUrl } from "./libraryFormat.js";
@@ -17,9 +18,11 @@ export function useLibraryLinks() {
   /** 在线文档写明会打开哪个产品。 */
   const urlLabel = ({ remote }: Pick<LibraryDocument, "remote">) =>
     remote
-      ? intl.formatMessage(
-          { id: "library.original.openIn" },
-          { product: productName(remote.connector) },
+      ? spaceLatin(
+          intl.formatMessage(
+            { id: "library.original.openIn" },
+            { product: productName(remote.connector) },
+          ),
         )
       : intl.formatMessage({ id: "library.original.openUrl" });
   const openUrl = useCallback(

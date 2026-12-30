@@ -41,7 +41,8 @@
     "./preinstalled-tools": "./src/preinstalled-tools/contract.ts",
     "./preinstalled-tools/node": "./src/preinstalled-tools/node.ts",
     "./credential-security": "./src/credential-security/module.ts",
-    "./update-signature": "./src/update-signature/index.ts"
+    "./update-signature": "./src/update-signature/index.ts",
+    "./plugin-marketplace-signature": "./src/plugin-marketplace-signature/index.ts"
   },
   "scripts": {
     "lint": "oxlint",
