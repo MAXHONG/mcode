@@ -1,0 +1,19 @@
+{
+  "minRevision": 1,
+  "plugins": {
+    "webdav-drive": {
+      "displayName": {
+        "zh-CN": "WebDAV 网盘",
+        "en-US": "WebDAV drive"
+      },
+      "description": {
+        "zh-CN": "把坚果云、Nextcloud 等支持 WebDAV 的网盘里的文档同步到资料库。只读取，不会修改网盘里的文件。",
+        "en-US": "Sync documents from any WebDAV drive, such as Nextcloud, into your library. It only reads and never changes files on the drive."
+      },
+      "category": "productivity",
+      "publisherType": "official"
+    }
+  },
+  "delisted": [],
+  "revoked": []
+}

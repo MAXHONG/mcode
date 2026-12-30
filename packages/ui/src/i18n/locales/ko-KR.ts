@@ -5572,7 +5572,7 @@ const koKR: Record<string, string> = {
   "settings.plugins.store.info.privacyPolicy": "개인정보 처리방침",
   "settings.plugins.store.info.termsOfService": "서비스 약관",
   "settings.plugins.store.personalEmpty":
-    "아직 개인 출처의 플러그인이 없습니다. 만들기를 사용하여 마켓플레이스 출처를 추가하세요.",
+    "아직 개인 출처의 플러그인이 없습니다. “추가”를 사용하여 마켓플레이스 출처를 추가하세요.",
   "settings.plugins.filter.label": "상태 필터",
   "settings.plugins.footerSummary": "플러그인 {total}개 · {enabled}개 사용 중",
   "settings.plugins.searchPlaceholder": "플러그인 검색...",

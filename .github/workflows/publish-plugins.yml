@@ -1,0 +1,90 @@
+name: Publish plugin marketplace
+
+# 把 connector-plugins/ 里上架的插件发布到官网的插件市场（https://mcode.hjh.im/plugins/）。
+# 只能手动运行，和应用发版互不影响。步骤、下架、紧急停用和恢复方法见
+# docs/plugins/connector-marketplace-publishing.md。
+#
+# 分成两个任务：build 安装依赖并运行插件的构建脚本，不给任何密钥；publish 拿得到签名私钥和
+# R2 令牌，所以只 checkout、不安装依赖，并且对 build 交来的插件包重新检查一遍。
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "只演练：构建、检查、签名并和线上比较，不上传任何内容"
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+# 两次发布不能交错；排队等前一次完成，不取消它。
+concurrency:
+  group: publish-plugins
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and check plugins
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - name: Require the main branch
+        run: '[ "$GITHUB_REF" = "refs/heads/main" ] || { echo "::error::只能从 main 分支发布，当前是 $GITHUB_REF"; exit 1; }'
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.14.0
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build and check plugins
+        run: node scripts/plugins/build.mjs --out "$RUNNER_TEMP/plugins"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: connector-plugins
+          path: ${{ runner.temp }}/plugins/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: ${{ inputs.dry_run && 'Rehearse (nothing is uploaded)' || 'Sign and publish' }}
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # 重跑以前的运行时，用的还是当时的提交：后来加进停用名单的版本会被放回去。
+      - name: Require the latest commit on main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          LATEST="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          [ "$LATEST" = "$GITHUB_SHA" ] || { echo "::error::main 已经有更新的提交 $LATEST，请重新手动运行，不要重跑旧的"; exit 1; }
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # 脚本直接加载仓库里的 TypeScript 源码，需要 Node 24。
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.14.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: connector-plugins
+          path: ${{ runner.temp }}/plugins
+      - name: Sign, compare with the live marketplace and publish
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          MCODE_UPDATE_SIGNING_KEY: ${{ secrets.MCODE_UPDATE_SIGNING_KEY }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          FLAGS=()
+          if [ "$DRY_RUN" = "false" ]; then FLAGS+=(--upload); fi
+          node scripts/plugins/publish.mjs --dir "$RUNNER_TEMP/plugins" "${FLAGS[@]}"

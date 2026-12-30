@@ -31,8 +31,12 @@ export class RemoteAvailability {
     }
     const until = state === "signed-out" ? Infinity : (retryAt ?? Infinity);
     // 限流时不拦：次数由连接器自己掌握，它知道这一次能不能发。
-    const failFastUntil =
-      state === "signed-out" ? Infinity : state === "offline" ? now + FAIL_FAST_MS : now;
+    const failFastUntil = {
+      "signed-out": until,
+      disabled: until,
+      offline: now + FAIL_FAST_MS,
+      limited: now,
+    }[state];
     const issue: LibraryIssueCode =
       state === "limited" ? "source-rate-limited" : (`source-${state}` as const);
     this.outages.set(keyOf(account), { issue, noticedAt: now, failFastUntil, until });

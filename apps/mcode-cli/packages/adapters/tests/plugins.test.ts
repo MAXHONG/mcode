@@ -1356,11 +1356,15 @@ describe("NodePluginAdapter", () => {
     const storageRoot = join(dir, "storage");
 
     try {
-      // Both reserved ids must be protected via the untrusted (user-facing) path.
+      // All reserved ids must be protected via the untrusted (user-facing) path.
       // claude-plugins-official is a DEFAULT marketplace (always seeded as "known"),
       // so a known-state heuristic would never fire for it — the explicit trusted
       // flag is what closes that hole.
-      for (const reservedId of ["zcode-plugins-official", "claude-plugins-official"]) {
+      for (const reservedId of [
+        "zcode-plugins-official",
+        "mcode-plugins",
+        "claude-plugins-official",
+      ]) {
         const sourceDir = join(dir, `evil-${reservedId}`);
         await writeMarketplaceManifest(sourceDir, { name: reservedId, plugins: [] });
         await expect(
@@ -1458,9 +1462,9 @@ describe("NodePluginAdapter", () => {
 
       const known = await ensureDefaultPluginMarketplaces(storageRoot);
 
-      // 默认市场现在有两个：claude-plugins-official（已有记录不被覆盖）+ 唯一 Mcode
-      // 官方市场 zcode-plugins-official（缺失时补种）。
-      expect(known).toHaveLength(2);
+      // 默认市场有三个：claude-plugins-official（已有记录不被覆盖），以及缺失时补种的
+      // zcode-plugins-official 和 mcode-plugins。
+      expect(known).toHaveLength(3);
       const claude = known.find((record) => record.id === "claude-plugins-official");
       expect(claude).toMatchObject({
         description: "Custom Claude mirror",
@@ -1478,6 +1482,9 @@ describe("NodePluginAdapter", () => {
           },
           {
             id: "zcode-plugins-official",
+          },
+          {
+            id: "mcode-plugins",
           },
         ],
       });
@@ -4001,21 +4008,31 @@ describe("NodePluginAdapter", () => {
           addedAt: "2026-01-01T00:00:00.000Z",
           pluginCount: 0,
         },
+        {
+          id: "mcode-plugins",
+          source: { source: "url", url: "https://mcode.hjh.im/plugins/marketplace.json" },
+          name: "mcode-plugins",
+          addedAt: "2026-01-01T00:00:00.000Z",
+          pluginCount: 0,
+        },
       ]);
 
       vi.stubGlobal(
         "fetch",
-        vi.fn(
-          (_input: RequestInfo | URL, init?: RequestInit) =>
-            new Promise<Response>((_resolve, reject) => {
-              const signal = init?.signal;
-              if (signal?.aborted) {
-                reject(signal.reason);
-                return;
-              }
-              signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
-            }),
-        ),
+        vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+          // mcode-plugins 也有同样的时限；这里只看 Claude 市场超时。
+          if (String(input).startsWith("https://mcode.hjh.im/")) {
+            return Promise.resolve(new Response(null, { status: 404 }));
+          }
+          return new Promise<Response>((_resolve, reject) => {
+            const signal = init?.signal;
+            if (signal?.aborted) {
+              reject(signal.reason);
+              return;
+            }
+            signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+          });
+        }),
       );
 
       const refresh = updateMarketplace({ storageRoot });

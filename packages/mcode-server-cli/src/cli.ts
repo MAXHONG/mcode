@@ -28,7 +28,7 @@ import {
 } from "./runtime/paths.js";
 import { validateServerInstallOwnership } from "./runtime/installationOwnership.js";
 import { createReleaseAgentWiring, type BundledAgentWiring } from "./runtime/agentWiring.js";
-import { writeStableLauncher } from "./runtime/stableLauncher.js";
+import { IGNORE_DEBUGGER_SIGNAL, writeStableLauncher } from "./runtime/stableLauncher.js";
 import {
   runLocalArchiveUpdateCommand,
   runUpdateCommand,
@@ -401,6 +401,7 @@ async function runServe(
         [...SERVER_SERVICE_ARGS, "--server-root", layout.serverRoot],
         {
           detached: true,
+          execArgv: [...process.execArgv, IGNORE_DEBUGGER_SIGNAL],
           stdio: "ignore",
           env: {
             ...process.env,
@@ -516,6 +517,7 @@ async function runServe(
           : runtimeOptions.bundledAgentWiring;
         return fork(corePath, [String(generation)], {
           execPath: runtimeNode,
+          execArgv: [...process.execArgv, IGNORE_DEBUGGER_SIGNAL],
           env: {
             ...inheritedEnv,
             [SERVER_CREDENTIAL_FORMAT_ENV]: String(SERVER_CREDENTIAL_FORMAT),

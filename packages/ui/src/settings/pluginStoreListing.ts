@@ -1,4 +1,5 @@
 import type {
+  ConnectorText,
   OAuthProviderId,
   PluginStoreModeOrder,
   McodeAvailablePluginSummary,
@@ -21,6 +22,7 @@ import {
   resolveLocalizedText,
   resolvePluginDisplayName,
   MCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
+  MCODE_PLUGINS_MARKETPLACE_ID,
 } from "@mcode/shared";
 import { isExtensionEngineCompatible } from "@mcode/shared/extension-host";
 import { DEFAULT_MARKETPLACE_ID } from "@/settings/recommendedPlugins.js";
@@ -266,6 +268,25 @@ export function isUiPluginItem(item: StorePluginItem): boolean {
   );
 }
 
+/** 带连接器的插件；已安装的以实际清单为准，未安装的看目录宣传。 */
+export function isConnectorPluginItem(
+  item: Pick<StorePluginItem, "installedMeta" | "summary">,
+): boolean {
+  return pluginComponentTypes(item).includes("connector");
+}
+
+/** 只带连接器的插件没有对话里能用的内容，不提供「立即试用」。 */
+export function isConnectorOnlyPluginItem(
+  item: Pick<StorePluginItem, "installedMeta" | "summary">,
+): boolean {
+  const types = pluginComponentTypes(item);
+  return types.length > 0 && types.every((type) => type === "connector");
+}
+
+function pluginComponentTypes(item: Pick<StorePluginItem, "installedMeta" | "summary">): string[] {
+  return item.installedMeta?.componentTypes ?? item.summary?.componentTypes ?? [];
+}
+
 /** 个人分段的市场分组：marketplace 是排序键，title 是展示名。 */
 export interface PersonalMarketplaceGroup {
   marketplace: string;
@@ -275,6 +296,7 @@ export interface PersonalMarketplaceGroup {
 
 const OFFICIAL_MARKETPLACE_ORDER = [
   MCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
+  MCODE_PLUGINS_MARKETPLACE_ID,
   DEFAULT_MARKETPLACE_ID,
 ] as const;
 
@@ -339,6 +361,8 @@ export function buildStoreItems(input: {
   installedPlugins: McodeInstalledPluginSummary[];
   plugins: McodePluginInfo[];
   restorableBuiltins: McodeAvailablePluginSummary[];
+  /** 装好的插件带来的连接器的名字；市场没有写商店名称时用。 */
+  connectorNames?: ReadonlyMap<string, ConnectorText>;
 }): StorePluginItem[] {
   const infoById = new Map(input.plugins.map((plugin) => [plugin.id, plugin]));
   const metaById = new Map(input.installedPlugins.map((item) => [item.id, item]));
@@ -414,7 +438,20 @@ export function buildStoreItems(input: {
       ...(metaById.get(info.id) ? { installedMeta: metaById.get(info.id) } : {}),
     });
   }
-  return [...items.values()];
+  return [...items.values()].map((item) => withConnectorName(item, input.connectorNames));
+}
+
+function withConnectorName(
+  item: StorePluginItem,
+  names: ReadonlyMap<string, ConnectorText> | undefined,
+): StorePluginItem {
+  const { id, installed, listing } = item;
+  const name = installed ? names?.get(id) : undefined;
+  if (!name || listing?.displayName || listing?.displayNameI18n) return item;
+  return {
+    ...item,
+    listing: { ...listing, displayName: name["en-US"], displayNameI18n: { ...name } },
+  };
 }
 
 /**
@@ -455,21 +492,23 @@ export function isPluginVisibleForLoginRegion(
   return true;
 }
 
-/** 公开分段：Featured（CDN featured 名单按序）+ 分类聚合（无分类归 other，排最后）。 */
+/**
+ * 公开分段：Featured（各市场自己的 featured 名单按序）+ 分类聚合（无分类归 other，排最后）。
+ * 名单里只有裸名称，只能指本市场的插件，否则会把另一个市场的同名插件推上来。
+ */
 export function selectFeaturedItems(
   publicItems: StorePluginItem[],
   marketplaces: McodePluginMarketplaceSummary[],
 ): StorePluginItem[] {
-  const byName = new Map<string, StorePluginItem>();
-  for (const item of publicItems) {
-    if (!byName.has(item.name)) byName.set(item.name, item);
-  }
+  const byMarketplaceAndName = new Map(
+    publicItems.map((item) => [`${item.marketplace}/${item.name}`, item]),
+  );
   const featured: StorePluginItem[] = [];
   const seen = new Set<string>();
   for (const marketplace of marketplaces) {
     if (!isPublicStoreMarketplaceId(marketplace.id)) continue;
     for (const name of marketplace.featured ?? []) {
-      const item = byName.get(name);
+      const item = byMarketplaceAndName.get(`${marketplace.id}/${name}`);
       if (item && !seen.has(item.id)) {
         seen.add(item.id);
         featured.push(item);

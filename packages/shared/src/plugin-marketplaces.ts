@@ -10,6 +10,14 @@ export interface DefaultPluginMarketplace {
 export const MCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID = "zcode-plugins-official";
 
 /**
+ * Mcode 自己维护的插件市场，由本仓库打包发布，目前放第三方连接器。清单必须带有效签名
+ * （docs/plugins/mcode-plugins-marketplace.md）。id 写在每个插件的完整 id 里，地址写在老用户的
+ * 登记记录里，发布以后都不能改。
+ */
+export const MCODE_PLUGINS_MARKETPLACE_ID = "mcode-plugins";
+export const MCODE_PLUGINS_MARKETPLACE_URL = "https://mcode.hjh.im/plugins/marketplace.json";
+
+/**
  * Claude Code 官方市场（GitHub git 源）。它不是 Mcode 的强依赖：GitHub 不可达时刷新必然失败，
  * 该失败不应作为错误提示打扰用户，UI 侧按此 id 静默处理其刷新失败（任何原因）。
  */
@@ -47,6 +55,13 @@ export const DEFAULT_PLUGIN_MARKETPLACES: DefaultPluginMarketplace[] = [
     pluginCount: 0,
   },
   {
+    id: MCODE_PLUGINS_MARKETPLACE_ID,
+    source: MCODE_PLUGINS_MARKETPLACE_URL,
+    name: MCODE_PLUGINS_MARKETPLACE_ID,
+    description: "Connectors and other plugins reviewed and signed by the Mcode maintainers.",
+    pluginCount: 0,
+  },
+  {
     id: CLAUDE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
     source: "anthropics/claude-plugins-official",
     name: CLAUDE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
@@ -57,8 +72,11 @@ export const DEFAULT_PLUGIN_MARKETPLACES: DefaultPluginMarketplace[] = [
   },
 ];
 
-// 商店「公开」分段只有一个 Mcode 官方市场 id，内置与 CDN 不再拆分身份。
-export const PUBLIC_STORE_MARKETPLACE_IDS = [MCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID] as const;
+// 商店「公开」「社区」分段的来源：官方市场（内置与 CDN 不再拆分身份）和 Mcode 自己维护的市场。
+export const PUBLIC_STORE_MARKETPLACE_IDS = [
+  MCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
+  MCODE_PLUGINS_MARKETPLACE_ID,
+] as const;
 
 export function isPublicStoreMarketplaceId(id: string): boolean {
   return (PUBLIC_STORE_MARKETPLACE_IDS as readonly string[]).includes(id);

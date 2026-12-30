@@ -18,6 +18,7 @@ import { cn } from "@/components/lib/utils.js";
 import {
   openConnectionsSettings,
   useConnectorsSummary,
+  spaceLatin,
   type ConnectorsSummary,
 } from "@/connectors/index.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
@@ -93,7 +94,7 @@ export function LibrarySetupGuide({
       >
         <LinkIcon data-icon="inline-start" aria-hidden="true" />
         {connecting
-          ? text("guide.import.connect", { products })
+          ? spaceLatin(text("guide.import.connect", { products }))
           : text(
               importGuide === "chooseSources" ? "guide.import.chooseSources" : "connections.open",
             )}
@@ -128,7 +129,7 @@ export function LibrarySetupGuide({
             index={2}
             done={hasDocuments}
             title={text("guide.import.title")}
-            description={text(`guide.import.${importGuide}Description`, { products })}
+            description={spaceLatin(text(`guide.import.${importGuide}Description`, { products }))}
           >
             {connectFirst ? connectButton : null}
             <Button

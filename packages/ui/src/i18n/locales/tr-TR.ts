@@ -6160,7 +6160,7 @@ const trTR: Record<string, string> = {
   "settings.plugins.store.info.privacyPolicy": "Gizlilik politikası",
   "settings.plugins.store.info.termsOfService": "Hizmet koşulları",
   "settings.plugins.store.personalEmpty":
-    "Henüz kişisel kaynaklardan gelen eklenti yok. Bir mağaza kaynağı eklemek için “Oluştur” seçeneğini kullanın.",
+    "Henüz kişisel kaynaklardan gelen eklenti yok. Bir mağaza kaynağı eklemek için “Ekle” seçeneğini kullanın.",
   "settings.plugins.filter.label": "Durum filtresi",
   "settings.plugins.footerSummary": "{total} eklenti · {enabled} etkin",
   "settings.plugins.searchPlaceholder": "Eklentilerde ara...",

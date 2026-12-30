@@ -68,6 +68,7 @@ export {
   describeMarketplacePlugin,
   enrichCachedClaudeMarketplaceIcons,
   ensureDefaultPluginMarketplaces,
+  listUnregisteredDefaultMarketplaces,
   ensureMarketplaceManifestAvailable,
   getPluginDataDir,
   installMarketplacePlugin,
@@ -418,9 +419,14 @@ async function createPluginMetadata(
     skillRootCount: component.skillRoots.length,
     source: loaded.source,
     ...(uiSurfaces.length > 0 ? { uiSurfaces } : {}),
+    ...(declaresConnectors(loaded.manifest) ? { declaresConnectors: true } : {}),
     userConfig: loaded.manifest.userConfig,
     version: loaded.manifest.version,
   };
+}
+
+function declaresConnectors({ connectors }: PluginManifest): boolean {
+  return Array.isArray(connectors) && connectors.length > 0;
 }
 
 async function resolveEnabledComponents(input: {

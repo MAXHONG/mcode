@@ -5,6 +5,7 @@
 - `TRUSTED_UPDATE_PUBLIC_KEYS`：客户端信任的公钥，唯一来源。为空表示未启用签名。
 - `checkUpdateManifestSignature(fileName, text)`：桌面端 `latest*.yml`，在解析 YAML 之前对原文校验。
 - `checkReleaseManifestSignature(base, manifest, signature)`：命令行 / Web 发行包的 `latest.json`，在格式校验之后调用。
+- `checkSignature(payload, signature, trustedKeys, subject)`：Ed25519 校验本身，供 `plugin-marketplace-signature` 复用。
 - `checkReleaseNotesSignature(base, version, notes, signature)`：`latest.json` 里的更新要点。结果只决定是否显示要点，不影响更新。
 - `splitUpdateManifest` / `joinUpdateManifest` / `updateManifestPayload` / `releaseManifestPayload` / `releaseNotesPayload`：签名工具 `scripts/ci/update-signing.mjs` 与校验共用的格式定义。
 

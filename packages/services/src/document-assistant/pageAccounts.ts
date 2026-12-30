@@ -7,11 +7,6 @@ export function pageKey(url: string, remoteId: string | null): string {
   return remoteId ?? createHash("sha256").update(url).digest("base64url");
 }
 
-/** 有没有连接过能改文档的账号。没有时什么都不存，也就不建库。 */
-export async function hasAccounts(editing: DocumentEditing): Promise<boolean> {
-  return (await editing.accounts()).length > 0;
-}
-
 export const isUsable = ({ signedIn, documents }: EditingAccount) =>
   signedIn && documents.state === "granted";
 

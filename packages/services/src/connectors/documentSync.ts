@@ -11,7 +11,10 @@ import { toSourceIssue } from "./libraryIssues.js";
 const MAX_BATCH = 200;
 
 /** 只影响这个来源，但过一会儿可能就好了。 */
-const TRANSIENT_ISSUES: ReadonlySet<ConnectorError["code"]> = new Set(["platform-failed"]);
+const TRANSIENT_ISSUES: ReadonlySet<ConnectorError["code"]> = new Set([
+  "platform-failed",
+  "connector-failed",
+]);
 /** 整个来源被删除或收回了权限：一篇也列不到时，里面的文档同样要逐篇核实。 */
 const SOURCE_GONE: ReadonlySet<ConnectorError["code"]> = new Set([
   "source-not-found",

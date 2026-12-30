@@ -118,7 +118,12 @@ export const pointQuerySchema = z
   .strict();
 
 export const originalSearchSchema = z
-  .object({ ...scopeFields, terms, limit: z.int().min(1).max(1_000) })
+  .object({
+    ...scopeFields,
+    terms,
+    platformTerms: terms.optional(),
+    limit: z.int().min(1).max(1_000),
+  })
   .strict();
 
 export type ListQuery = Omit<z.output<typeof catalogListSchema>, "readableOnly"> & {

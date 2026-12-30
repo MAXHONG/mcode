@@ -245,6 +245,7 @@ const desktopNodeRuntimeExternals = [
   "yauzl",
 ];
 
+const ignoreDebuggerSignal = ["scripts/ignore-debugger-signal.mjs"];
 /**
  * services 里的钉钉连接器用到它。main、host 和 scheduler 都打包 services，在加载时就要解析到它；
  * 它又是本包的 dependencies，tsup 默认外置。安装包漏拷它的子依赖时程序会起不来，所以随产物内联。
@@ -305,6 +306,7 @@ export default defineConfig([
       applyDesktopTsupEsbuildSecurityOptions(options);
       options.chunkNames = "main/chunk-[hash]";
     },
+    inject: ignoreDebuggerSignal,
     onSuccess: createDevReadyMarkerHook("main"),
     ...desktopTsupBundleSecurityOptions,
   },
@@ -392,6 +394,7 @@ export default defineConfig([
       applyDesktopTsupEsbuildSecurityOptions(options);
       options.chunkNames = "host/chunk-[hash]";
     },
+    inject: ignoreDebuggerSignal,
     onSuccess: createDevReadyMarkerHook("host"),
     ...desktopTsupBundleSecurityOptions,
   },
@@ -435,6 +438,7 @@ export default defineConfig([
       applyDesktopTsupEsbuildSecurityOptions(options);
       options.chunkNames = "scheduler/chunk-[hash]";
     },
+    inject: ignoreDebuggerSignal,
     onSuccess: createDevReadyMarkerHook("scheduler"),
     ...desktopTsupBundleSecurityOptions,
   },
@@ -456,6 +460,7 @@ export default defineConfig([
       applyDesktopTsupEsbuildSecurityOptions(options);
       options.chunkNames = "extension-host/chunk-[hash]";
     },
+    inject: ignoreDebuggerSignal,
     onSuccess: createDevReadyMarkerHook("extension-host"),
     ...desktopTsupBundleSecurityOptions,
   },

@@ -1070,14 +1070,14 @@ export function App({
   );
   const handleOpenPluginStoreForScope = useCallback(
     (_target: PluginStoreOpenTarget = {}) => {
-      // 管理范围由市场内视图持有，重复打开只重置市场导航。
+      // 管理范围由市场内视图持有，重复打开只重置市场导航；从设置里点过来的，也要留在市场，不回到对话。
       if (workspaceMainView === "plugin-store") {
-        setPluginStoreOpenVersion((version) => version + 1);
+        handleNavigateToPluginStoreMain();
         return;
       }
       handleOpenPluginStore();
     },
-    [handleOpenPluginStore, workspaceMainView],
+    [handleNavigateToPluginStoreMain, handleOpenPluginStore, workspaceMainView],
   );
   useEffect(
     () => addPluginStoreOpenListener(handleOpenPluginStoreForScope),

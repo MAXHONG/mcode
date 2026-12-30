@@ -64,6 +64,34 @@ jobs:
       - name: Check live stdio tool discovery
         run: pnpm --dir apps/mcode-cli/packages/bootstrap exec vitest run tests/mcp-settings-workspace-switch.test.ts tests/mcp-protocol.test.ts
 
+  # 插件连接器的路径、权限参数和结束进程的办法各个系统不同，只在 Linux 上测不出来。
+  connector-plugins:
+    name: Connector plugins on ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, runner: windows-latest }
+          - { name: macOS, runner: macos-15 }
+          - { name: Linux, runner: ubuntu-22.04 }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.14.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir connector-plugins/webdav-drive run build
+      - name: Install, sign in, read and stop a connector plugin
+        run: node --import tsx scripts/plugins/runtime-smoke.mts
+
   checks:
     name: Lint / architecture / typecheck
     runs-on: ubuntu-22.04
@@ -123,6 +151,9 @@ jobs:
         run: node --test scripts/mcode-distribution.test.mjs scripts/test/merge-update-manifests.test.mjs scripts/test/notarize-submit.test.mjs scripts/test/update-signing.test.mjs scripts/test/auto-release.test.mjs scripts/test/release-notes.test.mjs
       - name: Release notes exist for this version
         run: node scripts/ci/release-notes.mjs check
+      # 和 publish-plugins.yml 的构建步骤相同；不需要密钥，也不和线上比较。
+      - name: Build and check connector plugins
+        run: node scripts/plugins/build.mjs
       - name: Build mcode bundle
         env:
           NODE_ENV: production
@@ -329,7 +360,8 @@ jobs:
   # 汇总：分支保护只要求这一个检查，以后增删 job 不用改仓库设置。
   pr-checks:
     name: PR checks
-    needs: [mcp-windows, checks, cli-bundle, cua-daemon, remote-assets, unit-tests]
+    needs:
+      [mcp-windows, connector-plugins, checks, cli-bundle, cua-daemon, remote-assets, unit-tests]
     if: always()
     runs-on: ubuntu-latest
     steps:

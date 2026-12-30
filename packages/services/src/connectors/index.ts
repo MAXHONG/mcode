@@ -5,7 +5,9 @@ import { getMcodeDataRootDir } from "#src/paths.js";
 import { AccountDirectories } from "./accountDirectories.js";
 import { AccountLogins } from "./accountLogins.js";
 import { AccountSessions } from "./accountSessions.js";
+import { listConnectorsInUse } from "./accountStore.js";
 import { ChangeNotifier } from "./changeNotifier.js";
+import { ConnectorRegistry, type ConnectorSource } from "./connectorRegistry.js";
 import { createConnectorsService } from "./connectorsService.js";
 import type { IConnectorsService } from "./contract.js";
 import { type ConnectorCredentials, CredentialVault } from "./credentialVault.js";
@@ -19,12 +21,19 @@ import { createInitialSources } from "./initialSources.js";
 import type { ConnectorMessaging } from "./messages.js";
 import { createConnectorMessaging } from "./messaging.js";
 import { createRemoteReader } from "./remoteReader.js";
+import { signOutAccount } from "./signOut.js";
 import { SyncCoordinator } from "./syncCoordinator.js";
 import { type ConnectorsTimings, DEFAULT_TIMINGS } from "./timings.js";
 import { UsageMeter } from "./usageMeter.js";
 
+export type { ConnectorSource, ConnectorSourceEntry } from "./connectorRegistry.js";
+export { withCoreNotices } from "./coreNotices.js";
+
 export interface ConnectorsDependencies {
+  /** 内置的，一直在。 */
   drivers: readonly ConnectorDriver[];
+  /** 会随时增减的，例如插件带来的。归装配方所有，这里不关闭它。 */
+  source?: ConnectorSource;
   library: LibraryRemote;
   /** Host 内部的凭据服务；注册给界面的那一份读不到连接凭证。 */
   credentials: ConnectorCredentials;
@@ -45,6 +54,8 @@ export interface ConnectorsRuntime {
   service: IConnectorsService;
   /** 给收件箱用。要收消息就在 start 之前 attach。 */
   messaging: ConnectorMessaging;
+  /** 还有账号的连接器，包括已经退出登录的，不包括移除了的。 */
+  connectorsInUse(): Promise<ReadonlySet<string>>;
   /** 给公司文档助手用。 */
   editing: DocumentEditing;
   /** 开始后台同步。不等待：没有连接过账号时什么都不做。 */
@@ -59,7 +70,7 @@ export function createConnectors(deps: ConnectorsDependencies): ConnectorsRuntim
   const timings = { ...DEFAULT_TIMINGS, ...deps.timings };
   const { library } = deps;
   const dataDir = () => deps.dataDir ?? join(getMcodeDataRootDir(), "connectors");
-  const drivers = new Map(deps.drivers.map((driver) => [driver.descriptor.id, driver]));
+  const registry = new ConnectorRegistry(deps.drivers, deps.source, logger);
   const context = {
     fetch: deps.fetch,
     now: Date.now,
@@ -77,9 +88,9 @@ export function createConnectors(deps: ConnectorsDependencies): ConnectorsRuntim
   );
   const usage = new UsageMeter(database, logger);
   const directories = new AccountDirectories(dataDir, logger);
-  const inbox = new InboxLink(drivers, logger);
+  const inbox = new InboxLink(registry, logger);
   const shared = {
-    drivers,
+    registry,
     database,
     library,
     vault,
@@ -110,24 +121,40 @@ export function createConnectors(deps: ConnectorsDependencies): ConnectorsRuntim
       sessions,
       onAdded: () => coordinator.wake(),
     }),
+    signOut: (row) => signOutAccount({ ...shared, sessions, coordinator }, row),
     onSignedIn: async (account) => {
       await retryDenied(account);
       coordinator.wake();
     },
   });
-  const unbind = deps.drivers
-    .filter((driver) => driver.descriptor.capabilities.documents)
-    .map(({ descriptor }) =>
-      library.bindReader(descriptor.id, createRemoteReader(descriptor.id, { ...shared, sessions })),
-    );
+  // 停用以后也留着：那时读文档会报“连接器已停用”。
+  const readers = new Map<string, () => void>();
+  const bindReaders = () => {
+    for (const [id, { capabilities }] of registry.descriptors)
+      if (capabilities.documents && !readers.has(id))
+        readers.set(id, library.bindReader(id, createRemoteReader(id, { ...shared, sessions })));
+  };
+  bindReaders();
+  const unsubscribe = registry.subscribe((connectorIds) => {
+    bindReaders();
+    coordinator.connectorsChanged(connectorIds);
+    onChanged();
+  });
 
   return {
     service: createConnectorsService({ ...shared, sessions, logins, coordinator }),
     messaging: createConnectorMessaging({ ...shared, sessions, wake: () => coordinator.wake() }),
     editing: createDocumentEditing({ ...shared, sessions }),
-    start: () => coordinator.start(),
+    connectorsInUse: async () => new Set(await database.read(listConnectorsInUse, [])),
+    start() {
+      coordinator.start();
+      // 从来没有插件时，读到的是空的；读完之前不对来历不明的账号下结论。读完不提前看库：启动的延迟
+      // 是给所有账号的，读得慢时下一次看库也只差几秒。
+      void registry.load();
+    },
     async disposeAllAndWait() {
-      for (const release of unbind) release();
+      unsubscribe();
+      for (const release of readers.values()) release();
       const loginsClosed = logins.close();
       // 租约先交还，别的进程或重启后的自己才能马上接手。
       await coordinator.close();

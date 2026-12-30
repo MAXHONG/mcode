@@ -1,0 +1,65 @@
+{
+  "name": "webdav-drive",
+  "version": "1.0.0",
+  "description": "把坚果云、Nextcloud 等 WebDAV 网盘里的文档接入 Mcode 资料库，只读。Bring documents from Nutstore, Nextcloud and other WebDAV drives into the Mcode library, read-only.",
+  "author": { "name": "MAXHONG", "url": "https://github.com/MAXHONG/mcode" },
+  "homepage": "https://github.com/MAXHONG/mcode/tree/main/connector-plugins/webdav-drive",
+  "license": "Apache-2.0",
+  "keywords": ["connector", "webdav", "nutstore", "nextcloud", "owncloud"],
+  "connectors": [
+    {
+      "id": "webdav",
+      "engines": { "connector": "^1.0.0" },
+      "main": "dist/connector.mjs",
+      "hosts": ["*"],
+      "descriptor": {
+        "title": { "zh-CN": "WebDAV 网盘", "en-US": "WebDAV drive" },
+        "capabilities": {
+          "documents": { "listing": "complete", "changes": "poll" },
+          "messages": null
+        },
+        "identity": "user",
+        "approval": {
+          "zh-CN": "你自己在网盘里生成一个应用密码就能连接。公司的网盘可能由管理员关闭了 WebDAV。",
+          "en-US": "You create an app password in your drive and connect with it yourself. On a company drive, an administrator may have turned WebDAV off."
+        },
+        "limits": {
+          "zh-CN": "能完整列出你看得到的文件；网盘不主动通知变化。坚果云限制半小时内的请求次数，文件夹很多时要分几次才能列完。",
+          "en-US": "Every file you can see can be listed. The drive does not announce changes. Nutstore limits requests per half hour, so a drive with many folders takes several rounds to list."
+        },
+        "notices": [
+          {
+            "zh-CN": "应用密码只存在这台电脑上，只发给你填写的服务器。在网盘里删掉它，连接就会失效。",
+            "en-US": "The app password stays on this computer and is only sent to the server you enter. Deleting it in your drive ends the connection."
+          },
+          {
+            "zh-CN": "大多数网盘的应用密码不分只读和读写。这个插件只会列目录和下载，不会修改、删除或上传。",
+            "en-US": "Most drives do not offer read-only app passwords. This plugin only lists folders and downloads files. It never edits, deletes or uploads."
+          },
+          {
+            "zh-CN": "能读 Word、Excel、PDF、Markdown、网页、CSV 和纯文本。演示文稿、老版本 Office 等只登记标题；图片、音视频和压缩包不登记。",
+            "en-US": "It reads Word, Excel, PDF, Markdown, web pages, CSV and plain text. Presentations and old Office files are listed by title only. Images, audio, video and archives are skipped."
+          },
+          {
+            "zh-CN": "退出登录会删除这台电脑上的应用密码。要彻底停用，请到网盘的设置里删除它。",
+            "en-US": "Signing out deletes the app password from this computer. To disable it completely, delete it in your drive's settings."
+          }
+        ],
+        "grants": [
+          {
+            "id": "files.read",
+            "title": { "zh-CN": "网盘里的文件", "en-US": "Files in your drive" },
+            "description": {
+              "zh-CN": "列出你选中的文件夹，读取其中文档的内容。",
+              "en-US": "List the folders you choose and read the documents in them."
+            },
+            "feature": "documents",
+            "required": true
+          }
+        ],
+        "loginHosts": [],
+        "syncIntervalMinutes": 60
+      }
+    }
+  ]
+}

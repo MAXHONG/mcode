@@ -196,6 +196,7 @@ export class LoginFlow {
           kind: "form",
           title: step.title,
           description: step.description,
+          problem: step.problem,
           fields: step.fields.map((field) => ({ ...field })),
         });
         try {

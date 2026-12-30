@@ -103,12 +103,15 @@ export function AssistantPaneView({
   const usesPage =
     pageChoice !== null && pageChoice.url === pageUrl ? pageChoice.use : targets.length === 0;
   const pageLibraryId = page.ready?.document.libraryId ?? null;
+  // 只能参考的也算打开过。
+  const reference = page.page?.state === "unavailable" ? page.page.reference : undefined;
+  const openedId = pageLibraryId ?? reference?.libraryId ?? null;
   useEffect(() => {
-    if (!documents || !pageLibraryId) return;
+    if (!documents || !openedId) return;
     documents
-      .noteOpened({ libraryId: pageLibraryId })
+      .noteOpened({ libraryId: openedId })
       .catch((error: unknown) => reportWorkbenchFailure("note-opened", error));
-  }, [documents, pageLibraryId]);
+  }, [documents, openedId]);
 
   const { state: library, accept: acceptLibrary } = useLibraryOverview();
   const settings = library.overview?.settings ?? null;
@@ -178,7 +181,9 @@ export function AssistantPaneView({
   const notice = usePageNotice({
     page,
     signingIn: pageSigningIn,
+    referenced: [...mentions, ...(task?.documents ?? [])],
     onSignIn: (request) => signIn.signInForPage(task, request),
+    onReference: (document) => setMentions([...mentions, document]),
   });
   const signedOut = signedOutOf(page);
   // 停住的卡片已经写着登录失效、给了“重新登录”。

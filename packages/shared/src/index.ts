@@ -446,6 +446,7 @@ export * from "./favorites/index.js";
 export * from "./library/index.js";
 export * from "./document-assistant/index.js";
 export * from "./connectors/index.js";
+export * from "./connector-protocol/index.js";
 export * from "./inbox/index.js";
 export * from "./private-model-request/index.js";
 export * from "./company-sites/index.js";

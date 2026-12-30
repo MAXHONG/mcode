@@ -5947,7 +5947,7 @@ const hiIN: Record<string, string> = {
   "settings.plugins.store.info.privacyPolicy": "गोपनीयता नीति",
   "settings.plugins.store.info.termsOfService": "सेवा की शर्तें",
   "settings.plugins.store.personalEmpty":
-    "अभी व्यक्तिगत स्रोतों से कोई प्लगइन उपलब्ध नहीं है। मार्केटप्लेस स्रोत जोड़ने के लिए ‘बनाएँ’ चुनें।",
+    "अभी व्यक्तिगत स्रोतों से कोई प्लगइन उपलब्ध नहीं है। मार्केटप्लेस स्रोत जोड़ने के लिए ‘जोड़ें’ चुनें।",
   "settings.plugins.filter.label": "स्थिति के अनुसार फ़िल्टर",
   "settings.plugins.footerSummary": "{total} प्लगइन · {enabled} चालू",
   "settings.plugins.searchPlaceholder": "प्लगइन खोजें...",

@@ -120,6 +120,11 @@ export type AssistantPage =
       /** 认得出是哪个产品时有值，用来给登录按钮。 */
       connector: string | null;
       issue: ConnectorIssue | null;
+      /**
+       * 不能改、但资料库里登记过的（例如插件带来的）：点名以后可以当参考。现在读不读得到原文，看这个账号和带来
+       * 它的连接器，由界面判断。
+       */
+      reference?: { libraryId: string; title: string; connector: string; accountId: string };
       /** 登录着、只差读文档的授权时，要补的是哪个账号的哪几项。几个账号都没有授权时不猜，没有这一项。 */
       needs?: { accountId: string; grants: string[] };
     };

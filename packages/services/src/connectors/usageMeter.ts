@@ -17,8 +17,8 @@ export class UsageMeter {
     private readonly logger: ServiceLogger,
   ) {}
 
-  count(accountId: string): void {
-    this.add({ accountId, month: monthOf(Date.now()), calls: 1 });
+  count(accountId: string, calls = 1): void {
+    this.add({ accountId, month: monthOf(Date.now()), calls });
     if (this.timer) return;
     this.timer = setTimeout(() => {
       this.timer = null;

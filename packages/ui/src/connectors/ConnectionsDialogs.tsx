@@ -8,6 +8,7 @@ import { focusDialogScroll } from "./DialogScroll.js";
 import { ExcludedDialog } from "./ExcludedDialog.js";
 import { LoginDialog } from "./LoginDialog.js";
 import { showsOfficialPage } from "./LoginOfficialPage.js";
+import { PluginReviewDialog } from "./plugins/PluginReviewDialog.js";
 import { RemovalDialog } from "./RemovalDialog.js";
 import { SourcePicker } from "./SourcePicker.js";
 import { SyncSettingsDialog } from "./SyncSettingsDialog.js";
@@ -45,15 +46,16 @@ export function ConnectionsDialogs() {
         data-kind={shown.current?.kind}
         onOpenAutoFocus={(event) => {
           // 说明卡里第一个能操作的是一项授权，常在一屏以外：用户按空格想往下翻，却悄悄取消了它。
-          if (dialog?.kind === "connect" && focusDialogScroll(event.currentTarget))
-            event.preventDefault();
+          // 插件的说明同样要先看再决定，焦点不能一上来就在“允许”上。
+          const reading = dialog?.kind === "connect" || dialog?.kind === "plugin-review";
+          if (reading && focusDialogScroll(event.currentTarget)) event.preventDefault();
           // 登录窗口里第一个能操作的是“详细说明”或刷新：先停在窗口上，读屏软件从这一步的标题念起。
           if (dialog?.kind === "login") {
             event.preventDefault();
             content.current?.focus();
           }
         }}
-        onCloseAutoFocus={returnDialogFocus}
+        onCloseAutoFocus={() => returnDialogFocus(shown.current)}
         onPointerDownOutside={(event) => {
           // 点偏了就关掉的话，刚扫的码、填到一半的密码都要重来。
           if (showsOfficialPage(content.current)) event.preventDefault();
@@ -99,5 +101,7 @@ function DialogBody({ dialog }: { dialog: ConnectionsDialog }) {
       return <SyncSettingsDialog account={dialog.account} />;
     case "excluded":
       return <ExcludedDialog accountId={dialog.accountId} />;
+    case "plugin-review":
+      return <PluginReviewDialog key={dialog.entry.digest} dialog={dialog} />;
   }
 }

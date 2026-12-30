@@ -1,3 +1,4 @@
+import { connectorPluginMessagesZhCN } from "@/connectors/plugins/messages.js";
 import { requestSecurityMessagesZhCN } from "@/request-security-edition/messages.js";
 /** 中文翻译 */
 const zhCN: Record<string, string> = {
@@ -5803,7 +5804,7 @@ const zhCN: Record<string, string> = {
   "settings.plugins.store.info.website": "网站",
   "settings.plugins.store.info.privacyPolicy": "隐私政策",
   "settings.plugins.store.info.termsOfService": "服务条款",
-  "settings.plugins.store.personalEmpty": "个人来源还没有插件。用右上角「创建」添加市场源。",
+  "settings.plugins.store.personalEmpty": "个人来源还没有插件。用右上角的“添加”添加插件市场。",
   "settings.plugins.filter.label": "启用状态",
   "settings.plugins.footerSummary": "共 {total} 个插件 · {enabled} 个已启用",
   "settings.plugins.searchPlaceholder": "搜索插件...",
@@ -9411,7 +9412,7 @@ const zhCN: Record<string, string> = {
   "library.issue.source-unsupported": "这种文档还读不了内容。可以打开链接查看。",
   "connections.title": "连接",
   "connections.intro":
-    "登录公司在用的产品，把知识库和在线文档同步到资料库，也可以把消息收到收件箱。登录在官方页面完成，Mcode 拿不到你的密码。",
+    "登录公司在用的产品，把知识库和在线文档同步到资料库，也可以把消息收到收件箱。钉钉、飞书都在官方页面登录，Mcode 拿不到你的密码。",
   "connections.notBots":
     "这里和“机器人”是两回事：机器人是在聊天软件里指挥 Mcode，不会让它读到公司文档和你的消息。",
   "connections.search": "登录公司产品",
@@ -9440,22 +9441,23 @@ const zhCN: Record<string, string> = {
   "connections.fact.approval": "谁来批准",
   "connections.fact.documents": "文档",
   "connections.fact.messages": "消息",
-  "connections.fact.limits": "次数限制",
+  "connections.fact.limits": "限制",
   "connections.fact.notices": "请注意",
   "connections.identity.user": "用你本人的账号，只能读到你自己有权限看的内容。",
   "connections.identity.bot": "用机器人的账号，只能读到分享给机器人的内容。",
   "connections.identity.app": "用企业应用的身份，能读到什么由管理员决定。",
-  "connections.listing.complete": "能完整列出所选知识库里的文档。",
+  "connections.listing.complete": "能完整列出所选知识库或文件夹里的文档。",
   "connections.listing.search": "只能靠搜索找文档，列不全，也看不出少了哪些。",
   "connections.changes.push": "文档有变化时立即更新。",
   "connections.editing.yes": "平时只读取。另外授权修改后，你同意了某次计划，才按计划修改那几份。",
+  "connections.editing.no": "只能读取，AI 改不了里面的内容。",
   "connections.receive.poll": "另外开启后才会收取。定时查看新消息。",
   "connections.receive.push": "另外开启后才会收取。有新消息时很快收到。",
   "connections.send.yes": "可以用你的名义发送，发之前要你确认。",
   "connections.send.no": "不能发送。",
   "connections.grant.list": "授权项目",
   "connections.grant.title": "给{name}补授权",
-  "connections.grant.description": "勾选要增加的授权，然后在官方页面确认。已经授权的不受影响。",
+  "connections.grant.description": "勾选要增加的授权，然后按提示确认。已经授权的不受影响。",
   "connections.grant.begin": "去授权",
   "connections.grant.open": "补授权…",
   "connections.grant.request": "补授权",
@@ -9511,7 +9513,7 @@ const zhCN: Record<string, string> = {
   "connections.login.qrAlt": "登录二维码",
   "connections.login.qrFailed": "二维码没有生成，请在浏览器打开。",
   "connections.login.unofficialLink":
-    "这个登录链接不是官方域名，没有打开。请取消登录并更新 Mcode。",
+    "这个登录链接不是官方域名，没有打开。请取消登录，更新 Mcode；连接器来自插件时更新插件。",
   "connections.login.page.openExternal": "用系统浏览器登录",
   "connections.login.page.useScan": "用手机扫码或系统浏览器",
   "connections.login.page.back": "回到 Mcode 里登录",
@@ -9615,8 +9617,8 @@ const zhCN: Record<string, string> = {
   "connections.sync.next": "下次 {time}",
   "connections.calls.used": "本月调用约 {used} 次",
   "connections.calls.usedOf": "本月调用约 {used} 次，后台上限 {budget} 次",
-  "connections.source.add": "添加知识库",
-  "connections.source.choose": "选择知识库",
+  "connections.source.add": "添加知识库或文件夹",
+  "connections.source.choose": "选择要同步的内容",
   "connections.source.none": "还没有选择要同步的内容。",
   "connections.source.menu": "{name}：更多操作",
   "connections.source.count.total": "共 {count} 篇",
@@ -9643,6 +9645,7 @@ const zhCN: Record<string, string> = {
   "connections.policy.noModel":
     "资料库还没有指定整理模型，现在只会登记标题。选好模型后才开始整理。",
   "connections.policy.chooseModel": "去资料库选择模型",
+  "connections.policy.syncAndChooseModel": "开始同步，再去资料库选择模型",
   "connections.readAll.open": "全部整理…",
   "connections.readAll.title": "整理全部文档？",
   "connections.readAll.description":
@@ -9650,19 +9653,19 @@ const zhCN: Record<string, string> = {
   "connections.readAll.confirm": "全部整理",
   "connections.picker.title": "选择要同步的内容",
   "connections.picker.description":
-    "可以勾选知识库，也可以粘贴文件夹或单篇文档的链接。之后可以随时增减。",
+    "勾选下面列出的，或者粘贴文件夹、单篇文档的链接。之后可以随时增减。",
   "connections.picker.link": "粘贴链接",
   "connections.picker.linkAdd": "添加",
   "connections.picker.linkResolving": "正在查找…",
   "connections.picker.linkFound": "已找到并勾选：{name}",
   "connections.picker.linkAlreadyAdded": "已经在同步了：{name}",
-  "connections.picker.list": "可以同步的知识库",
+  "connections.picker.list": "可以同步的知识库和文件夹",
   "connections.picker.loading": "正在读取列表…",
   "connections.picker.listIncomplete": "列表没有读完。",
-  "connections.picker.empty": "没有读到可以添加的知识库。可以粘贴链接来添加。",
+  "connections.picker.empty": "没有读到可以添加的知识库或文件夹。可以粘贴链接来添加。",
   "connections.picker.grantMissing": "还没有“{grant}”授权，读不到这里的内容。",
   "connections.picker.grantReviewing": "“{grant}”授权在等企业管理员审核，通过后再来选。",
-  "connections.picker.linkInstead": "也可以直接粘贴知识库链接。",
+  "connections.picker.linkInstead": "也可以直接粘贴链接。",
   "connections.picker.more": "再显示一些",
   "connections.picker.already": "已添加",
   "connections.picker.addedByOther": "“{name}”已经在同步它。再加一次，里面的文档会登记两份。",
@@ -9711,7 +9714,7 @@ const zhCN: Record<string, string> = {
   "connections.settings.description": "只对这个账号生效。",
   "connections.settings.search": "提问时用平台的搜索缩小范围",
   "connections.settings.searchDescription":
-    "能更快找到还没有整理的文档。打开后，提问里的检索词会发给这个平台。",
+    "能更快找到还没有整理的文档。打开后，提问时会把检索词发给这个平台。检索词由 AI 挑选，可能包括它在其他文档里查到的词。",
   "connections.settings.budget": "后台每月最多调用",
   "connections.settings.budgetNone": "不限",
   "connections.settings.budgetDescription":
@@ -9769,7 +9772,8 @@ const zhCN: Record<string, string> = {
     "你的组织限制了可以用哪些工具，还没有放行 Mcode，要请管理员打开。",
   "connections.issue.blocked-by-admin.user": "管理员允许使用的人员里还没有你，要请管理员加上。",
   "connections.issue.blocked-by-admin.other": "你的组织没有允许这样收发消息，要请管理员放行。",
-  "connections.issue.platform-changed": "平台的接口有变化，这个版本读不懂。请更新 Mcode。",
+  "connections.issue.platform-changed":
+    "平台的接口有变化，这个版本读不懂。请更新 Mcode；连接器来自插件时，请更新插件。",
   "connections.issue.platform-failed": "平台那边出错了，请稍后再试。",
   "connections.issue.platform-failed.incomplete-search":
     "飞书说这次没有搜全，可能有消息没收到。之后会自动再试。",
@@ -9813,7 +9817,7 @@ const zhCN: Record<string, string> = {
   "connections.issue.not-found": "找不到这项内容，可能刚刚被移除。",
   "connections.issue.conflict": "内容刚刚有了变化，请再试一次。",
   "connections.issue.busy": "上一个操作还没完成，请稍等。",
-  "connections.issue.interrupted": "Mcode 中途关闭或重启了，请重新开始。",
+  "connections.issue.interrupted": "中途停下了，可能是 Mcode 重启了，或者插件更新了。请重新开始。",
   "connections.issue.invalid-request": "填写的内容不对，请检查后再试。",
   "connections.issue.internal": "出错了，请再试一次。",
   "library.issue.online.file-too-large": "内容太多，读不了这份文档。可以打开链接查看。",
@@ -9825,6 +9829,21 @@ const zhCN: Record<string, string> = {
   "library.issue.online.content-truncated": "内容太多，只整理了一部分。提问时会再去查原文。",
   "library.issue.online.parts-unread":
     "文档里有图片、附件或嵌入内容，其中的文字没有读到。可以打开链接查看。",
+  "settings.plugins.marketplace.mcodePlugins": "Mcode 插件",
+  "settings.plugins.store.sources.rejected": "清单没有通过校验，没有采用",
+  "settings.plugins.store.sources.unread": "还没有读到过，可能是网络不通，或者市场暂时不可用",
+  "settings.plugins.store.unread":
+    "还没有读到{names}，看不到里面的插件。可能是网络不通，或者市场暂时不可用；过一会儿点“刷新”再试。",
+  "settings.plugins.store.catalogRejected":
+    "“{name}”的新清单没有通过校验，没有采用。装好的插件不受影响。",
+  "settings.plugins.store.refreshFailed":
+    "没有刷新到“{name}”的新目录，现在显示的是上一次的。装好的插件不受影响，可以过一会儿再试。",
+  "settings.plugins.store.connector.badge": "连接器",
+  "settings.plugins.store.connector.beforeInstall": "安装后到 设置 › 连接 里允许并登录。",
+  "settings.plugins.store.connector.installed": "到 设置 › 连接 里允许并登录后就能使用。",
+  "settings.plugins.store.connector.onComputer":
+    "要在运行 Mcode 的电脑上，到 设置 › 连接 里允许并登录后才能用。",
+  "settings.plugins.store.connector.open": "打开连接设置",
   "inbox.nav.title": "收件箱",
   "inbox.nav.unread": "收件箱，{count} 件要处理",
   "inbox.notification.body": "有 {count} 件事需要你处理",
@@ -10113,7 +10132,7 @@ const zhCN: Record<string, string> = {
   "inbox.rules.editEnabledDescription": "保存后这条规则会先停下，看过之后要重新开启。",
   "inbox.rules.empty": "没有自动回复",
   "inbox.rules.emptyDescription": "比如下班后告诉对方“已收到，明天上午回复”。",
-  "inbox.rules.cannotSend": "现在的账号没有授权发消息。可以在设置 › 连接里补授权。",
+  "inbox.rules.cannotSend": "现在没有能发消息的账号。可以到设置 › 连接里补授权或恢复使用。",
   "inbox.rules.full": "最多 {max} 条规则。",
   "inbox.rules.on": "已开启",
   "inbox.rules.off": "未开启",
@@ -10326,6 +10345,7 @@ const zhCN: Record<string, string> = {
     "已打开的页面会重新加载，没保存的内容会丢失。内置浏览器里其他网站的登录不受影响。",
   "companySites.signOut.done": "已退出公司网址的登录。",
   "companySites.signOut.failed": "没有退出成功，请再试一次。",
+  ...connectorPluginMessagesZhCN,
   "documentAssistant.title": "文档助手",
   "documentAssistant.titleMark": "《{title}》",
   "documentAssistant.about": "{action}左右",
@@ -10387,12 +10407,20 @@ const zhCN: Record<string, string> = {
   "documentAssistant.page.signingIn":
     "账号已经连接好了，现在就能问。网页要另外登录一次，才看得到这篇文档。",
   "documentAssistant.page.readOnly": "你对这篇只能查看，AI 可以读，不能改。",
+  "documentAssistant.page.reference": "这篇来自插件，AI 只能参考，不能改。",
+  "documentAssistant.page.reference.uninstalled":
+    "带来这篇的插件已经卸载，AI 读不到原文。到插件市场重新安装并登录后，可以拿它当参考。",
+  "documentAssistant.page.reference.stopped":
+    "带来这篇的连接器现在没有运行，AI 读不到原文。请到设置 › 连接里看看。",
+  "documentAssistant.page.reference.signed-out":
+    "这篇所在的账号没有登录，AI 读不到原文。在设置 › 连接里登录后，可以拿它当参考。",
   "documentAssistant.page.choose": "几个账号都能打开这一篇，用哪个？",
   "documentAssistant.page.unknownAccount": "没有名字的账号",
   "documentAssistant.page.openConnections": "去设置连接",
   "documentAssistant.page.reason.not-connected":
     "AI 用不了网页里的登录。请点“登录”，在{product}的官方页面同意授权，AI 才能用你的账号读文档。",
-  "documentAssistant.page.reason.not-a-document": "网页里不是文档，可以从列表里打开一篇。",
+  "documentAssistant.page.reason.not-a-document":
+    "网页里不是 AI 能处理的文档，可以从列表里打开一篇。",
   "documentAssistant.page.reason.published":
     "这是对外发布的链接，认不出是哪一篇原文档。请打开原文档再问。没有原文档的权限时，可以自己下载后拖进资料库，在文档列表里对它点“这次也参考它”来问。",
   "documentAssistant.page.reason.unsupported":
@@ -10737,6 +10765,9 @@ const zhCN: Record<string, string> = {
   "documentAssistant.coverage.reason.no-access":
     "你的账号没有权限看。如果你有几个组织，也可能是授权时选了另一个，可以到设置 › 连接里退出登录，再重新连接",
   "documentAssistant.coverage.reason.not-authorized": "要先授权才能读",
+  "documentAssistant.coverage.reason.not-enabled": "账号缺少授权，或者公司的管理员没有开通",
+  "documentAssistant.coverage.reason.signed-out": "所在的账号没有登录，或者带来它的插件卸载了",
+  "documentAssistant.coverage.reason.connector-stopped": "带来它的连接器现在没有运行",
   "documentAssistant.coverage.reason.unsupported": "官方接口不支持",
   "documentAssistant.coverage.reason.removed": "找不到了，可能已经删除或移走",
   "documentAssistant.coverage.reason.too-large": "太大，超过了官方接口能读的量",
@@ -10927,6 +10958,7 @@ const zhCN: Record<string, string> = {
   "documentAssistant.rail.group.recent": "最近打开",
   "documentAssistant.rail.group.others": "其他文档",
   "documentAssistant.rail.localFile": "本机文件，只能参考",
+  "documentAssistant.rail.readOnly": "只能参考，AI 改不了",
   "documentAssistant.rail.more": "{title}的更多操作",
   "documentAssistant.rail.mention": "这次也参考它",
   "documentAssistant.rail.star": "收藏",

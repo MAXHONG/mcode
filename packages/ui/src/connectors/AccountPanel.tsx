@@ -17,7 +17,7 @@ import { AccountNotices } from "./AccountNotices.js";
 import { useConnections, usePending } from "./connectionsController.js";
 import { usesDocuments } from "./connectorGrants.js";
 import { useAccountName, useConnectorFormats, type ConnectorFormats } from "./connectorText.js";
-import { isHeldByPlatform, isSignedOutByUser, isSigningIn } from "./connectorView.js";
+import { isHeld, isSignedOutByUser, isSigningIn } from "./connectorView.js";
 import { OptionalGrants } from "./OptionalGrants.js";
 import { SourceRow } from "./SourceRow.js";
 
@@ -26,6 +26,7 @@ export function AccountPanel({
   connector,
   account,
 }: {
+  /** 现在不能用时为 null：只显示已有的内容，能退出和移除。 */
   connector: ConnectorDescriptor | null;
   account: ConnectorAccount;
 }) {
@@ -35,14 +36,13 @@ export function AccountPanel({
   const formats = useConnectorFormats();
   const text = (id: string, values?: Record<string, string>) =>
     intl.formatMessage({ id: `connections.${id}` }, values);
-  const status = accountStatus(account);
+  const status = accountStatus(account, connector !== null);
   const name = useAccountName()(account);
   const usable = connector !== null && account.signedIn;
   const documents = usesDocuments(connector, account);
   // 第一次登录到一半，知识库等一下就自动选好，不催着去选。
   const choosing = account.sources.length === 0 && isSigningIn(overview, account.connectorId);
-  const syncBlocked =
-    !usable || account.paused || account.syncing || pending || isHeldByPlatform(account);
+  const syncBlocked = !usable || account.paused || account.syncing || pending || isHeld(account);
   const chooseSources = () => {
     if (connector) show({ kind: "sources", connector, accountId: account.id, purpose: "add" });
   };
@@ -138,11 +138,22 @@ export function AccountPanel({
   );
 }
 
-function accountStatus(account: ConnectorAccount): { messageId: string; tone: PanelTone } {
+function accountStatus(
+  account: ConnectorAccount,
+  available: boolean,
+): { messageId: string; tone: PanelTone } {
   if (isSignedOutByUser(account)) return { messageId: "account.ended", tone: "neutral" };
+  // 原因和下一步写在卡片上面，这里不催用户重新登录：连接器恢复之前登录不了。
+  if (!available)
+    return {
+      messageId: account.signedIn ? "account.stopped" : "account.ended",
+      tone: "neutral",
+    };
   if (!account.signedIn) return { messageId: "account.signedOut", tone: "warning" };
   if (account.paused) return { messageId: "account.paused", tone: "neutral" };
   if (account.syncing) return { messageId: "account.syncing", tone: "progress" };
+  if (account.issue?.code === "connector-disabled")
+    return { messageId: "account.stopped", tone: "warning" };
   if (account.issue) return { messageId: "account.attention", tone: "warning" };
   return { messageId: "account.connected", tone: "neutral" };
 }

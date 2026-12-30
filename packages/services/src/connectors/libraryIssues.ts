@@ -22,6 +22,8 @@ const LIBRARY_CODE: Record<ConnectorIssueCode, LibraryIssueCode> = {
   offline: "source-offline",
   // 平台有回应，只是这一篇没给出来。当成断网会让整个账号停下，后面的文档永远轮不到。
   "platform-failed": "open-failed",
+  // 连接器在这一篇上出错，别的多半还能读；反复出错时它会被停下，那时才算整个账号的问题。
+  "connector-failed": "open-failed",
   "rate-limited": "source-rate-limited",
   "quota-exceeded": "source-quota-exceeded",
   // 缺的是账号的授权，不是这一篇的权限：用户补了授权就能读。
@@ -31,6 +33,8 @@ const LIBRARY_CODE: Record<ConnectorIssueCode, LibraryIssueCode> = {
   "document-restricted": "source-restricted",
   "document-removed": "source-removed",
   "source-not-found": "source-removed",
+  // 只会出现在来源上，和单篇文档无关。
+  "source-incomplete": "file-too-large",
   "document-unsupported": "source-unsupported",
   "link-unsupported": "source-unsupported",
   "document-too-large": "file-too-large",
@@ -46,47 +50,63 @@ const LIBRARY_CODE: Record<ConnectorIssueCode, LibraryIssueCode> = {
   "account-mismatch": "internal",
   "app-unavailable": "internal",
   "tool-unavailable": "internal",
+  "connector-disabled": "source-disabled",
   // 只有发消息才会遇到。
   "message-refused": "internal",
   internal: "internal",
 };
 
-export function toLibraryError(error: ConnectorError): LibraryError {
-  // 带上缺的是哪一项授权，文档旁边才能直接补它。
-  const detail = error.code === "permission-missing" ? error.detail : undefined;
-  return new LibraryError(LIBRARY_CODE[error.code], detail);
+/**
+ * 缺授权时带上缺的是哪一项，文档旁边才能直接补它。grants 是这个连接器声明过的几项：不在里面的（例如平台自己的
+ * 权限名）用户补不了，不带，也就不会说成“点一下就能授权”。
+ */
+export function toLibraryError(error: ConnectorError, grants: readonly string[]): LibraryError {
+  const isKnown = error.code === "permission-missing" && grants.includes(error.detail ?? "");
+  return new LibraryError(LIBRARY_CODE[error.code], isKnown ? error.detail : undefined);
 }
+
+/** 插件带来的连接器自己的问题。 */
+const CONNECTOR_FAULTS: ReadonlySet<ConnectorIssueCode> = new Set([
+  "connector-failed",
+  "connector-disabled",
+]);
 
 /**
- * 来源没列完的原因存在资料库里；detail 带上原来的错误码，显示时能还原。
- * 到了用户自己设的上限要另外说明，界面不能写成平台的额度用完了。
+ * 来源没列完的原因存在资料库里；detail 带上原来的错误码，显示时能还原。界面按 detail 换说法的
+ * 一起留着，否则同一个问题在账号和来源上会说成两种：到了用户自己设的上限，和连接器是怎么出错的。
  */
-export function toSourceIssue(error: ConnectorError): LibraryIssue {
-  const ownBudget = error.detail === BUDGET_DETAIL;
-  const detail = ownBudget ? `${error.code}:${BUDGET_DETAIL}` : error.code;
-  return { code: LIBRARY_CODE[error.code], detail };
+export function toSourceIssue({ code, detail }: ConnectorError): LibraryIssue {
+  const kept = detail && (detail === BUDGET_DETAIL || CONNECTOR_FAULTS.has(code));
+  return { code: LIBRARY_CODE[code], detail: kept ? `${code}:${detail}` : code };
 }
 
-export function fromSourceIssue(issue: LibraryIssue | null): ConnectorIssue | null {
+/** disabled：整个连接器停用了，由账号说明；以前出错留下的原因不再显示，两边会互相矛盾。 */
+export function fromSourceIssue(
+  issue: LibraryIssue | null,
+  disabled: boolean,
+): ConnectorIssue | null {
   if (!issue) return null;
   const [code = "", detail] = (issue.detail ?? "").split(":");
   if (!Object.hasOwn(LIBRARY_CODE, code)) return { code: "internal" };
-  return {
-    code: code as ConnectorIssueCode,
-    ...(detail === BUDGET_DETAIL ? { detail } : {}),
-  };
+  const known = code as ConnectorIssueCode;
+  if (disabled && CONNECTOR_FAULTS.has(known)) return null;
+  return { code: known, ...(detail ? { detail } : {}) };
 }
 
 /** 资料库需要知道的账号状态：能不能读正文，不能的话大概什么时候再试。 */
 export function libraryAccountState(
   row: AccountRow,
+  disabled: boolean,
   now: number,
 ): { state: RemoteAccountState; retryAt?: number } {
   if (row.state !== "signed-in") return { state: "signed-out" };
+  if (disabled) return { state: "disabled" };
   const issue = currentIssue(row, now);
   switch (issue?.code) {
     case "credential-unavailable":
       return { state: "signed-out" };
+    case "connector-disabled":
+      return { state: "disabled", ...(issue.retryAt ? { retryAt: issue.retryAt } : {}) };
     case "offline":
       return { state: "offline", ...(row.next_sync_at ? { retryAt: row.next_sync_at } : {}) };
     case "rate-limited":

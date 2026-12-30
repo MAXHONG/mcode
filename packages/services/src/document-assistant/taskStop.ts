@@ -40,6 +40,8 @@ const ACCOUNT_ISSUES: ReadonlySet<ConnectorIssueCode> = new Set([
   "blocked-by-admin",
   "credential-unavailable",
   "tool-unavailable",
+  "connector-failed",
+  "connector-disabled",
   "interrupted",
 ]);
 

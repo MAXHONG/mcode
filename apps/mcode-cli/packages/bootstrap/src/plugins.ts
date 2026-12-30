@@ -21,6 +21,7 @@ import {
   enrichCachedClaudeMarketplaceIcons,
   ensureDefaultPluginMarketplaces,
   discoverNodePlugins,
+  listUnregisteredDefaultMarketplaces,
   ensureMarketplaceManifestAvailable,
   getPluginSourceDiagnosticCode,
   getPluginDataDir,
@@ -53,9 +54,12 @@ import type {
   PluginStoreListing,
   PluginPort,
 } from "@mcode/contracts";
-import { MCODE_OFFICIAL_PLUGIN_MARKETPLACE, isOfficialMarketplaceId } from "@mcode/contracts";
 import {
-  DEFAULT_PLUGIN_MARKETPLACES,
+  MCODE_OFFICIAL_PLUGIN_MARKETPLACE,
+  MCODE_PLUGINS_MARKETPLACE,
+  isOfficialMarketplaceId,
+} from "@mcode/contracts";
+import {
   MCODE_CUA_OFFICIAL_PLUGIN_ID,
   isMcodeCuaInternalFeatureEnabled,
 } from "@mcode/shared";
@@ -362,8 +366,7 @@ export async function getMcodePluginsOverview(
   options: ResolveMcodePluginsOptions = {},
 ): Promise<McodePluginsOverviewData> {
   const { configResult, pluginStorageRoot, workingDirectory } = await resolvePluginContext(options);
-  const knownIds = new Set(loadKnownMarketplacesSync(pluginStorageRoot).map(({ id }) => id));
-  if (DEFAULT_PLUGIN_MARKETPLACES.some(({ id }) => !knownIds.has(id))) {
+  if (listUnregisteredDefaultMarketplaces(pluginStorageRoot).length > 0) {
     // 只有首次登记缺失的默认市场才写入，锁内重读；已有目录的普通浏览无需等下载。
     await withPluginStorageLock(
       pluginStorageRoot,
@@ -493,18 +496,7 @@ export async function getMcodePluginsOverview(
     diagnostics: [
       ...outcome.diagnostics,
       ...marketplaceDeclarationDiagnostics,
-      ...known.flatMap((record): PluginLoadOutcome["diagnostics"] =>
-        record.lastRefreshFailure
-          ? [
-              {
-                code: record.lastRefreshFailure.code,
-                message: record.lastRefreshFailure.message,
-                pluginId: record.id,
-                severity: "error",
-              },
-            ]
-          : [],
-      ),
+      ...known.flatMap((record) => toRefreshFailureDiagnostics(record)),
     ],
   };
 }
@@ -650,8 +642,8 @@ async function updateMcodePluginMarketplaceLocked(
   options: UpdateMcodeMarketplaceOptions,
 ): Promise<McodeMarketplaceUpdateData> {
   const { configResult, pluginStorageRoot, workingDirectory } = await resolvePluginContext(options);
-  await ensureDefaultPluginMarketplaces(pluginStorageRoot);
-  const declared = resolveDeclaredMarketplaceSources({
+  await ensureDefaultPluginMarketplaces(pluginStorageRoot, options.marketplace);
+  const declared = resolveActionableMarketplaceSources({
     configResult,
   });
   const known = loadKnownMarketplacesSync(pluginStorageRoot);
@@ -709,18 +701,11 @@ async function updateMcodePluginMarketplaceLocked(
 
   // map 回调只吃第一个参数：toMarketplaceSummaryData 的第二参是 featured，不能接 map 的 index。
   const records = loadKnownMarketplacesSync(pluginStorageRoot);
-  const selectedFailures = records.flatMap((record): PluginLoadOutcome["diagnostics"] => {
-    if (options.marketplace && record.id !== options.marketplace) return [];
-    if (!record.lastRefreshFailure) return [];
-    return [
-      {
-        code: record.lastRefreshFailure.code,
-        message: record.lastRefreshFailure.message,
-        pluginId: record.id,
-        severity: "error",
-      },
-    ];
-  });
+  const selectedFailures = records.flatMap((record) =>
+    options.marketplace && record.id !== options.marketplace
+      ? []
+      : toRefreshFailureDiagnostics(record, options.marketplace),
+  );
   return {
     marketplaces: updated.map((record) => toMarketplaceSummaryData(record)),
     diagnostics: [...declarationDiagnostics, ...selectedFailures],
@@ -732,9 +717,9 @@ async function installMcodeMarketplacePluginLocked(
   options: InstallMcodeMarketplacePluginOptions,
 ): Promise<McodePluginInstallData> {
   const { configResult, pluginStorageRoot, workingDirectory } = await resolvePluginContext(options);
-  await ensureDefaultPluginMarketplaces(pluginStorageRoot);
+  await ensureDefaultPluginMarketplaces(pluginStorageRoot, options.marketplace);
   if (options.dryRun === true) {
-    const declarationSource = resolveDeclaredMarketplaceSources({
+    const declarationSource = resolveActionableMarketplaceSources({
       configResult,
     }).get(options.marketplace);
     const known = loadKnownMarketplacesSync(pluginStorageRoot).find(
@@ -1214,6 +1199,15 @@ function resolveDeclaredMarketplaceSources(input: {
   );
 }
 
+/** 刷新和安装可以采用的声明。官方 id 由 Host 保留：对它们的声明只产生诊断，不能换来源，也不能挡住操作。 */
+function resolveActionableMarketplaceSources(input: {
+  configResult: ConfigResult;
+}): Map<string, MarketplaceSource> {
+  return new Map(
+    [...resolveDeclaredMarketplaceSources(input)].filter(([id]) => !isOfficialMarketplaceId(id)),
+  );
+}
+
 function resolveDeclaredMarketplaceSource(
   source: ConfigResult["config"]["plugins"]["extraKnownMarketplaces"][string]["source"],
   baseDirectory: string,
@@ -1298,7 +1292,7 @@ async function materializeDeclaredMarketplaceForExplicitAction(input: {
   pluginStorageRoot: string;
   workingDirectory: string;
 }): Promise<void> {
-  const source = resolveDeclaredMarketplaceSources(input).get(input.marketplaceId);
+  const source = resolveActionableMarketplaceSources(input).get(input.marketplaceId);
   if (!source) return;
   const known = loadKnownMarketplacesSync(input.pluginStorageRoot).find(
     (record) => record.id === input.marketplaceId,
@@ -1400,7 +1394,7 @@ function toInstalledPluginData(
 }
 
 /** 只能由目录条目自报的组件类型（docs/plugins/plugin-publishing.md §4.2）。 */
-const CATALOG_CLAIMED_COMPONENT_TYPES = ["ui", "extension"] as const;
+const CATALOG_CLAIMED_COMPONENT_TYPES = ["ui", "extension", "connector"] as const;
 
 function inferComponentTypes(raw: Record<string, unknown>): string[] {
   const types: string[] = [];
@@ -1410,7 +1404,7 @@ function inferComponentTypes(raw: Record<string, unknown>): string[] {
   if ("hooks" in raw) types.push("hook");
   if ("mcpServers" in raw) types.push("mcp");
   if ("lspServers" in raw) types.push("lsp");
-  // 目录自报的 ui / extension 只是安装前的宣传，装上后以实际清单为准；CLI 只透传、不判断兼容。
+  // 目录自报的 ui / extension / connector 只是安装前的宣传，装上后以实际清单为准；CLI 只透传、不判断兼容。
   for (const claimed of CATALOG_CLAIMED_COMPONENT_TYPES) {
     if (Array.isArray(raw.componentTypes) && raw.componentTypes.includes(claimed)) {
       types.push(claimed);
@@ -1432,6 +1426,7 @@ function inferComponentTypesFromMetadata(plugin: PluginMetadata): string[] {
   }
   if (plugin.hookDetails.length > 0) types.push("hook");
   if (plugin.uiSurfaces?.length) types.push("ui");
+  if (plugin.declaresConnectors) types.push("connector");
   return types;
 }
 
@@ -1622,6 +1617,23 @@ function toMarketplaceInstallDiagnostic(
     pluginId,
     severity: "error",
   });
+}
+
+/**
+ * mcode-plugins 是自动加上的，用户没有点名刷新它时，读不到（断网、清单还没上线）只算提醒，不让整次刷新
+ * 或商店报错。
+ */
+function toRefreshFailureDiagnostics(
+  record: KnownMarketplaceRecord,
+  requestedId?: string,
+): PluginLoadOutcome["diagnostics"] {
+  if (!record.lastRefreshFailure) return [];
+  const { code, message } = record.lastRefreshFailure;
+  const expected =
+    record.id === MCODE_PLUGINS_MARKETPLACE &&
+    record.id !== requestedId &&
+    code === "plugin_marketplace_unavailable";
+  return [{ code, message, pluginId: record.id, severity: expected ? "warning" : "error" }];
 }
 
 function toMarketplaceRefreshDiagnostic(

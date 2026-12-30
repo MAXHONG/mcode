@@ -12,11 +12,18 @@ import { ConnectionsContext, useConnectionsController } from "./connectionsContr
 import { connectorIssueText } from "./connectorErrors.js";
 import { useConnectorsOverview, useLibraryCountsRefresh } from "./connectorsOverviewStore.js";
 import { groupByConnector } from "./connectorView.js";
+import { ConnectorPluginsSection } from "./plugins/ConnectorPluginsSection.js";
+import { useConnectorPlugins } from "./plugins/connectorPluginsStore.js";
+import { awaitsDecision } from "./plugins/pluginConnectorView.js";
 import { useConnectorServices } from "./useConnectorServices.js";
 import { WaitingText } from "./WaitingText.js";
 
 /** 设置 › 连接。 */
-export function ConnectionsSettings({ onOpenLibrary, onOpenInbox }: ConnectionsSettingsProps) {
+export function ConnectionsSettings({
+  onOpenLibrary,
+  onOpenInbox,
+  onOpenPluginStore,
+}: ConnectionsSettingsProps) {
   const { intl } = useMcodeIntl();
   const { connectors } = useConnectorServices();
   const { state, refresh } = useConnectorsOverview();
@@ -36,6 +43,7 @@ export function ConnectionsSettings({ onOpenLibrary, onOpenInbox }: ConnectionsS
           refresh={refresh}
           onOpenLibrary={onOpenLibrary ?? null}
           onOpenInbox={onOpenInbox ?? null}
+          onOpenPluginStore={onOpenPluginStore ?? null}
         />
       ) : state.status === "failed" ? (
         <PanelNotice
@@ -71,12 +79,14 @@ function ConnectionsContent({
   refresh,
   onOpenLibrary,
   onOpenInbox,
+  onOpenPluginStore,
 }: {
   service: IConnectorsService;
   overview: ConnectorsOverview;
   refresh(): Promise<void>;
   onOpenLibrary: NonNullable<ConnectionsSettingsProps["onOpenLibrary"]> | null;
   onOpenInbox: (() => void) | null;
+  onOpenPluginStore: (() => void) | null;
 }) {
   const { intl } = useMcodeIntl();
   const controller = useConnectionsController({
@@ -85,26 +95,35 @@ function ConnectionsContent({
     refresh,
     onOpenLibrary,
     onOpenInbox,
+    onOpenPluginStore,
   });
   const groups = groupByConnector(overview);
+  // 允许了的、有账号的都在自己的卡片里，下面一节只列剩下的，同一个连接器不出现两次。
+  const carded = new Set(groups.map(({ id }) => id));
+  const plugins = useConnectorPlugins().state.overview?.filter(({ id }) => !carded.has(id)) ?? [];
+  const cards =
+    groups.length === 0 ? (
+      <PanelEmpty
+        key="cards"
+        icon={PlugIcon}
+        title={intl.formatMessage({ id: "connections.empty.title" })}
+        description={intl.formatMessage({ id: "connections.empty.description" })}
+      />
+    ) : (
+      <ul key="cards" className="flex flex-col gap-4">
+        {groups.map((group) => (
+          <li key={group.id}>
+            <ConnectorCard group={group} />
+          </li>
+        ))}
+      </ul>
+    );
+  const others = <ConnectorPluginsSection key="plugins" plugins={plugins} />;
 
   return (
     <ConnectionsContext.Provider value={controller}>
-      {groups.length === 0 ? (
-        <PanelEmpty
-          icon={PlugIcon}
-          title={intl.formatMessage({ id: "connections.empty.title" })}
-          description={intl.formatMessage({ id: "connections.empty.description" })}
-        />
-      ) : (
-        <ul className="flex flex-col gap-4">
-          {groups.map((group) => (
-            <li key={group.id}>
-              <ConnectorCard group={group} />
-            </li>
-          ))}
-        </ul>
-      )}
+      {/* 等用户决定的排在账号前面，不用翻到底才看见。带 key 是为了换位置时不重建，焦点还能回来。 */}
+      {plugins.some(awaitsDecision) ? [others, cards] : [cards, others]}
       <ConnectionsDialogs />
     </ConnectionsContext.Provider>
   );

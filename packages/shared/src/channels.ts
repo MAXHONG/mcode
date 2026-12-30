@@ -211,6 +211,8 @@ export const ServiceChannels = {
   Library: "library",
   /** 连接器：钉钉、飞书等产品的账号、登录和同步 */
   Connectors: "connectors",
+  /** 插件带来的连接器：查看和允许 */
+  ConnectorPlugins: "connector-plugins",
   /** 收件箱：钉钉、飞书里需要本人处理的消息 */
   Inbox: "inbox",
   /** 收件箱的设置和固定自动回复规则 */

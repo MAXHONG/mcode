@@ -205,7 +205,9 @@ function AccountStatus({
       ) : null}
       {account.paused ? (
         <Fact>{text("receiving.pausedHint")}</Fact>
-      ) : account.canSend || account.issue?.code === "signed-out" ? null : (
+      ) : account.canSend ||
+        account.issue?.code === "signed-out" ||
+        account.issue?.code === "connector-disabled" ? null : (
         <Fact>{text("receiving.cannotSend")}</Fact>
       )}
     </div>

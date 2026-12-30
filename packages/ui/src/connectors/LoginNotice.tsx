@@ -13,7 +13,7 @@ import { useConnectorText } from "./connectorText.js";
 import { loginOutcome } from "./connectorGrants.js";
 import { canRetryLogin } from "./connectorView.js";
 import { IssueDiagnostics } from "./IssueDiagnostics.js";
-import { IssueText } from "./IssueText.js";
+import { LoginFailureText } from "./LoginFailureText.js";
 import { LoginOutcomeActions } from "./LoginOutcomeActions.js";
 import { LoginOutcomeText } from "./LoginOutcomeText.js";
 
@@ -67,7 +67,7 @@ export function LoginNotice({
         }
       >
         <p>{text("login.failed")}</p>
-        <IssueText issue={step.issue} />
+        <LoginFailureText login={login} issue={step.issue} />
         <IssueDiagnostics connectorId={connector.id} issue={step.issue} />
       </PanelNotice>
     );

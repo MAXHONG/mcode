@@ -1,0 +1,10 @@
+{
+  "name": "webdav-drive",
+  "private": true,
+  "description": "WebDAV drive connector for Mcode: Nutstore, Nextcloud, ownCloud and other WebDAV servers.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  }
+}

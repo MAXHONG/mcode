@@ -117,7 +117,7 @@ export class DocumentAccess {
     );
   }
 
-  /** 用户用名字提到、现在只能读的几篇里，能加进来改的；已经能改的、不是在线文档的不算。 */
+  /** 用户用名字提到、现在只能读的几篇里，能加进来改的；已经能改的、改不了的不算。 */
   async addable(labels: readonly string[]): Promise<Array<{ libraryId: string; title: string }>> {
     const { memory, parts, taskId } = this.session;
     const rows = await this.session.read((db) => listDocuments(db, taskId));
@@ -133,7 +133,9 @@ export class DocumentAccess {
       const remote = (await parts.remoteIndex.locate([libraryId])).get(libraryId);
       const isEditable = remote && parts.editing.kindOf(remote.connector, remote) !== null;
       if (!document || !isEditable)
-        throw new ToolInputError(`${clipText(wanted, 20)} 不是在线文档，只能读，不能加进来改。`);
+        throw new ToolInputError(
+          `${clipText(wanted, 20)} 只能读，不能加进来改：不是在线文档，或者还不支持修改这一种。`,
+        );
       if (targets.has(libraryId))
         throw new ToolInputError(`${clipText(wanted, 20)} 已经可以改了，直接列计划。`);
       added.set(libraryId, { libraryId, title: document.title });

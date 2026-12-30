@@ -6137,7 +6137,7 @@ const idID: Record<string, string> = {
   "settings.plugins.store.info.privacyPolicy": "Kebijakan privasi",
   "settings.plugins.store.info.termsOfService": "Ketentuan layanan",
   "settings.plugins.store.personalEmpty":
-    "Belum ada plugin dari sumber pribadi. Pilih Buat untuk menambahkan sumber marketplace.",
+    "Belum ada plugin dari sumber pribadi. Pilih Tambah untuk menambahkan sumber marketplace.",
   "settings.plugins.filter.label": "Filter status",
   "settings.plugins.footerSummary": "{total} plugin · {enabled} aktif",
   "settings.plugins.searchPlaceholder": "Cari plugin...",

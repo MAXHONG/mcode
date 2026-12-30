@@ -6,6 +6,7 @@ import { useConnections, usePending } from "./connectionsController.js";
 import { grantsOf, grantStateOf, listsSources } from "./connectorGrants.js";
 import { useConnectorText, useGrantNames } from "./connectorText.js";
 import { isSigningIn } from "./connectorView.js";
+import { isPluginConnector } from "./plugins/pluginConnectorView.js";
 
 /** 不授权也能同步、只是少一部分内容的几项。如实写明少了什么，不当作问题提醒。 */
 export function OptionalGrants({
@@ -27,14 +28,18 @@ export function OptionalGrants({
   const missing = grantsOf(connector, "documents").filter(
     (grant) => !grant.required && grantStateOf(account, grant.id) === "missing",
   );
-  // 少了它不知道有哪些知识库，还没选过时最要紧；其他的是某一类文档的内容，有了文档再说。
+  const isPlugin = isPluginConnector(connector.id);
+  const hasSources = account.sources.length > 0;
+  // 少了它不知道有哪些知识库，还没选过时最要紧；其他的是某一类文档的内容，有了文档再说。插件的可选授权管什么由
+  // 作者定，少了它正文多半照样能读，也一项一项照它的说明写。
   // 卡片上还留着登录结果时，那里已经写了，也有同一个按钮。
   const told = overview.logins.some(
     ({ step }) => step.kind === "succeeded" && step.accountId === account.id,
   );
-  const unfinished = told ? [] : missing.filter(listsSources);
-  const contents =
-    account.sources.length > 0 ? missing.filter((grant) => !listsSources(grant)) : [];
+  const described = told
+    ? []
+    : missing.filter((grant) => (isPlugin ? hasSources : listsSources(grant)));
+  const contents = hasSources && !isPlugin ? missing.filter((grant) => !listsSources(grant)) : [];
   const authorize = (grants: readonly ConnectorGrant[]) =>
     track(() =>
       beginLogin(connector, {
@@ -46,7 +51,7 @@ export function OptionalGrants({
 
   return (
     <>
-      {unfinished.map((grant) => (
+      {described.map((grant) => (
         <GrantRow
           key={grant.id}
           testId={testId(TID_CONNECTIONS_OPTIONAL_GRANTS, `${account.id}-${grant.id}`)}
@@ -54,7 +59,7 @@ export function OptionalGrants({
             grant: text(grant.title),
             description: text(grant.description),
           })}
-          action={message("login.resumeGrants")}
+          action={message(isPlugin ? "grant.authorize" : "login.resumeGrants")}
           disabled={pending}
           onClick={() => void authorize([grant])}
         />

@@ -8,7 +8,6 @@ import {
   parseInput,
   recentSchema,
 } from "./inputSchemas.js";
-import { hasAccounts } from "./pageAccounts.js";
 import type { PageLookup } from "./pageLookup.js";
 import type { AssistantParts } from "./parts.js";
 import { isRecentEnabled, listRecent, noteRecent, setRecentEnabled } from "./settingsStore.js";
@@ -26,7 +25,7 @@ export function createDocumentsService(
   parts: AssistantParts,
   pages: PageLookup,
 ): IAssistantDocumentsService {
-  const { catalog, database, editing, logger, notifier } = parts;
+  const { catalog, database, logger, notifier } = parts;
 
   async function run<T>(operation: string, task: () => Promise<T>): Promise<T> {
     try {
@@ -75,7 +74,7 @@ export function createDocumentsService(
     noteOpened: (input) =>
       run("note-opened", async () => {
         const { libraryId } = parseInput(libraryIdSchema, input);
-        if (!(await hasAccounts(editing)) || !(await catalog.getDocument(libraryId))) return;
+        if (!(await catalog.getDocument(libraryId))) return;
         await database.create((db) => noteRecent(db, libraryId, Date.now()));
         notifier.changed();
       }),

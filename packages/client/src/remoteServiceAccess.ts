@@ -55,6 +55,7 @@ import {
   IPluginManagementService,
   ISubagentsService,
   ICommandsService,
+  IConnectorPluginsService,
   IConnectorsService,
   IInboxAgentsService,
   IInboxService,
@@ -155,6 +156,7 @@ export class RemoteServiceAccess implements IServiceAccessor {
   readonly documentAssistantService: IDocumentAssistantService;
   readonly assistantDocumentsService: IAssistantDocumentsService;
   readonly connectorsService: IConnectorsService;
+  readonly connectorPluginsService: IConnectorPluginsService;
   readonly inboxService: IInboxService;
   readonly inboxSettingsService: IInboxSettingsService;
   readonly inboxAgentsService: IInboxAgentsService;
@@ -411,6 +413,9 @@ export class RemoteServiceAccess implements IServiceAccessor {
     );
     this.connectorsService = ProxyChannel.toService<IConnectorsService>(
       channelClient.getChannel(IConnectorsService.channelName),
+    );
+    this.connectorPluginsService = ProxyChannel.toService<IConnectorPluginsService>(
+      channelClient.getChannel(IConnectorPluginsService.channelName),
     );
     this.inboxService = ProxyChannel.toService<IInboxService>(
       channelClient.getChannel(IInboxService.channelName),

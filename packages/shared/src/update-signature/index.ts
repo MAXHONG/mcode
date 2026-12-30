@@ -5,6 +5,8 @@
  * 只能发现传输损坏。拿到存储写权限的人可以同时替换安装包和清单里的哈希，客户端无法察觉。
  * 签名私钥不在存储里，所以这种替换会在客户端校验签名时被拒绝。
  *
+ * 插件市场清单（../plugin-marketplace-signature）用同一对公钥和 checkSignature，只是签名内容的前缀不同。
+ *
  * 桌面主进程、Web 服务端、发行包启动器和发版签名工具共用这一个文件。启动器没有依赖也不能加载
  * TypeScript，由 scripts/build-mcode.mjs 去掉类型后写成 bin/update-signature.mjs。因此本文件只能
  * 引用 Node 内置模块，并且只使用可直接擦除的类型语法。
@@ -75,17 +77,19 @@ export function releaseNotesPayload(version: string, notes: string): Buffer {
   return Buffer.from(`mcode-release-notes-v1\n${version}\n${notes}`, "utf8");
 }
 
-function checkSignature(
+/** subject 只用在失败原因里，说明是哪一种清单的签名。 */
+export function checkSignature(
   payload: Buffer,
   signature: unknown,
   trustedKeys: readonly string[],
+  subject = "update",
 ): SignatureCheck {
   if (trustedKeys.length === 0) return { ok: true };
   if (signature === null || signature === undefined) {
-    return { ok: false, reason: "missing update signature" };
+    return { ok: false, reason: `missing ${subject} signature` };
   }
   if (typeof signature !== "string" || !SIGNATURE.test(signature)) {
-    return { ok: false, reason: "malformed update signature" };
+    return { ok: false, reason: `malformed ${subject} signature` };
   }
   const bytes = Buffer.from(signature, "base64");
   const trusted = trustedKeys.some((spki) =>
@@ -98,7 +102,7 @@ function checkSignature(
   );
   return trusted
     ? { ok: true }
-    : { ok: false, reason: "update signature does not match any trusted key" };
+    : { ok: false, reason: `${subject} signature does not match any trusted key` };
 }
 
 /** 校验桌面端 latest*.yml。必须在解析 YAML 之前对原文调用。 */

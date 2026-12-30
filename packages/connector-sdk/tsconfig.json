@@ -1,0 +1,19 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "out/tsc",
+    "tsBuildInfoFile": "out/tsc/tsconfig.tsbuildinfo",
+    // fetch、AbortSignal、URL 用 DOM 的声明，其余来自 Node。
+    "lib": ["es2024", "dom", "dom.asynciterable"],
+    "types": ["node"],
+    // 协议类型从 shared 的源码构建进来；不写 workspace 依赖，发给外部的包里也没有它。
+    "paths": {
+      "@mcode/shared/connector-protocol": ["../shared/src/connector-protocol/index.ts"],
+      "@mcode/shared/connectors": ["../shared/src/connectors/contract.ts"],
+      "@mcode/shared/library": ["../shared/src/library/index.ts"]
+    }
+  },
+  "include": ["src"],
+  "references": [{ "path": "../shared" }]
+}

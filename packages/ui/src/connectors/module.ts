@@ -14,5 +14,5 @@ export const connectorsUiModule = {
     "ui",
   ],
   provides: ["connectors-ui"],
-  publicEntrypoints: ["index.ts", "contract.ts"],
+  publicEntrypoints: ["index.ts", "contract.ts", "plugins/messages.ts"],
 } as const;

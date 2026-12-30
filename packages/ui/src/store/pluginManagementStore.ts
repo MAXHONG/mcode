@@ -9,7 +9,7 @@ import type {
   McodePluginScope,
   McodePluginsDescribeResult,
 } from "@mcode/shared";
-import { CLAUDE_OFFICIAL_PLUGIN_MARKETPLACE_ID } from "@mcode/shared";
+import { CLAUDE_OFFICIAL_PLUGIN_MARKETPLACE_ID, MCODE_PLUGINS_MARKETPLACE_ID } from "@mcode/shared";
 import type { IPluginManagementService } from "@mcode/services";
 import { logger } from "@/logger.js";
 import {
@@ -280,7 +280,9 @@ export const createPluginManagementStore = (initialService?: IPluginManagementSe
           const blockingDiagnostic = result.diagnostics?.find(
             (diagnostic) =>
               diagnostic.severity === "error" &&
-              diagnostic.pluginId !== CLAUDE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
+              diagnostic.pluginId !== CLAUDE_OFFICIAL_PLUGIN_MARKETPLACE_ID &&
+              // 清单没有通过校验时，商店页按市场的 refreshFailure 说明；读不到时不提示。
+              diagnostic.pluginId !== MCODE_PLUGINS_MARKETPLACE_ID,
           );
           if (blockingDiagnostic) {
             refreshError = blockingDiagnostic.message;

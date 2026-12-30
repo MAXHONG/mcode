@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ChannelClient, MessagePortProtocol, ProxyChannel } from "@mcode/rpc";
 import {
   IAssistantDocumentsService,
+  IConnectorPluginsService,
   IConnectorsService,
   ICredentialService,
   IDocumentAssistantService,
@@ -25,8 +26,9 @@ vi.mock("../src/web-remote-control/webRemoteControlManager.js", () => ({
 vi.mock("@mcode/services/node", () => ({ ensureTelemetryDeviceMid: async () => "device" }));
 
 describe("connectors over the Linux web remote control", () => {
-  it("手机直接调用 connectors 和公司文档助手被拒绝，其他服务照常", async () => {
+  it("手机直接调用 connectors、connectorPlugins 和公司文档助手被拒绝，其他服务照常", async () => {
     const getOverview = vi.fn(async () => ({ connectors: [], accounts: [] }));
+    const listPlugins = vi.fn(async () => []);
     const listThreads = vi.fn(async () => []);
     const listDocuments = vi.fn(async () => ({}));
     const services = new ServiceCollection()
@@ -37,6 +39,7 @@ describe("connectors over the Linux web remote control", () => {
         delete: async () => {},
       } as unknown as ICredentialService)
       .register(IConnectorsService, { getOverview } as unknown as IConnectorsService)
+      .register(IConnectorPluginsService, { listPlugins } as unknown as IConnectorPluginsService)
       .register(IDocumentAssistantService, {
         listThreads,
       } as unknown as IDocumentAssistantService)
@@ -68,6 +71,10 @@ describe("connectors over the Linux web remote control", () => {
         remote<IConnectorsService>(IConnectorsService.channelName).getOverview(),
       ).rejects.toThrow();
       expect(getOverview).not.toHaveBeenCalled();
+      await expect(
+        remote<IConnectorPluginsService>(IConnectorPluginsService.channelName).listPlugins(),
+      ).rejects.toThrow();
+      expect(listPlugins).not.toHaveBeenCalled();
       await expect(
         remote<IDocumentAssistantService>(IDocumentAssistantService.channelName).listThreads({
           limit: 1,

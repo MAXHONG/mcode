@@ -33,7 +33,11 @@ interface OriginalScanDependencies {
 /** 重新打开原文逐份查找。本机文件和在线文档各有各的数量上限，同时进行，共用一个总时限。 */
 export async function scanOriginals(
   { database, originals, remote, logger }: OriginalScanDependencies,
-  query: ScopeQuery & { terms: readonly string[]; limit: number },
+  query: ScopeQuery & {
+    terms: readonly string[];
+    platformTerms?: readonly string[];
+    limit: number;
+  },
   signal: AbortSignal | undefined,
 ): Promise<LibraryOriginalSearchResult> {
   const terms = normalizeTerms(query.terms);
@@ -93,8 +97,9 @@ export async function scanOriginals(
       await scanAll(ordered, ONLINE_CONCURRENCY, ONLINE_OPEN_LIMIT_MS);
       return ordered;
     }
-    const wanted = [...new Set(query.terms.map((term) => term.trim()).filter(Boolean))];
-    const found = await remote.search(online, wanted, PLATFORM_RESULTS, stop);
+    const sent = query.platformTerms ?? query.terms;
+    const wanted = [...new Set(sent.map((term) => term.trim()).filter(Boolean))];
+    const found = wanted.length ? await remote.search(online, wanted, PLATFORM_RESULTS, stop) : [];
     const promoted = [...new Set([...found, ...ordered])];
     await scanAll(promoted.slice(0, MAX_ONLINE), ONLINE_CONCURRENCY, ONLINE_OPEN_LIMIT_MS);
     return promoted;

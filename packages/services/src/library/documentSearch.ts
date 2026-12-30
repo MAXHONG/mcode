@@ -160,23 +160,26 @@ export function countUnknownDocuments(db: LibraryDb, query: ListQuery): number {
 }
 
 /**
- * 标题符合、但读不到的文档数，其中只差授权的另外数出来，回答时要说明。只看标题：以前整理过的内容也不能再用。
+ * 标题符合、但读不到的文档数，其中只差授权的、用户自己能补的另外数出来，回答时要说明。只看标题：以前整理过的内容也不能再用。
  * 没整理过的没有日期和部门，按可能符合算。
  */
 export function countRefusedDocuments(
   db: LibraryDb,
   query: ListQuery,
-): Pick<LibraryDocumentPage, "noAccess" | "unauthorized"> {
+): Pick<LibraryDocumentPage, "noAccess" | "unauthorized" | "grantable"> {
   const wanted: ListQuery = { ...query, status: "no-access", readableOnly: false };
   const { terms, params, matched } = listedDocuments(wanted, true);
-  if (terms.length === 0) return { noAccess: 0, unauthorized: 0 };
+  if (terms.length === 0) return { noAccess: 0, unauthorized: 0, grantable: 0 };
   const row = db
     .prepare(
       `SELECT COUNT(*) AS noAccess, COUNT(*) FILTER (WHERE id IN (SELECT id FROM documents
-        WHERE issue_code = 'source-not-authorized')) AS unauthorized ${matched} AND title_hits > 0`,
+          WHERE issue_code = 'source-not-authorized')) AS unauthorized,
+        COUNT(*) FILTER (WHERE id IN (SELECT id FROM documents WHERE
+          issue_code = 'source-not-authorized' AND issue_detail IS NOT NULL)) AS grantable
+      ${matched} AND title_hits > 0`,
     )
     .get(params);
-  return row as { noAccess: number; unauthorized: number };
+  return row as { noAccess: number; unauthorized: number; grantable: number };
 }
 
 export function listDocuments(db: LibraryDb, query: ListQuery): LibraryListResult {

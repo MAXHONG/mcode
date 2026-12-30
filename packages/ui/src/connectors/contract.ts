@@ -9,6 +9,8 @@ import type { ConnectorIssue } from "@mcode/shared";
 export interface ConnectorsSummaryProduct {
   id: string;
   name: string;
+  /** AI 能修改它的文档；插件带来的连接器还不支持。 */
+  editing: boolean;
   /** 这个产品已连接的账号数量，包括已经退出登录、文档还留着的。 */
   accounts: number;
   /** 其中还登录着的数量。 */
@@ -21,13 +23,21 @@ export interface ConnectorsSummaryProduct {
 export interface ConnectorsSummary {
   /** 当前连接没有连接器服务时为 false，例如手机远控；相关入口都不显示。 */
   available: boolean;
-  /** 连接器 id 换成产品名称；不认识的返回 id 本身。 */
+  /** 连接器 id 换成产品名称，插件卸载以后也还查得到；不认识的返回 id 本身。 */
   nameOf(connectorId: string): string;
+  /** 带来它的插件已经卸载，也没有账号了：设置 › 连接里找不到它，要先去插件市场重新安装。 */
+  isUninstalled(connectorId: string): boolean;
   /** 同步文档的账号数量。 */
   accounts: number;
   /** 能同步文档的产品，按界面显示的顺序；还没读到时为空。 */
   products: readonly ConnectorsSummaryProduct[];
 }
+
+/**
+ * 插件里的连接器走到哪一步，插件详情页据此说明接下来做什么：
+ * review 等用户允许；signIn 允许了还没有登录；ready 有账号在用；stopped 现在不能用。
+ */
+export type PluginConnectorStage = "review" | "signIn" | "ready" | "stopped";
 
 /** 能收消息、已经登录、还没有开启的账号；收件箱据此引导用户开启。 */
 export interface MessagesCandidate {
@@ -66,6 +76,8 @@ export interface ConnectionsSettingsProps {
   onOpenLibrary?: (attention?: ConnectionsLibrarySource) => void;
   /** 离开设置，去收件箱；同样要有打开的工作区。 */
   onOpenInbox?: () => void;
+  /** 离开设置，去插件市场；同样要有打开的工作区。 */
+  onOpenPluginStore?: () => void;
 }
 
 /** 在别的页面里登录或补授权。每次点按钮传一个新的对象，同一个对象只打开一次。 */

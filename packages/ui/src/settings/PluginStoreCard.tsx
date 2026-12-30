@@ -1,4 +1,5 @@
 import {
+  Cable,
   Crown,
   Download,
   LoaderCircle,
@@ -23,6 +24,7 @@ import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PluginStoreAvatar } from "@/settings/PluginStoreAvatar.js";
 import {
   canUpdatePluginItem,
+  isConnectorPluginItem,
   isItemBusy,
   isStoreItemInstallBlocked,
   isUiPluginItem,
@@ -115,6 +117,21 @@ export function PluginStoreTrustButton({
   );
 }
 
+export function PluginStoreConnectorBadge({ item }: { item: StorePluginItem }) {
+  const { intl } = useMcodeIntl();
+  if (!isConnectorPluginItem(item)) return null;
+  return (
+    <span
+      data-testid="plugin-store-connector-badge"
+      data-plugin-id={item.id}
+      className="inline-flex shrink-0 items-center gap-1 rounded-full bg-tag px-1.5 py-0.5 text-ui-sm leading-none whitespace-nowrap text-foreground-subtle"
+    >
+      <Cable className="size-3" aria-hidden="true" />
+      {intl.formatMessage({ id: "settings.plugins.store.connector.badge" })}
+    </span>
+  );
+}
+
 /**
  * 付费套餐提示：目录条目声明 `listing.requiresPaidPlan` 时，在标题右侧展示渐变徽标。
  * 表达的是「需要付费套餐才好用」这个使用条件，不是「插件是收费商品」——不做安装门禁。
@@ -184,6 +201,7 @@ export function PluginStoreItemMenu({
           type="button"
           data-testid="plugin-store-item-menu"
           data-plugin-id={item.id}
+          data-focus-fallback
           variant={triggerVariant}
           size={triggerSize}
           className={triggerClassName}
@@ -268,6 +286,7 @@ export function PluginStoreInstallButton({
       type="button"
       data-testid="plugin-store-install"
       data-plugin-id={item.id}
+      data-focus-fallback
       variant="secondary"
       size={size}
       className="rounded-full"
@@ -433,6 +452,7 @@ export function PluginStoreCard({
           <span className="min-w-0 truncate text-ui-base font-medium leading-5 text-foreground">
             {displayName}
           </span>
+          <PluginStoreConnectorBadge item={item} />
           <PluginStorePaidPlanBadge item={item} />
           <PluginStoreUpdateBadge item={item} />
           <PluginStoreTrustPendingBadge item={item} />

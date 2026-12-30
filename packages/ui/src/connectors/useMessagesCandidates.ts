@@ -9,6 +9,7 @@ import type { MessagesCandidate } from "./contract.js";
 import { grantsOf, receivesMessages } from "./connectorGrants.js";
 import { useConnectorsOverview, useConnectorsOverviewStore } from "./connectorsOverviewStore.js";
 import { useAccountName, useConnectorText } from "./connectorText.js";
+import { isAvailable } from "./connectorView.js";
 
 interface Candidate {
   connector: ConnectorDescriptor;
@@ -16,9 +17,11 @@ interface Candidate {
 }
 
 function candidatesIn(overview: ConnectorsOverview | null): Candidate[] {
-  return (overview?.accounts ?? []).flatMap((account) => {
-    const connector = overview?.connectors.find(({ id }) => id === account.connectorId);
+  if (!overview) return [];
+  return overview.accounts.flatMap((account) => {
+    const connector = overview.connectors.find(({ id }) => id === account.connectorId);
     return connector?.capabilities.messages &&
+      isAvailable(overview, connector.id) &&
       account.signedIn &&
       !receivesMessages(account) &&
       grantsOf(connector, "messages").length > 0
@@ -45,7 +48,7 @@ function blockedIssue(
   );
 }
 
-/** 能收消息、已经登录、还没有开启的账号。 */
+/** 能收消息、已经登录、还没有开启的账号。带来连接器的插件没在运行时开启不了，不算。 */
 export function useMessagesCandidates(): readonly MessagesCandidate[] {
   const { overview } = useConnectorsOverview().state;
   const text = useConnectorText();

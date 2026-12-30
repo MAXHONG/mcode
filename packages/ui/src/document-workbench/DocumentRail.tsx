@@ -18,6 +18,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu.js";
+import { useConnectorsSummary } from "@/connectors/index.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { SettingsSearchInput } from "@/settings/SettingsSearchInput.js";
 import { AddToLibrary } from "./AddToLibrary.js";
@@ -52,6 +53,7 @@ function RailContent({ pageUrl, onOpenDocument }: DocumentRailProps) {
   const { data, loading, issue, refresh } = useRailDocuments(searching ? search : draft);
   const thread = useAssistantThread(threadId).data;
   const used = thread?.tasks.at(-1)?.documents;
+  const { products } = useConnectorsSummary();
   const page = usePageDocument(pageUrl);
   const current = page.ready?.document ?? null;
   const refreshPage = page.refresh;
@@ -161,6 +163,9 @@ function RailContent({ pageUrl, onOpenDocument }: DocumentRailProps) {
                     (document.url !== null && document.url === pageUrl)
                   }
                   mentioned={mentions.some(({ libraryId }) => libraryId === document.id)}
+                  readOnly={products.some(
+                    ({ id, editing }) => id === document.connector && !editing,
+                  )}
                   onOpen={onOpenDocument}
                   onMention={({ id, title }) =>
                     setMentions([...mentions, { libraryId: id, title }])

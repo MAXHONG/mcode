@@ -1,6 +1,7 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import type { McodeInstalledPluginSummary, McodePluginInfo } from "@mcode/shared";
 import type { IPluginManagementService } from "@mcode/services";
+import { captureFocusOrigin, returnFocus, type FocusOrigin } from "@/panel-kit/index.js";
 import { usePluginManagementStore } from "@/store/pluginManagementStore.js";
 
 interface UsePluginUninstallInput {
@@ -19,6 +20,8 @@ export interface PluginUninstallController {
   requestUninstall: (pluginId: string) => void;
   cancelUninstall: () => void;
   confirmUninstall: () => Promise<void>;
+  /** 确认窗口关掉后调用：焦点回到打开它的地方，那里的按钮没有了就到旁边的。 */
+  returnDialogFocus: () => void;
 }
 
 /**
@@ -35,6 +38,7 @@ export function usePluginUninstall({
 }: UsePluginUninstallInput): PluginUninstallController {
   const uninstallPlugin = store((state) => state.uninstallPlugin);
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const dialogOrigin = useRef<FocusOrigin | null>(null);
 
   const pendingPlugin = useMemo(() => {
     if (!pendingId) return null;
@@ -50,6 +54,7 @@ export function usePluginUninstall({
     activeOperations.some((operation) => operation.id === `plugin:uninstall:${pendingId}`);
 
   const requestUninstall = useCallback((pluginId: string) => {
+    dialogOrigin.current = captureFocusOrigin();
     setPendingId(pluginId);
   }, []);
 
@@ -65,5 +70,14 @@ export function usePluginUninstall({
     setPendingId(null);
   }, [pluginService, onAfterUninstall, pendingId, store, uninstallPlugin]);
 
-  return { pendingPlugin, uninstalling, requestUninstall, cancelUninstall, confirmUninstall };
+  const returnDialogFocus = useCallback(() => returnFocus(dialogOrigin.current), []);
+
+  return {
+    pendingPlugin,
+    uninstalling,
+    requestUninstall,
+    cancelUninstall,
+    confirmUninstall,
+    returnDialogFocus,
+  };
 }

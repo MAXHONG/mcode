@@ -6,15 +6,16 @@
 
 指向 `main` 的 PR 和 `main` 的每次推送都会自动运行，约 5～10 分钟：
 
-| 检查                              | 内容                                                              | 拦住过的发版故障        |
-| --------------------------------- | ----------------------------------------------------------------- | ----------------------- |
-| Lint / architecture / typecheck   | `pnpm lint`（含文件名大小写冲突）、变更架构检查、`pnpm typecheck` | v4.6.0                  |
-| Unit tests                        | 工程测试、Gemini 协议请求体测试                                   | —                       |
-| Windows MCP discovery             | Windows 上的 MCP 启动与连接池测试                                 | —                       |
-| Remote-dev server bundles         | 四个平台的远程开发组件                                            | —                       |
-| CLI / Web bundle smoke test       | `pnpm build:mcode` 并真实启动 TUI / Web                           | v3.15.6、v4.0.0、v4.0.1 |
-| Native daemon (linux / win / mac) | 三个系统分别编译 `mcode-cua-daemon`                               | v4.0.14                 |
-| **PR checks**                     | 汇总，以上全部成功才通过                                          | —                       |
+| 检查                              | 内容                                                                                           | 拦住过的发版故障        |
+| --------------------------------- | ---------------------------------------------------------------------------------------------- | ----------------------- |
+| Lint / architecture / typecheck   | `pnpm lint`（含文件名大小写冲突）、变更架构检查、`pnpm typecheck`                              | v4.6.0                  |
+| Unit tests                        | 工程测试、Gemini 协议请求体测试                                                                | —                       |
+| Windows MCP discovery             | Windows 上的 MCP 启动与连接池测试                                                              | —                       |
+| Connector plugins on 各系统       | 在 Windows、macOS、Linux 上真的装一次、跑一次连接器插件（`scripts/plugins/runtime-smoke.mts`） | —                       |
+| Remote-dev server bundles         | 四个平台的远程开发组件                                                                         | —                       |
+| CLI / Web bundle smoke test       | `pnpm build:mcode` 并真实启动 TUI / Web                                                        | v3.15.6、v4.0.0、v4.0.1 |
+| Native daemon (linux / win / mac) | 三个系统分别编译 `mcode-cua-daemon`                                                            | v4.0.14                 |
+| **PR checks**                     | 汇总，以上全部成功才通过                                                                       | —                       |
 
 最后一列是打完标签才暴露、现在能在合并前发现的问题。
 
@@ -38,10 +39,18 @@ PR 改版本号 ─ 合并 ─ main 的 PR checks 通过 ─ auto-release 判断
 
 其他合并不改版本号，因此不会发布。发布进行中又有合并时，第二次发布会排队，开始构建前再确认一次，版本已发布就直接结束，不会重复发。
 
+- **合并 4.8.0 的版本号之前**：先完成[插件市场的第一次发布](plugins/connector-marketplace-publishing.md#第一次发布)，直到 `node scripts/plugins/probe.mjs` 显示“插件市场正常”。这是第一个带默认插件市场的版本，市场还没有发布时，用户更新后会看到读不到的市场。
 - **发布说明**：`docs/releases/v<版本>.md` 只写本版更新内容。下载表格和安装方法由 `scripts/ci/release-notes.mjs` 统一补上。缺少这个文件时 PR checks 不通过。每条开头的加粗句会显示在客户端的更新按钮上，单独看也要能看懂；`release-notes.mjs check` 会打印按钮上显示的内容（规则见 [更新按钮上的说明](desktop/update-button-release-notes-hover.md)）。
 - **没有发布成功**：在失败的运行里点 “Re-run failed jobs”。Release 还没建立时，下一次合并到 `main` 也会再次触发。
 - **预发布版本**（如 `4.4.0-beta.1`）不自动发布，手动运行 Release Desktop，填写 `tag` 并勾选 `prerelease`。
 - **暂停自动发布**：删除或停用 `ci.yml` 的 `auto-release` job，手动入口不受影响。
+
+## 插件市场（`publish-plugins.yml`）
+
+连接器插件单独发布，只能在 `main` 上手动运行，默认只演练，步骤见[发布连接器插件市场](plugins/connector-marketplace-publishing.md)。
+
+- 合并前在 CLI / Web bundle smoke test 里构建并检查 `connector-plugins/`，不需要密钥。
+- 应用发版前会检查一次线上市场（`scripts/plugins/probe.mjs`），有问题只给出警告，不影响发版。第一次例外：必须先发布市场，再发布应用。
 
 ## 依赖安装必须串行（`.npmrc` 的 `child-concurrency=1`）
 

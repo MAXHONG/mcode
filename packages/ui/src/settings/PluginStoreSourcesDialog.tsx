@@ -1,17 +1,19 @@
 import { AlertTriangle, LoaderCircle, RefreshCw, Trash2 } from "lucide-react";
 import type { McodePluginMarketplaceSummary } from "@mcode/shared";
-import { CLAUDE_OFFICIAL_PLUGIN_MARKETPLACE_ID } from "@mcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
-import { resolveMarketplaceDisplayName } from "@/settings/pluginSourceLabel.js";
+import {
+  marketplaceRefreshFailureKind,
+  resolveMarketplaceDisplayName,
+} from "@/settings/pluginSourceLabel.js";
 import {
   isPublicStoreMarketplaceId,
   sortMarketplaceSources,
 } from "@/settings/pluginStoreListing.js";
 import { DEFAULT_MARKETPLACE_ID } from "@/settings/recommendedPlugins.js";
 
-// 官方市场不可移除：移除后启动时会被重新补种，只会造成「删了又回来」的困惑。
+// 默认市场不可移除：官方市场移除后会被重新补种，造成「删了又回来」的困惑；mcode-plugins 还带着需要停用的版本名单。
 function isRemovableMarketplace(marketplace: McodePluginMarketplaceSummary): boolean {
   if (isPublicStoreMarketplaceId(marketplace.id)) return false;
   if (marketplace.id === DEFAULT_MARKETPLACE_ID) return false;
@@ -58,15 +60,13 @@ export function PluginStoreSourcesDialog({
   activeOperations: ReadonlyArray<{ id: string }>;
 }) {
   const { intl, locale } = useMcodeIntl();
-  const claudeCodePlugins = intl.formatMessage({
-    id: "settings.plugins.marketplace.claudeCodePlugins",
-  });
   const sortedMarketplaces = sortMarketplaceSources(marketplaces, locale);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className="w-[min(480px,calc(100vw-2rem))] max-w-none"
         data-testid="plugin-store-sources-dialog"
+        aria-describedby={undefined}
       >
         <DialogTitle className="text-ui-lg font-medium text-foreground">
           {intl.formatMessage({ id: "settings.plugins.store.sources.title" })}
@@ -84,6 +84,8 @@ export function PluginStoreSourcesDialog({
               const removing = activeOperations.some(
                 (operation) => operation.id === `marketplace:remove:${marketplace.id}`,
               );
+              const failure = marketplace.refreshFailure;
+              const failureKind = marketplaceRefreshFailureKind(marketplace);
               return (
                 <div
                   key={marketplace.id}
@@ -94,10 +96,8 @@ export function PluginStoreSourcesDialog({
                   <div className="min-w-0 flex-1">
                     <div className="flex min-w-0 items-center gap-1.5">
                       <span className="truncate text-ui-base font-medium text-foreground">
-                        {resolveMarketplaceDisplayName(
-                          marketplace.id,
-                          [marketplace],
-                          claudeCodePlugins,
+                        {resolveMarketplaceDisplayName(marketplace.id, [marketplace], (id) =>
+                          intl.formatMessage({ id }),
                         )}
                       </span>
                     </div>
@@ -113,10 +113,19 @@ export function PluginStoreSourcesDialog({
                           )}`
                         : ""}
                     </div>
-                    {marketplace.refreshFailure &&
-                    // claude-plugins-official 的刷新失败不提示（同 pluginManagementStore.updateMarketplace）。
-                    marketplace.id !== CLAUDE_OFFICIAL_PLUGIN_MARKETPLACE_ID ? (
-                      <PluginStoreSourceRefreshFailure failure={marketplace.refreshFailure} />
+                    {failure && failureKind ? (
+                      <PluginStoreSourceRefreshFailure
+                        failure={
+                          failureKind === "failed"
+                            ? failure
+                            : {
+                                ...failure,
+                                message: intl.formatMessage({
+                                  id: `settings.plugins.store.sources.${failureKind}`,
+                                }),
+                              }
+                        }
+                      />
                     ) : null}
                   </div>
                   <Button

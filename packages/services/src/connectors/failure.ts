@@ -17,6 +17,7 @@ export const ACCOUNT_ISSUES: ReadonlySet<ConnectorError["code"]> = new Set([
   "rate-limited",
   "quota-exceeded",
   "credential-unavailable",
+  "connector-disabled",
   "interrupted",
   "internal",
 ]);

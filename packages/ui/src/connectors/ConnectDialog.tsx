@@ -16,6 +16,8 @@ import { ConnectorIcon } from "./ConnectorIcon.js";
 import { useConnectorText } from "./connectorText.js";
 import { DialogScroll } from "./DialogScroll.js";
 import { GrantList } from "./GrantList.js";
+import { isPluginConnector } from "./plugins/pluginConnectorView.js";
+import { spaceLatin } from "./spaceLatin.js";
 
 /** 登录之前的说明卡。登录着的账号只是补齐用着的那几类时不重复说明，只列授权。 */
 export function ConnectDialog({
@@ -36,7 +38,8 @@ export function ConnectDialog({
   const current = account?.signedIn ? account : null;
   const [chosen, setChosen] = useState(() => initialChoice(connector, current, features));
   const name = text(connector.title);
-  const message = (id: string) => intl.formatMessage({ id: `connections.${id}` }, { name });
+  const message = (id: string) =>
+    spaceLatin(intl.formatMessage({ id: `connections.${id}` }, { name }));
   const choice = { connector, account: current, chosen };
   const setups = connector.grants.flatMap((grant) =>
     grant.setup && chosen.has(grant.id) ? [grant.setup] : [],
@@ -116,7 +119,11 @@ export function ConnectorFacts({ connector }: { connector: ConnectorDescriptor }
     <>
       {connector.verified ? null : (
         <PanelNotice tone={connector.verifiedNote ? "neutral" : "warning"}>
-          {connector.verifiedNote ? text(connector.verifiedNote) : message("unverifiedNote")}
+          {connector.verifiedNote
+            ? text(connector.verifiedNote)
+            : message(
+                isPluginConnector(connector.id) ? "plugins.unverifiedNote" : "unverifiedNote",
+              )}
         </PanelNotice>
       )}
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-ui-base">
@@ -127,7 +134,7 @@ export function ConnectorFacts({ connector }: { connector: ConnectorDescriptor }
             <p>{message(`listing.${documents.listing}`)}</p>
             {/* 定时检查的说明带着具体间隔，由服务写在“注意”里。 */}
             {documents.changes === "push" ? <p>{message("changes.push")}</p> : null}
-            {documents.editing ? <p>{message("editing.yes")}</p> : null}
+            <p>{message(documents.editing ? "editing.yes" : "editing.no")}</p>
           </Fact>
         ) : null}
         {messages ? (

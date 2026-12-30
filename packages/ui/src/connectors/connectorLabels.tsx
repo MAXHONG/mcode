@@ -5,7 +5,7 @@ import { ConnectorIcon } from "./ConnectorIcon.js";
 import { grantStateOf } from "./connectorGrants.js";
 import { useConnectorsOverview } from "./connectorsOverviewStore.js";
 import { useAccountName, useConnectorText } from "./connectorText.js";
-import { isLoginOngoing } from "./connectorView.js";
+import { isAvailable, isLoginOngoing } from "./connectorView.js";
 
 /** 账号 id 换成姓名；还没读到，或账号已经移除时为 null。 */
 export function useConnectorAccountName(): (
@@ -47,8 +47,8 @@ export function useConnectorGrantNames(): (
 }
 
 /**
- * 旁边就能直接补的一项授权。账号退出了登录、已经授权或在等审核，或查不到账号和这一项时为 null，
- * 这时补这一项没有用。
+ * 旁边就能直接补的一项授权。账号退出了登录、已经授权或在等审核，查不到账号和这一项，或带来连接器的插件
+ * 没在运行时为 null，这时补这一项没有用。
  */
 export function useGrantRequest(): (
   connectorId: string,
@@ -64,7 +64,8 @@ export function useGrantRequest(): (
       const grant = overview?.connectors
         .find((item) => item.id === connectorId)
         ?.grants.find((item) => item.id === grantId);
-      if (!account?.signedIn || !grant) return null;
+      if (!overview || !account?.signedIn || !grant || !isAvailable(overview, connectorId))
+        return null;
       const state = grantStateOf(account, grant.id);
       if (state === "granted" || state === "pending-review") return null;
       return {
@@ -73,6 +74,30 @@ export function useGrantRequest(): (
       };
     },
     [overview, text],
+  );
+}
+
+/** 读不到原文的原因：插件卸载了；连接器没有运行；账号退出了登录，或已经移除。 */
+export type SourceTrouble = "uninstalled" | "stopped" | "signed-out";
+
+/** 这个账号里的文档现在为什么读不到原文；能读，或连接的概况还没读到时为 null。 */
+export function useSourceTrouble(): (
+  connectorId: string,
+  accountId: string,
+) => SourceTrouble | null {
+  const { state } = useConnectorsOverview();
+  const overview = state.overview;
+  return useCallback(
+    (connectorId, accountId) => {
+      if (!overview) return null;
+      if (overview.former?.some(({ id, installed }) => id === connectorId && !installed))
+        return "uninstalled";
+      const account = overview.accounts.find(({ id }) => id === accountId);
+      if (!isAvailable(overview, connectorId) || account?.issue?.code === "connector-disabled")
+        return "stopped";
+      return account?.signedIn ? null : "signed-out";
+    },
+    [overview],
   );
 }
 

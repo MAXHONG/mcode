@@ -1,12 +1,4 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 import type { IConnectorsService } from "@mcode/services";
 import type {
   ConnectorAccount,
@@ -14,10 +6,16 @@ import type {
   ConnectorFeature,
   ConnectorLogin,
   ConnectorLoginInput,
+  ConnectorPluginEntry,
   ConnectorSource,
   ConnectorsOverview,
 } from "@mcode/shared";
-import { captureFocusOrigin, returnFocus, type FocusOrigin } from "@/panel-kit/index.js";
+import {
+  captureFocusOrigin,
+  returnFocus,
+  useFocusAfterAction,
+  type FocusOrigin,
+} from "@/panel-kit/index.js";
 import type { ConnectionsSettingsProps } from "./contract.js";
 import { useConnectorErrorToast } from "./connectorErrors.js";
 import { initialGrants } from "./connectorGrants.js";
@@ -46,16 +44,26 @@ export type ConnectionsDialog =
   | { kind: "stop-source"; account: ConnectorAccount; source: ConnectorSource }
   | { kind: "remove-account"; account: ConnectorAccount }
   | { kind: "sync-settings"; account: ConnectorAccount }
-  | { kind: "excluded"; accountId: string };
+  | { kind: "excluded"; accountId: string }
+  | {
+      kind: "plugin-review";
+      entry: ConnectorPluginEntry;
+      /** 用户点按钮时插件又变了，这里已经换成新的内容。 */
+      replaced: boolean;
+    };
 
 export interface ConnectionsController {
   service: IConnectorsService;
   overview: ConnectorsOverview;
   dialog: ConnectionsDialog | null;
   show(dialog: ConnectionsDialog): void;
+  /** 等结果时用户可能已经关掉或换了弹窗：现在显示的还是 from 才换成 next，null 表示关掉。 */
+  replace(from: ConnectionsDialog, next: ConnectionsDialog | null): void;
   close(): void;
-  /** 弹窗完全关掉后调用：焦点回到打开它的按钮。 */
-  returnDialogFocus(): void;
+  /** 弹窗完全关掉后调用，last 是最后显示的那一步：焦点回到打开它的按钮。 */
+  returnDialogFocus(last: ConnectionsDialog | null): void;
+  /** 重读概况。 */
+  refresh(): Promise<void>;
   /** 执行一次写操作并重读概况；失败时提示原因并返回 false。 */
   run(action: string, task: (service: IConnectorsService) => Promise<unknown>): Promise<boolean>;
   beginLogin(connector: ConnectorDescriptor, input: ConnectorLoginInput): Promise<boolean>;
@@ -67,6 +75,7 @@ export interface ConnectionsController {
   dismissing: ReadonlySet<string>;
   onOpenLibrary: OpenLibrary | null;
   onOpenInbox: (() => void) | null;
+  onOpenPluginStore: (() => void) | null;
 }
 
 export const ConnectionsContext = createContext<ConnectionsController | null>(null);
@@ -83,18 +92,20 @@ export function useConnectionsController({
   refresh,
   onOpenLibrary,
   onOpenInbox,
+  onOpenPluginStore = null,
 }: {
   service: IConnectorsService;
   overview: ConnectorsOverview;
   refresh(): Promise<void>;
   onOpenLibrary: OpenLibrary | null;
   onOpenInbox: (() => void) | null;
+  onOpenPluginStore?: (() => void) | null;
 }): ConnectionsController {
   const showError = useConnectorErrorToast();
   const [dialog, setDialog] = useState<ConnectionsDialog | null>(null);
   const [dismissing, setDismissing] = useState<ReadonlySet<string>>(new Set());
   const dialogOrigin = useRef<FocusOrigin | null>(null);
-  const [actionOrigin, setActionOrigin] = useState<FocusOrigin | null>(null);
+  const focusAfter = useFocusAfterAction();
   const isOpen = dialog !== null;
 
   // 同一个弹窗里换步骤时，焦点要回去的仍是最初打开它的地方。
@@ -109,23 +120,19 @@ export function useConnectionsController({
     [rememberOrigin],
   );
   const run = useCallback<ConnectionsController["run"]>(
-    async (action, task) => {
-      const origin = captureFocusOrigin();
-      let done = false;
-      try {
-        await task(service);
-        done = true;
-      } catch (error) {
-        showError(action, error);
-      }
-      if (done) await refresh();
-      setActionOrigin(origin);
-      return done;
-    },
-    [refresh, service, showError],
+    (action, task) =>
+      focusAfter(async () => {
+        try {
+          await task(service);
+        } catch (error) {
+          showError(action, error);
+          return false;
+        }
+        await refresh();
+        return true;
+      }),
+    [focusAfter, refresh, service, showError],
   );
-  // 等待期间按钮是禁用的，操作之后可能已经不在，浏览器都会丢掉焦点。等界面更新完再找回来。
-  useEffect(() => returnFocus(actionOrigin), [actionOrigin]);
   const beginLogin = useCallback<ConnectionsController["beginLogin"]>(
     async (connector, input) => {
       rememberOrigin();
@@ -163,8 +170,16 @@ export function useConnectionsController({
     },
     [run],
   );
+  const replace = useCallback<ConnectionsController["replace"]>(
+    (from, next) => setDialog((current) => (current === from ? next : current)),
+    [],
+  );
   const close = useCallback(() => setDialog(null), []);
-  const returnDialogFocus = useCallback(() => returnFocus(dialogOrigin.current), []);
+  const returnDialogFocus = useCallback((last: ConnectionsDialog | null) => {
+    const origin = dialogOrigin.current;
+    const moved = origin && last && movedPlace(origin, last);
+    returnFocus(moved ? { ...origin, regions: [moved] } : origin);
+  }, []);
 
   return useMemo(
     () => ({
@@ -172,8 +187,10 @@ export function useConnectionsController({
       overview,
       dialog,
       show,
+      replace,
       close,
       returnDialogFocus,
+      refresh,
       run,
       beginLogin,
       connect,
@@ -181,6 +198,7 @@ export function useConnectionsController({
       dismissing,
       onOpenLibrary,
       onOpenInbox,
+      onOpenPluginStore,
     }),
     [
       beginLogin,
@@ -191,12 +209,31 @@ export function useConnectionsController({
       dismissing,
       onOpenInbox,
       onOpenLibrary,
+      onOpenPluginStore,
       overview,
+      refresh,
+      replace,
       returnDialogFocus,
       run,
       service,
       show,
     ],
+  );
+}
+
+const PLACE_SELECTOR = "[data-connector-id]";
+
+/** 允许之后，插件里的连接器从列表换到了自己的卡片，原来的那一行已经没有了。 */
+function movedPlace({ regions }: FocusOrigin, last: ConnectionsDialog): Element | undefined {
+  if (regions.some((region) => region.isConnected && region.closest(PLACE_SELECTOR))) return;
+  const id =
+    last.kind === "plugin-review"
+      ? last.entry.id
+      : "connector" in last
+        ? last.connector.id
+        : undefined;
+  return [...document.querySelectorAll<HTMLElement>(PLACE_SELECTOR)].find(
+    ({ dataset }) => dataset.connectorId === id,
   );
 }
 

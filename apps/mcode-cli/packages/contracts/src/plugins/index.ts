@@ -5,6 +5,8 @@ import type { SkillRoot } from "../skills/index.js";
 import type { ExecutionContext, TraceContext } from "../tracing/tracer.js";
 
 export const MCODE_OFFICIAL_PLUGIN_MARKETPLACE = "zcode-plugins-official";
+/** Mcode 自己维护的市场；清单要求签名，见 docs/plugins/mcode-plugins-marketplace.md。 */
+export const MCODE_PLUGINS_MARKETPLACE = "mcode-plugins";
 export const CLAUDE_OFFICIAL_PLUGIN_MARKETPLACE = "claude-plugins-official";
 export const MCODE_INLINE_PLUGIN_MARKETPLACE = "inline";
 export const MCODE_PLUGIN_HOST_COMMAND = "__mcode-plugin-host";
@@ -21,7 +23,11 @@ export const MCODE_PLUGIN_HOST_COMMAND = "__mcode-plugin-host";
 export const MCODE_DWF_CHILD_COMMAND = "__mcode-dwf-child";
 
 export function isOfficialMarketplaceId(id: string): boolean {
-  return id === MCODE_OFFICIAL_PLUGIN_MARKETPLACE || id === CLAUDE_OFFICIAL_PLUGIN_MARKETPLACE;
+  return (
+    id === MCODE_OFFICIAL_PLUGIN_MARKETPLACE ||
+    id === MCODE_PLUGINS_MARKETPLACE ||
+    id === CLAUDE_OFFICIAL_PLUGIN_MARKETPLACE
+  );
 }
 
 export type PluginSource = "official" | "inline" | "cache";
@@ -46,6 +52,10 @@ export type PluginDiagnosticCode =
   | "plugin_dependency_cycle"
   | "plugin_dependency_cross_marketplace"
   | "plugin_marketplace_invalid"
+  // 市场地址暂时读不到（断网、404、返回的不是清单）；已有的目录照常使用。
+  | "plugin_marketplace_unavailable"
+  // 清单的签名、版次或名字不对，没有采用；已有的目录照常使用。
+  | "plugin_marketplace_untrusted"
   | "plugin_marketplace_declaration_reserved"
   | "plugin_git_unavailable"
   | "plugin_archive_fetch_failed"
@@ -161,6 +171,8 @@ export interface PluginManifest {
   author?: unknown;
   channels?: unknown;
   commands?: unknown;
+  /** 连接器声明，由宿主的连接器服务解析和校验。 */
+  connectors?: unknown;
   dependencies?: unknown;
   description?: string;
   homepage?: string;
@@ -235,6 +247,8 @@ export interface PluginMetadata {
   source: PluginSource;
   /** 清单 `ui.surfaces[]` 解析结果（已校验）；未声明或全部非法时缺省。 */
   uiSurfaces?: PluginUiSurfaceDefinition[];
+  /** 清单声明了 `connectors`；只用来标出组件类型，不代表声明合格。 */
+  declaresConnectors?: boolean;
   userConfig?: Record<string, PluginUserConfigOption>;
   version?: string;
   /** 只有项目配置 `plugins.dirs` 声明的目录插件才有；见 docs/plugins/workspace-plugin-dir-trust.md。 */

@@ -5694,7 +5694,7 @@ const ruRU: Record<string, string> = {
   "settings.plugins.store.info.privacyPolicy": "Политика конфиденциальности",
   "settings.plugins.store.info.termsOfService": "Условия использования",
   "settings.plugins.store.personalEmpty":
-    "Плагинов из личных источников пока нет. Нажмите «Создать», чтобы добавить источник маркетплейса.",
+    "Плагинов из личных источников пока нет. Нажмите «Добавить», чтобы добавить источник маркетплейса.",
   "settings.plugins.filter.label": "Фильтр по статусу",
   "settings.plugins.footerSummary": "Плагинов: {total} · включено: {enabled}",
   "settings.plugins.searchPlaceholder": "Поиск плагинов...",

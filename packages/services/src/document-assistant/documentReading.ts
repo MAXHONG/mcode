@@ -21,6 +21,7 @@ import {
   type LabeledComment,
   type OnlineDocument,
   type OpenDocument,
+  requireOnline,
   type TextSnapshot,
 } from "./documentBook.js";
 import { latestMark, updateDocument } from "./documentStore.js";
@@ -314,7 +315,7 @@ export class DocumentReading {
         return reading;
       } catch (error) {
         this.session.soft.throwIfAborted();
-        // interrupted 是补授权、重新登录时换了会话，再读一次就好。
+        // interrupted 是补授权、重新登录或连接器换版本时换了会话，再读一次就好。
         const code = connectorErrorCode(error);
         if (code !== "conflict" && code !== "interrupted") throw error;
       }
@@ -340,14 +341,14 @@ export class DocumentReading {
 export const blockKey = ({ blockId, mark }: TextBlock) => `${blockId} ${mark}`;
 export const rowKey = ({ rowId, mark }: GridRow) => `${rowId} ${mark}`;
 
-/** 能用连接器读的一篇；资料库里的本机文件和不允许读的在这里挡住。 */
+/** 能用连接器读的一篇；资料库里的资料和不允许读的在这里挡住。 */
 export function readable(document: OpenDocument): OnlineDocument {
-  if (!document.online) throw new ConnectorError("document-unsupported");
-  if (document.online.restricted)
+  const online = requireOnline(document);
+  if (online.restricted)
     throw new ToolInputError(
       `文档 ${document.number} 的所有者禁止复制和下载，不能读，也不能改。直接告诉用户。`,
     );
-  return document.online;
+  return online;
 }
 
 function pickGrid(grids: readonly EditGrid[], name: string | null): EditGrid {

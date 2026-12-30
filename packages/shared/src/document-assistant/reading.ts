@@ -54,6 +54,12 @@ export type AssistantUnreadReason =
   | "no-access"
   /** 用户还没有授权 Mcode 读这一类文档，和他自己能不能看无关。缺哪一项见 AssistantCoverage.grant。 */
   | "not-authorized"
+  /** 账号缺一项授权，但不知道是哪一项，或者要公司的管理员开通：没有按钮可以补。 */
+  | "not-enabled"
+  /** 所在的账号没有登录，或者带来它的插件卸载了。 */
+  | "signed-out"
+  /** 带来它的连接器没有运行：插件停用了、在等用户允许，或者反复出错被停下。 */
+  | "connector-stopped"
   | "unsupported"
   /** 已经删除，或移走了。 */
   | "removed"

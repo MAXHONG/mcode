@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button.js";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group.js";
 import { useMcodeIntl } from "@/i18n/IntlProvider.js";
 import { PanelNotice } from "@/panel-kit/index.js";
-import { useConnections } from "./connectionsController.js";
 import { useLibraryReader } from "./useLibraryReader.js";
 
 /** 自动整理会把正文发给模型，因此在选择时就写明发给谁、每天多少。 */
@@ -13,13 +12,18 @@ export function ReadPolicyChoice({
   value,
   disabled,
   onChange,
+  chosen,
+  onChooseModel,
 }: {
   value: ConnectorReadPolicy;
   disabled: boolean;
   onChange(value: ConnectorReadPolicy): void;
+  /** 已经勾选了来源：去选模型之前会先开始同步，按钮上要写明。 */
+  chosen: boolean;
+  /** 去资料库选模型；没有打开工作区时去不了，为 null。 */
+  onChooseModel: (() => void) | null;
 }) {
   const { intl } = useMcodeIntl();
-  const { onOpenLibrary } = useConnections();
   const reader = useLibraryReader();
   const id = useId();
   const text = (key: string, values?: Record<string, string>) =>
@@ -69,9 +73,9 @@ export function ReadPolicyChoice({
         <PanelNotice
           tone="warning"
           action={
-            onOpenLibrary ? (
-              <Button type="button" variant="outline" onClick={() => onOpenLibrary()}>
-                {text("policy.chooseModel")}
+            onChooseModel ? (
+              <Button type="button" variant="outline" disabled={disabled} onClick={onChooseModel}>
+                {text(chosen ? "policy.syncAndChooseModel" : "policy.chooseModel")}
               </Button>
             ) : null
           }

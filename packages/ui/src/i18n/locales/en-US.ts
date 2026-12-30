@@ -1,3 +1,4 @@
+import { connectorPluginMessagesEnUS } from "@/connectors/plugins/messages.js";
 import { requestSecurityMessagesEnUS } from "@/request-security-edition/messages.js";
 /** English translations */
 const enUS: Record<string, string> = {
@@ -6239,7 +6240,7 @@ const enUS: Record<string, string> = {
   "settings.plugins.store.info.privacyPolicy": "Privacy policy",
   "settings.plugins.store.info.termsOfService": "Terms of service",
   "settings.plugins.store.personalEmpty":
-    "No plugins from personal sources yet. Use Create to add a marketplace source.",
+    "No plugins from personal sources yet. Use Add at the top right to add a plugin marketplace.",
   "settings.plugins.filter.label": "Status filter",
   "settings.plugins.footerSummary": "{total} plugins · {enabled} enabled",
   "settings.plugins.searchPlaceholder": "Search plugins...",
@@ -10007,7 +10008,7 @@ const enUS: Record<string, string> = {
     "This kind of document can't be read yet. You can open the link to view it.",
   "connections.title": "Connections",
   "connections.intro":
-    "Sign in to the products your company uses to sync knowledge bases and online documents to the library, and to bring your messages into the inbox. You sign in on the official page; Mcode never sees your password.",
+    "Sign in to the products your company uses to sync knowledge bases and online documents to the library, and to bring your messages into the inbox. For DingTalk and Feishu you sign in on their official pages; Mcode never sees your password.",
   "connections.notBots":
     "This is separate from bots. A bot lets you give Mcode instructions from a chat app; it does not let Mcode read company documents or your messages.",
   "connections.search": "Sign in to company products",
@@ -10048,12 +10049,14 @@ const enUS: Record<string, string> = {
   "connections.identity.user": "Your own account. It can only read what you can already see.",
   "connections.identity.bot": "A bot account. It can only read what has been shared with the bot.",
   "connections.identity.app": "A company app. Your administrator decides what it can read.",
-  "connections.listing.complete": "Can list every document in the knowledge bases you choose.",
+  "connections.listing.complete":
+    "Can list every document in the knowledge bases or folders you choose.",
   "connections.listing.search":
     "Can only find documents by searching, so the list may be incomplete with no way to tell what is missing.",
   "connections.changes.push": "Updates as soon as a document changes.",
   "connections.editing.yes":
     "Normally only reads. If you also allow editing, it changes only the documents in a plan you have approved.",
+  "connections.editing.no": "Only reads. AI can't change anything in these documents.",
   "connections.receive.poll":
     "Only if you turn it on separately. Checks for new messages on a schedule.",
   "connections.receive.push":
@@ -10063,7 +10066,7 @@ const enUS: Record<string, string> = {
   "connections.grant.list": "Permissions",
   "connections.grant.title": "Add permissions for {name}",
   "connections.grant.description":
-    "Select the permissions to add, then approve them on the official page. Existing permissions are not affected.",
+    "Select the permissions to add, then follow the steps to approve them. Existing permissions are not affected.",
   "connections.grant.begin": "Continue",
   "connections.grant.open": "Add permissions…",
   "connections.grant.request": "Add permissions",
@@ -10124,7 +10127,7 @@ const enUS: Record<string, string> = {
   "connections.login.qrFailed":
     "The QR code could not be created. Open the page in a browser instead.",
   "connections.login.unofficialLink":
-    "This sign-in link is not on an official domain, so it was not opened. Cancel and update Mcode.",
+    "This sign-in link is not on an official domain, so it was not opened. Cancel, then update Mcode, or the plugin if the connector comes from one.",
   "connections.login.page.openExternal": "Sign in with your browser",
   "connections.login.page.useScan": "Scan with your phone or use your browser",
   "connections.login.page.back": "Sign in inside Mcode",
@@ -10236,7 +10239,7 @@ const enUS: Record<string, string> = {
   "connections.sync.next": "Next {time}",
   "connections.calls.used": "About {used} calls this month",
   "connections.calls.usedOf": "About {used} calls this month (background limit {budget})",
-  "connections.source.add": "Add knowledge base",
+  "connections.source.add": "Add knowledge base or folder",
   "connections.source.choose": "Choose what to sync",
   "connections.source.none": "Nothing selected to sync yet.",
   "connections.source.menu": "More actions for {name}",
@@ -10265,6 +10268,7 @@ const enUS: Record<string, string> = {
   "connections.policy.noModel":
     "No model is chosen in the library yet, so only titles are recorded. Organizing starts after you choose one.",
   "connections.policy.chooseModel": "Choose a model in the library",
+  "connections.policy.syncAndChooseModel": "Start syncing, then choose a model",
   "connections.readAll.open": "Organize all…",
   "connections.readAll.title": "Organize all documents?",
   "connections.readAll.description":
@@ -10272,21 +10276,21 @@ const enUS: Record<string, string> = {
   "connections.readAll.confirm": "Organize all",
   "connections.picker.title": "Choose what to sync",
   "connections.picker.description":
-    "Select knowledge bases, or paste a link to a folder or a single document. You can change this any time.",
+    "Select from the list, or paste a link to a folder or a single document. You can change this any time.",
   "connections.picker.link": "Paste a link",
   "connections.picker.linkAdd": "Add",
   "connections.picker.linkResolving": "Looking up…",
   "connections.picker.linkFound": "Found and selected: {name}",
   "connections.picker.linkAlreadyAdded": "Already syncing: {name}",
-  "connections.picker.list": "Available knowledge bases",
+  "connections.picker.list": "Available knowledge bases and folders",
   "connections.picker.loading": "Loading the list…",
   "connections.picker.listIncomplete": "The list is incomplete.",
-  "connections.picker.empty": "No knowledge bases found. You can paste a link instead.",
+  "connections.picker.empty": "No knowledge bases or folders found. You can paste a link instead.",
   "connections.picker.grantMissing":
     "The “{grant}” permission has not been granted, so this can't be read.",
   "connections.picker.grantReviewing":
     "The “{grant}” permission is waiting for your administrator. Come back after it is approved.",
-  "connections.picker.linkInstead": "You can also paste a knowledge base link.",
+  "connections.picker.linkInstead": "You can also paste a link.",
   "connections.picker.more": "Show more",
   "connections.picker.already": "Added",
   "connections.picker.addedByOther":
@@ -10340,7 +10344,7 @@ const enUS: Record<string, string> = {
   "connections.settings.description": "Applies to this account only.",
   "connections.settings.search": "Use the product's own search when asking",
   "connections.settings.searchDescription":
-    "Finds documents that are not organized yet more quickly. When on, search terms from your questions are sent to the product.",
+    "Finds documents that are not organized yet more quickly. When on, search terms are sent to the product when you ask a question. AI picks them, and they may include words it found in other documents.",
   "connections.settings.budget": "Monthly call limit for background work",
   "connections.settings.budgetNone": "No limit",
   "connections.settings.budgetDescription":
@@ -10410,7 +10414,7 @@ const enUS: Record<string, string> = {
   "connections.issue.blocked-by-admin.other":
     "Your organization does not allow messages to be read or sent this way. An administrator needs to allow it.",
   "connections.issue.platform-changed":
-    "The product's interface has changed and this version can't read it. Please update Mcode.",
+    "The product's interface has changed and this version can't read it. Update Mcode, or the plugin if this connector comes from one.",
   "connections.issue.platform-failed": "The product returned an error. Please try again later.",
   "connections.issue.platform-failed.incomplete-search":
     "Feishu says its search was incomplete, so some messages may be missing. Mcode will try again automatically.",
@@ -10462,7 +10466,7 @@ const enUS: Record<string, string> = {
   "connections.issue.conflict": "Something just changed. Please try again.",
   "connections.issue.busy": "The previous action is still running. Please wait.",
   "connections.issue.interrupted":
-    "Mcode was closed or restarted partway through. Please start again.",
+    "This stopped partway, because Mcode restarted or the plugin was updated. Please start again.",
   "connections.issue.invalid-request":
     "Something you entered isn't valid. Please check it and try again.",
   "connections.issue.internal": "Something went wrong. Please try again.",
@@ -10479,6 +10483,24 @@ const enUS: Record<string, string> = {
     "There's too much content, so only part of it was organized. Questions will still check the original.",
   "library.issue.online.parts-unread":
     "Some of this document is in images, attachments or embedded content, and that text wasn't read. You can open the link to see it.",
+  "settings.plugins.marketplace.mcodePlugins": "Mcode Plugins",
+  "settings.plugins.store.sources.rejected": "The catalog could not be verified and was not used",
+  "settings.plugins.store.sources.unread":
+    "never loaded so far; the network may be down or the marketplace unavailable",
+  "settings.plugins.store.unread":
+    "{names} could not be loaded yet, so its plugins are not shown. The network may be down or the marketplace unavailable. Select Refresh later to try again.",
+  "settings.plugins.store.catalogRejected":
+    "The new catalog from {name} could not be verified, so it was not used. Installed plugins are not affected.",
+  "settings.plugins.store.refreshFailed":
+    "The catalog of {name} could not be refreshed, so the previous one is shown. Installed plugins are not affected. Try again later.",
+  "settings.plugins.store.connector.badge": "Connector",
+  "settings.plugins.store.connector.beforeInstall":
+    "After installing it, go to Settings › Connections to allow it and sign in.",
+  "settings.plugins.store.connector.installed":
+    "Go to Settings › Connections to allow it and sign in before you use it.",
+  "settings.plugins.store.connector.onComputer":
+    "On the computer running Mcode, go to Settings › Connections to allow it and sign in before you use it.",
+  "settings.plugins.store.connector.open": "Open Connections",
   "inbox.nav.title": "Inbox",
   "inbox.nav.unread": "Inbox, to handle: {count}",
   "inbox.notification.body": "Waiting for you: {count}",
@@ -10791,7 +10813,7 @@ const enUS: Record<string, string> = {
   "inbox.rules.emptyDescription":
     "For example, after hours: “Got it, I'll reply tomorrow morning.”",
   "inbox.rules.cannotSend":
-    "No connected account is allowed to send. You can allow it in Settings › Connections.",
+    "No connected account can send right now. Add the permission or resume an account in Settings › Connections.",
   "inbox.rules.full": "The limit is {max} rules.",
   "inbox.rules.on": "On",
   "inbox.rules.off": "Off",
@@ -11028,6 +11050,7 @@ const enUS: Record<string, string> = {
     "Open pages will reload and unsaved content will be lost. Sign-ins to other sites in the built-in browser are not affected.",
   "companySites.signOut.done": "Signed out of company sites.",
   "companySites.signOut.failed": "Could not sign out. Please try again.",
+  ...connectorPluginMessagesEnUS,
   "documentAssistant.title": "Document assistant",
   "documentAssistant.titleMark": "“{title}”",
   "documentAssistant.about": "{action} (approx.)",
@@ -11095,6 +11118,14 @@ const enUS: Record<string, string> = {
     "Your account is connected, so you can ask now. The web page needs its own sign-in to show this document.",
   "documentAssistant.page.readOnly":
     "You can only view this document, so AI can read it but not change it.",
+  "documentAssistant.page.reference":
+    "This document comes from a plugin, so AI can use it as a reference but not change it.",
+  "documentAssistant.page.reference.uninstalled":
+    "The plugin this document came from is uninstalled, so AI can't read the original. Reinstall the plugin from the marketplace and sign in to use it as a reference.",
+  "documentAssistant.page.reference.stopped":
+    "The connector behind this document is not running, so AI can't read the original. Check Settings › Connections.",
+  "documentAssistant.page.reference.signed-out":
+    "The account this document belongs to is not signed in, so AI can't read the original. Sign in from Settings › Connections to use it as a reference.",
   "documentAssistant.page.choose":
     "Several accounts can open this document. Which one should be used?",
   "documentAssistant.page.unknownAccount": "Unnamed account",
@@ -11102,7 +11133,7 @@ const enUS: Record<string, string> = {
   "documentAssistant.page.reason.not-connected":
     "AI can't use the sign-in from the page. Sign in and approve access on {product}'s official page so AI can read documents with your account.",
   "documentAssistant.page.reason.not-a-document":
-    "This page isn't a document. Open one from the list.",
+    "This page isn't a document AI can work with. Open one from the list.",
   "documentAssistant.page.reason.published":
     "This is a published link, so the original document can't be identified. Open the original and ask there. If you don't have access to it, download it yourself, drop it into the library, then choose “Use as a reference” for it in the document list.",
   "documentAssistant.page.reason.unsupported":
@@ -11496,6 +11527,11 @@ const enUS: Record<string, string> = {
   "documentAssistant.coverage.reason.no-access":
     "Your account doesn't have access. If you belong to several organizations, you may have allowed a different one. Sign out in Settings › Connections and connect again",
   "documentAssistant.coverage.reason.not-authorized": "You haven't allowed Mcode to read it yet",
+  "documentAssistant.coverage.reason.not-enabled":
+    "Your account is missing a permission, or your company's administrator hasn't enabled it",
+  "documentAssistant.coverage.reason.signed-out":
+    "Its account is not signed in, or the plugin it came from is uninstalled",
+  "documentAssistant.coverage.reason.connector-stopped": "Its connector is not running",
   "documentAssistant.coverage.reason.unsupported": "The official API doesn't support it",
   "documentAssistant.coverage.reason.removed":
     "It can't be found. It may have been deleted or moved",
@@ -11703,6 +11739,7 @@ const enUS: Record<string, string> = {
   "documentAssistant.rail.group.recent": "Recently opened",
   "documentAssistant.rail.group.others": "Other documents",
   "documentAssistant.rail.localFile": "Local file, reference only",
+  "documentAssistant.rail.readOnly": "Reference only, AI can't edit it",
   "documentAssistant.rail.more": "More actions for {title}",
   "documentAssistant.rail.mention": "Use as a reference",
   "documentAssistant.rail.star": "Star",

@@ -28,6 +28,9 @@ export function AccountNotices({
     await beginLogin(target, { connectorId: target.id, accountId: account.id, grants });
   };
 
+  // 连接器停下了：卡片上面已经写了原因，账号这里没有能做的事。
+  if (!connector && account.issue?.code === "connector-disabled") return null;
+
   // 正在登录：缺的和失效的多半马上就补上，登录窗口和卡片上的提示已经在说了。
   const signingIn = isSigningIn(overview, account.connectorId);
 

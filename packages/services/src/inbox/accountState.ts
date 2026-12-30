@@ -129,6 +129,8 @@ export function sendingOf(account: MessagingAccount | null): InboxItem["sending"
   // 先看登录：退出之后各项授权也都失效了，那时要让用户重新登录，不是去补授权。
   if (account && !account.signedIn)
     return unavailable({ code: "connector", connector: { code: "signed-out" } });
+  if (account && isDisabled(account))
+    return unavailable({ code: "connector", connector: { code: "connector-disabled" } });
   if (!account?.send) return unavailable({ code: "send-unavailable" });
   if (account.paused) return unavailable({ code: "account-paused" });
   const identity = [account.name, account.organization].filter((part) => part !== null);
@@ -137,7 +139,12 @@ export function sendingOf(account: MessagingAccount | null): InboxItem["sending"
 
 /** 能不能到平台里读。停用只停定时收取，用户自己翻看更早的对话不受影响。 */
 export function canRead(account: MessagingAccount | null): account is MessagingAccount {
-  return account !== null && account.signedIn;
+  return account !== null && account.signedIn && !isDisabled(account);
+}
+
+/** 插件带来的连接器停用或卸载了。反复出错被停下的带着恢复时间，那时还可以由用户再试。 */
+export function isDisabled({ issue }: MessagingAccount): boolean {
+  return issue?.code === "connector-disabled" && issue.retryAt === undefined;
 }
 
 export async function findAccount(

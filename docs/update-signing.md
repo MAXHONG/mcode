@@ -15,6 +15,7 @@
 - 列表非空：官方更新源（`mcode.hjh.im` 与官方仓库的 GitHub Releases）的清单缺少签名、签名损坏或不匹配，都拒绝更新。
 - 更新要点单独签名，因为已安装的客户端只认三个字段的 `signature`。要点只用于展示：签名缺失或无效时不显示，更新照常。
 - 用 `MCODE_DIST_BASE_URL` 指定的自建更新源不要求签名，由部署者自己负责。
+- 插件市场 `mcode-plugins` 的清单也用同一把私钥签名、同一组公钥校验。待签内容的前缀不同（`mcode-plugin-marketplace-v1`），两边的签名不能互换。见[发布连接器插件市场](plugins/connector-marketplace-publishing.md)。
 - 4.3.0 及更早的客户端会忽略签名行和 `signature` 字段，可以照常更新到带签名的版本。
 
 签名不覆盖以下情况：
@@ -56,6 +57,7 @@
 客户端同时信任日常和备用两个公钥，因此可以直接切换：
 
 1. 把备用私钥设为 `MCODE_UPDATE_SIGNING_KEY`，再手动运行 `Check update signing key` 核对。已安装的客户端可以继续更新，不需要改动。
+   随后运行一次 `Publish plugin marketplace`，让插件市场的清单也换成新钥匙的签名。
 2. 重新生成一把密钥作为新的备用。
 3. 把 `TRUSTED_UPDATE_PUBLIC_KEYS` 改为“现用公钥、新备用公钥”，删除旧公钥，发布新版本。
 
